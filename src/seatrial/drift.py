@@ -190,7 +190,7 @@ def short(d, correction):
     mark = {'decline': '▼ declined', 'rise': '▲ rose'}.get(d['direction'], '') if d['significant'] else 'stable'
     floor = d.get('noise_floor')
     noise = '' if not floor else ', within noise' if floor['within'] else ', beyond noise'
-    return f'{mark}, {change}, {label} {p:.2g}{noise}'
+    return f'{mark}, {change}, {label} {p:.3g}{noise}'
 
 
 def declined(found):

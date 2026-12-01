@@ -108,7 +108,7 @@ on:
         type: string
         default: seatrial-history
       history-last:
-        description: Runs per case, host, and arm that the job summary's trend shows; 0 shows all
+        description: Runs per case, host, and arm in the trend's per-run tables (trend.md); the summary shows the last 5; 0 keeps all
         type: number
         default: 10
       env:

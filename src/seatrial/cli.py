@@ -664,13 +664,14 @@ def command_trend(parser, args):
     # A --noise-floor run that also wrote history rows is one A/A run, so read it from the run only.
     floors = drift.merge_floors(drift.floors_from_history(every, skip_runs=(reference or {}).get('runs', ())),
                                 drift.floors_from_reference(reference))
-    tested, family = drift.analyze(grouped, args.window, args.correction, floors)
+    full = grouped
     if since:
         grouped = {key: [r for r in group if history.parse_since(r['date']) >= since] for key, group in grouped.items()}
     if args.last:
         grouped = {key: group[-args.last:] for key, group in grouped.items()}
     grouped = {key: group for key, group in grouped.items() if group}
-    tested = {key: d for key, d in tested.items() if key in grouped}
+    # The correction family is the series that print; each still tests its full history.
+    tested, family = drift.analyze({key: full[key] for key in grouped}, args.window, args.correction, floors)
     if skipped:
         print(ui.warn(f'skipped {ui.count(skipped, "unreadable line")} in {history.path()}'), file=sys.stderr)
     tables = write_tables(grouped) if args.format == 'markdown' and not args.json else None
@@ -687,7 +688,7 @@ def command_trend(parser, args):
 def write_tables(grouped):
     """Write the per-run tables to trend.md in the newest run directory, so a CI artifact keeps them.
 
-    Return the path, or None when no run directory of these rows still exists."""
+    Return the path, or None when the newest row's run directory no longer exists."""
     newest = max((row for group in grouped.values() for row in group), key=lambda r: history.parse_since(r['date']),
                  default=None)
     work = Path(newest['run_dir']) if newest and newest.get('run_dir') else None

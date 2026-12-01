@@ -370,7 +370,7 @@ trial at a time can outlast `limits.max_minutes` and `timeout-minutes`. Raise
 | `artifact-name` | `seatrial-run-<run id>-<attempt>` | Run directory artifact name; set a distinct one for each call in one workflow run |
 | `history` | `false` | Keep the trend history in the Actions cache and add `seatrial trend` to the job summary |
 | `history-key` | `seatrial-history` | Cache key prefix for the history; give each lane, and each call in one workflow run, its own |
-| `history-last` | `10` | Runs per case, host, and arm in the job summary's trend; `0` shows all |
+| `history-last` | `10` | Runs per case, host, and arm in the per-run tables (`trend.md`); the job summary shows the last 5 of them per series; `0` keeps all |
 | `env` | none | Non-secret `NAME=VALUE` lines for the host CLIs, one per line |
 | `timeout-minutes` | `120` | Job timeout |
 
@@ -432,7 +432,8 @@ keeps them while a lane with hundreds of cases stays within the job summary
 limit. Above about 50,000 characters, the collapsed block becomes a pointer to
 `seatrial trend --json` and the artifact. Drift is report-only here; to fail a
 scheduled job on a decline, add a step that runs `seatrial trend
---fail-on-drift` (exit 6) after the evaluation. See [drift across
+--fail-on-drift --since "$START"` (exit 6) after the evaluation, with `START`
+set before it, so only series from this run are gated. See [drift across
 runs](statistics.md#drift-across-runs).
 
 Turn it on for the nightly lane, which runs every case on the same baseline and

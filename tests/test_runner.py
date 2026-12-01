@@ -907,7 +907,6 @@ class TrendTests(FakeProject, unittest.TestCase):
         self.assertEqual(self.trend(), [])
 
 
-
 class TrendDriftTests(FakeProject, unittest.TestCase):
     """Drift tests on hand-written history rows: the baseline, the correction, the summary, and the gate."""
 
@@ -1025,6 +1024,7 @@ class TrendDriftTests(FakeProject, unittest.TestCase):
         self.assertIn('#### Needs attention', out)
         self.assertIn('`bad-case-000`', out)
         self.assertIn('The other series are too many for one summary. Read them with `seatrial trend --json`', out)
+
 
 ARMS = """
 [arms.current]

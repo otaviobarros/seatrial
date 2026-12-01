@@ -571,11 +571,18 @@ Drift is report-only. `--fail-on-drift` exits 6 when any corrected drift test is
 significant in the decline direction. A significant rise is reported under
 "Needs attention" but never fails the gate.
 
+The gate reads the latest run of every series that prints, however old. A case
+you retired, or a host a lane stopped running, keeps its last result, so a
+decline in it would fail every later run. Pair the gate with `--since`, such as
+the start of the current run, so it reads only series that just ran. The
+correction family is also the series that print, so `--since` and `--case`
+shrink it.
+
 ### Reading the summary
 
 `trend --format markdown` prints one row per series: the last five primary
 counts in order (`9/10 → 8/10 → 4/10`), the latest change marker, the latest
-verdict, and the drift result, such as `▼ declined, −57 pp, p adj 0.00069,
+verdict, and the drift result, such as `▼ declined, −57 pp, p adj 0.000689,
 beyond noise`. Series with significant drift come first under "Needs
 attention", each with a reading like this:
 

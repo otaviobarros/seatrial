@@ -258,7 +258,9 @@ Read `setup` in the JSON to learn what `init` wrote:
   differ in nothing yet. Add `files`, `mcp`, or `model` to each arm before a compare.
 
 `note` is a string, or `null`, that says what the user must still add or fix,
-such as a host that reads none of `files`. Relay it. `init --yes` picks
+such as a host that reads none of `files`, or instruction files that `HEAD` does
+not have yet (commit them before a compare). Relay it. If the user has skills
+that `init` did not find, run `init --skills PATH --force`. `init --yes` picks
 `instructions` or `none`; only the terminal prompt offers `mcp` (arms
 `current` and `edited` with commented `mcp` lines) and `model` (arms `current`
 and `upgraded`, each with a `model` table). The example case is

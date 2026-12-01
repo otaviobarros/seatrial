@@ -505,6 +505,21 @@ class InitWithoutSkillsTests(unittest.TestCase):
         self.assertTrue(all('files' not in arm and arm['skills'] is False for arm in cfg.arms.values()))
         self.doctor(root)
 
+    def test_instruction_files_missing_at_head_get_a_note(self):
+        root = git_project(self.tmp / 'uncommitted', {'README.md': '# Notes\n'})
+        (root / 'AGENTS.md').write_text('# Rules\n')  # In the working tree only: arm current cannot mount it.
+        result = self.init(root, '--yes', '--host', 'codex')
+        self.assertEqual(result['setup'], 'instructions')
+        self.assertIn("files path 'AGENTS.md' is not in revision 'HEAD'", result['note'])
+        self.assertIn('commit the project', result['note'])
+
+    def test_a_skills_project_reports_files_and_note_too(self):
+        root = self.tmp / 'greeter'
+        (root / 'skills/greet').mkdir(parents=True)
+        (root / 'skills/greet/SKILL.md').write_text('---\nname: greet\ndescription: Greets.\n---\n')
+        result = self.init(root, '--yes', '--host', 'claude')
+        self.assertEqual((result['files'], result['note']), ([], None))
+
     def test_on_a_terminal_the_user_picks_mcp_or_model_arms(self):
         for chosen, head, key in (('mcp', 'edited', 'mcp'), ('model', 'upgraded', 'model')):
             with self.subTest(chosen):

@@ -1049,6 +1049,7 @@ def command_init(parser, args):
                              + (f" ({', '.join(result['files'])})" if result['files'] else '')))
         if result['note']:
             lines.append(ui.warn(result['note']))
+        lines.append(ui.info('skills somewhere seatrial did not look? run init again with --skills PATH --force'))
     lines.append(ui.info(f"cases: {setup.relative(result['cases'], root)}; hosts: {', '.join(result['hosts'])}"))
     lines += [ui.ok(f'created {setup.relative(p, root)}') for p in result['written'][1:]]
     lines += ['', ui.style('Next:', 'bold'), '  seatrial doctor', '  seatrial list']

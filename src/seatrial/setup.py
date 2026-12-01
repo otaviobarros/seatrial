@@ -120,7 +120,8 @@ def init(root, skills=None, layout=None, namespace=None, cases='evals/cases', ho
             and example_id not in case_index.discover(cfg.cases)):
         written += new_case(cfg, names[0], example_id, example=True)
     return {'config': str(target), 'setup': 'skills', 'skills': str(path), 'layout': layout, 'namespace': namespace,
-            'skills_found': names, 'cases': str(cfg.cases), 'hosts': hosts, 'arms': [], 'written': written}
+            'skills_found': names, 'cases': str(cfg.cases), 'hosts': hosts, 'arms': [], 'files': [],
+            'note': None, 'written': written}
 
 
 def ask_common(cases, hosts, example, available):
@@ -158,7 +159,8 @@ def init_without_skills(root, cases, hosts, name, example, prompt):
     hosts = hosts or [h for h in ('codex', 'claude') if h in available]
     chosen = 'instructions' if files else None
     if prompt:
-        print(ui.info(f'No SKILL.md under {root}. seatrial can compare other agent setups instead.'))
+        print(ui.info(f'No SKILL.md under {root}. seatrial can compare other agent setups instead, '
+                      'or run init again with --skills PATH if your skills live elsewhere.'))
         found = ui.style('  ' + ', '.join(files) if files else '  none found', 'dim')
         chosen = ui.choose('What do you want to compare?',
                            [('instructions', SETUPS['instructions'] + found), ('mcp', SETUPS['mcp']),
@@ -172,13 +174,29 @@ def init_without_skills(root, cases, hosts, name, example, prompt):
     target.write_text(config.render(name or root.name, '.', 'skills', None, cases, hosts, arms=text))
     written = [str(target)]
     cfg = config.activate(config.load(target))
+    note = '; '.join(filter(None, [note, head_problem(cfg, files)]))
     cfg.cases.mkdir(parents=True, exist_ok=True)
     case_id = f'{SMOKE_GROUP}-smoke-001'
-    if example and case_id not in case_index.discover(cfg.cases):
+    if (example and case_id not in case_index.discover(cfg.cases)
+            and not (cfg.cases / SMOKE_GROUP / case_id).exists()):
         written += setup_case(cfg, case_id, chosen)
     return {'config': str(target), 'setup': chosen or 'none', 'skills': str(cfg.skills), 'layout': 'skills',
             'namespace': None, 'skills_found': [], 'cases': str(cfg.cases), 'hosts': hosts, 'arms': arms,
-            'files': files, 'note': note, 'written': written}
+            'files': files, 'note': note or None, 'written': written}
+
+
+def head_problem(cfg, files):
+    """Why an arm on HEAD cannot run yet, such as files not committed or no Git checkout; else None."""
+    if not any(arm['revision'] == 'HEAD' for arm in cfg.arms.values()):
+        return None
+    from seatrial import workspace
+    try:
+        workspace.check_revision('HEAD')
+        if files:
+            workspace.arm_files('HEAD', files)
+    except ValueError as error:
+        return f'arm current mounts HEAD: {error}; commit the project before a compare'
+    return None
 
 
 def skill_free_arms(chosen, files, hosts):

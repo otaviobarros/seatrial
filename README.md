@@ -168,7 +168,7 @@ With `--yes` or without a terminal, it uses the detected values. See
 
 Measure the noise again when you add or change a case, or move to another model
 or CLI version. [Continuous integration](https://github.com/otaviobarros/seatrial/blob/main/docs/ci.md)
-has a reusable GitHub workflow for steps 5 and 6.
+has a GitHub action and a reusable workflow for steps 5 and 6.
 
 </details>
 
@@ -364,7 +364,7 @@ collapsed block. Progress goes to stderr, so stdout holds only the Markdown.
 `--summary-file PATH` also appends that Markdown to a file, such as a CI job
 summary. [Continuous integration](https://github.com/otaviobarros/seatrial/blob/main/docs/ci.md)
 has recipes for GitHub Actions, GitLab CI, Azure Pipelines, and any other platform,
-a reusable GitHub workflow, API key sign-in, and pull request and nightly lanes.
+a GitHub Marketplace action, a reusable workflow, API key sign-in, and pull request and nightly lanes.
 
 <p align="center">
   <img alt="Terminal output of seatrial compare: progress lines, then a table of valid trials, pass counts with intervals, pass^k, wall time, median cost, turns, tool errors, effect sizes, and verdicts for two cases on Claude and Codex, the reading of each verdict, and one pooled verdict for the skill" src="https://raw.githubusercontent.com/otaviobarros/seatrial/main/docs/images/terminal.svg" width="880">
@@ -453,7 +453,7 @@ results only; pooled skill verdicts stay in each run's `summary.json`.
 - [Hosts](https://github.com/otaviobarros/seatrial/blob/main/docs/hosts.md): built-in adapters and how to add one.
 - [Using seatrial from an agent](https://github.com/otaviobarros/seatrial/blob/main/docs/agents.md): JSON output, exit codes, and a safe procedure.
 - [Statistics](https://github.com/otaviobarros/seatrial/blob/main/docs/statistics.md): how verdicts, intervals, and trial estimates work, and how to read them.
-- [Continuous integration](https://github.com/otaviobarros/seatrial/blob/main/docs/ci.md): pull request comments, job summaries, gates, API key sign-in, and a reusable GitHub workflow.
+- [Continuous integration](https://github.com/otaviobarros/seatrial/blob/main/docs/ci.md): pull request comments, job summaries, gates, API key sign-in, a GitHub Marketplace action, and a reusable workflow.
 
 ## License
 

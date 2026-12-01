@@ -122,11 +122,114 @@ with `--noise-floor RUN_DIR`; see [the noise floor](statistics.md#noise-floor-aa
 
 ## GitHub Actions
 
+Two ways run seatrial on GitHub: the **action**, one step you add to your own
+job, and the **reusable workflow**, a whole job that also posts the comment,
+uploads the run directory, and keeps trend history. Both run the same code: the
+reusable workflow calls the action.
+
+### Action
+
+The action `otaviobarros/seatrial`, listed on the GitHub Marketplace, installs
+seatrial in a private virtual environment, runs `seatrial compare`, appends the
+comment Markdown to the job summary, and fails the step on a regression.
+Installing the host CLIs and signing them in stay your own steps before it, so
+the action works with any host:
+
+```yaml
+name: Skills
+
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0  # --changed and --base read the history
+          persist-credentials: false
+
+      - name: Install the host CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Evaluate
+        id: seatrial
+        uses: otaviobarros/seatrial@v0
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        with:
+          hosts: claude
+          models: claude=claude-haiku-5-5
+          n: 10
+          max-cost-usd: "2"
+
+      - name: Comment on the pull request
+        if: always() && steps.seatrial.outputs.comment-file != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENT: ${{ steps.seatrial.outputs.comment-file }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          [ -s "$COMMENT" ] || exit 0
+          gh pr comment "$PR_NUMBER" --body-file "$COMMENT"
+```
+
+<!-- x-release-please-start-version -->
+
+`@v0` follows the newest 0.x release, and installs the seatrial version of that
+release from PyPI. For a fixed version, pin a release tag such as `@v0.5.0` or
+a commit SHA.
+
+<!-- x-release-please-end -->
+
+For Codex CLI, sign in from `OPENAI_API_KEY` before the action, as
+[Sign in with an API key](#sign-in-with-an-api-key) shows, and keep
+`CODEX_HOME` in the job's environment. For Amazon Bedrock and other providers,
+set their variables in the action step's `env`.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `seatrial-version` | the action's release | Version from PyPI; `latest` installs the newest |
+| `seatrial-package` | none | pip requirement installed instead, such as `.` or a Git URL |
+| `python-version` | `3.12` | Python for seatrial; empty uses the runner's `python3`. The action leaves your job's Python unchanged |
+| `working-directory` | `.` | Folder with `seatrial.toml` |
+| `base-ref` | `origin/<target>` | Revision passed to `--base` and `--changed` |
+| `changed` | `true` | Add `--changed <base-ref>` |
+| `select` | none | More selectors, such as `--skill my-skill` |
+| `hosts` | each case's hosts | Space-separated hosts, each passed as `--host` |
+| `models` | `[hosts.models]` | Space-separated `HOST=MODEL` pairs, each passed as `--model` |
+| `n` | `run.n` | Trials per case, host, and revision; `0` keeps the configured value |
+| `sequential` | `true` | Add `--sequential` |
+| `correction` | `holm` | `--correction`: `none`, `holm`, or `bh` |
+| `max-cost-usd` | no cap | `--max-cost-usd`, as a string |
+| `max-minutes` | `limits.max_minutes` | `--max-minutes`; `0` keeps the configured limit |
+| `extra-args` | none | More `compare` options, such as `--effort low` |
+| `dry-run` | `false` | Write the trial plan to the job summary; make no native calls |
+| `fail-on-regression` | `true` | Fail the step on exit 4; errors fail it either way |
+
+| Output | Meaning |
+|---|---|
+| `exit-code` | seatrial's exit code: 0 passed, 4 regressed, 5 no affected case, 1 stopped early or could not start |
+| `run-dir` | The run directory, with `summary.json` and the trials; empty when no run started |
+| `comment-file` | The comment Markdown, for a step that posts it; empty on a dry run |
+| `verdicts` | Verdict counts as JSON, such as `{"improved": 1, "non-inferior": 3, "regressed": 0, "inconclusive": 0}` |
+| `improved`, `non-inferior`, `regressed`, `inconclusive` | Each count on its own, for `if:` conditions |
+
+The action also exports `SEATRIAL_STATE`, `SEATRIAL_COMMENT`,
+`SEATRIAL_EXIT_CODE`, and `SEATRIAL_RUN_DIR` to later steps and puts `seatrial`
+on `PATH`, so a later step can run `seatrial trend` or `seatrial report`, even
+after the action failed the step. To keep the run directory, upload
+`SEATRIAL_STATE` with `actions/upload-artifact` and `if: always()`.
+
 ### Reusable workflow
 
-The seatrial repository ships `.github/workflows/seatrial.yml`. It installs
-seatrial, runs your setup script, signs in to Codex CLI from `OPENAI_API_KEY`,
-runs `seatrial compare --changed`, posts the comment, uploads the run
+The seatrial repository ships `.github/workflows/seatrial.yml`. It runs your
+setup script, signs in to Codex CLI from `OPENAI_API_KEY`, runs the action
+above with `--changed`, posts the comment, uploads the run
 directory, and sets the job result from seatrial's exit code:
 
 | Exit | Job | Comment |
@@ -205,6 +308,7 @@ trial at a time can outlast `limits.max_minutes` and `timeout-minutes`. Raise
 
 | Input | Default | Meaning |
 |---|---|---|
+| `action-ref` | the workflow's release tag | Ref of `otaviobarros/seatrial` whose action runs the evaluation; keep the default so the two match |
 | `seatrial-version` | latest | Version from PyPI; match the workflow's tag |
 | `seatrial-package` | none | pip requirement installed instead, such as a Git URL; a relative path resolves against the checkout |
 | `python-version` | `3.12` | Python for seatrial |

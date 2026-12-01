@@ -19,6 +19,8 @@ MARKED = (('setup', 'arm'), ('skill_tree', 'skill'), ('grader_sha256', 'case'), 
 FORMATS = ('table', 'markdown')
 # Marked fields older rows lack; a row that first carries one is not a change.
 ADDED = ('setup',)
+# Marked only in the series of a named arm: an unnamed arm's setup is its revision, already in the row.
+NAMED_ONLY = ('setup',)
 # Fields trend needs; a row without them is counted as unreadable.
 REQUIRED = ('date', 'root', 'case_id', 'host', 'arm', 'valid', 'primary_passes', 'all_pass')
 
@@ -127,7 +129,8 @@ def series(found):
             row['changes'] = [] if previous is None else [
                 {'field': key, 'label': label, 'from': previous.get(key), 'to': row.get(key)}
                 for key, label in MARKED if previous.get(key) != row.get(key)
-                and not (key in ADDED and previous.get(key) is None)]
+                and not (key in ADDED and previous.get(key) is None)
+                and not (key in NAMED_ONLY and not row.get('arm_name'))]
             previous = row
     return grouped
 

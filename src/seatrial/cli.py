@@ -408,7 +408,7 @@ def command_trials(parser, args, values):
         lines = [f"{t['case']} {t['host']}:{t['model']} {t['arm']}={t['revision']} #{t['index']}"
                  + (' trigger=auto' if t['trigger'] == 'auto' else '') for t in trials]
         lines = [f'arm {key}: {arms.describe(setup)}' for key, setup in setups.items()] + lines
-        data = {'dry_run': True, 'arms': setups, 'trials': trials, 'count': len(trials)}
+        data = {'dry_run': True, 'arms': list(setups), 'setups': setups, 'trials': trials, 'count': len(trials)}
         if args.because is not None:
             data['selected_because'] = {c.id: args.because[c.id] for c in chosen}
             lines = [ui.info(f"{c.id}: {'; '.join(args.because[c.id])}") for c in chosen] + lines
@@ -775,7 +775,7 @@ def command_schema(parser, args):
             'label': "'a/a' | 'a/b' | None: the summary label; an a/a verdict measures noise, not a change",
             'changes': 'trend --json only: [{field, label, from, to}] for setup, skill_tree, grader_sha256, '
                        'fixture_sha256, model, and cli_version values that differ from the previous row of the series; '
-                       'a setup first recorded after an older row is not a change'},
+                       'setup is marked for named arms only, and a setup first recorded after an older row is not a change'},
         'host_adapter_methods': [m for m in ('version', 'invocation', 'prepare', 'command', 'environment',
                                              'collect', 'release', 'classify') if hasattr(HostAdapter, m)],
         'exit_codes': EXIT,

@@ -39,7 +39,9 @@ in `seatrial.toml` is keyed by its name in records, `revisions`, `skill_trees`,
 `cases.<id>.hosts.<host>.arms`, and the trend; a bare revision keeps its role as
 its key. Fields that compare the two arms, such as `efficiency` and
 `interpretation.primary`, still say `base` and `head`.
-`compare --dry-run --json` adds `arms`, the resolved setups.
+`--dry-run --json` adds `arms` and `setups` in the same shapes. `changes` in the
+trend marks `setup` only in a named arm's series; an unnamed arm's revision is
+in `revision`.
 `seatrial schema --json` prints the case, evidence, status, verdict,
 interpretation, and exit-code contract.
 

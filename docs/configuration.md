@@ -101,14 +101,16 @@ extend the same table.
 unnamed arm, as before. A configured name wins over a Git ref with the same
 name. A value that is neither fails before the first trial, and the message
 lists the known arms. An arm name uses letters, digits, `.`, `_`, and `-`, and
-cannot be `base`, `head`, `run`, `WORKTREE`, or `NONE`.
+cannot be `base`, `head`, `run`, `WORKTREE`, `NONE`, or `HEAD`.
 
 Records, `run.json`, `summary.json`, and the trend history key each arm on its
 name. An unnamed arm keeps its role as its key (`base`, `head`, or `run`), so a
-compare with bare revisions writes the same `summary.json` as before. The same
+compare with bare revisions writes the same `summary.json` keys as before, plus
+`setups`. The same
 arm on both sides, as in an A/A run, also keeps the role keys. `summary.setups`
 holds each arm's resolved setup, and `--dry-run` prints it. The trend marks a
-change when an arm's setup changes.
+change when a named arm's setup changes; a bare revision shows in the
+`Revision` column instead.
 
 ## Revisions
 

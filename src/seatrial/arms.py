@@ -16,8 +16,9 @@ from seatrial.workspace import NONE, WORKTREE, check_revision
 FIELDS = ('revision',)
 REQUIRED = ('revision',)
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
-# Names an arm cannot take: the role keys, and the revision words a bare value means.
-RESERVED = ('base', 'head', 'run', WORKTREE, NONE)
+# Names an arm cannot take: the role keys, the revision words a bare value means, and HEAD,
+# which every checkout has and `compare --base HEAD` relies on.
+RESERVED = ('base', 'head', 'run', WORKTREE, NONE, 'HEAD')
 
 
 def validate(arms, where):
@@ -65,7 +66,10 @@ def resolve(value, role, cfg=None):
     try:
         check_revision(value)
     except ValueError as error:
-        raise ValueError(f'{error}, and not an arm in {config.FILENAME} (known arms: {known(cfg)})') from None
+        if cfg.arms:  # Without arms, the revision error alone says what is wrong.
+            raise ValueError(f'{value!r} is not an arm in {config.FILENAME} (known arms: {known(cfg)}) '
+                             f'and not a usable revision: {error}') from None
+        raise
     return {'name': None, 'role': role, 'revision': value}
 
 

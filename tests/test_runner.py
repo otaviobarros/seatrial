@@ -977,7 +977,8 @@ class NamedArmTests(FakeProject, unittest.TestCase):
                            '--n', '1', '--dry-run', '--json')
         self.assertTrue(ok, out)
         data = json.loads(out)
-        self.assertEqual(list(data['arms']), ['base', 'candidate'])
+        self.assertEqual(data['arms'], ['base', 'candidate'])
+        self.assertEqual(data['setups']['candidate']['revision'], 'WORKTREE')
         self.assertEqual({t['arm'] for t in data['trials']}, {'base', 'candidate'})
 
     def test_dry_run_prints_each_arm_setup(self):
@@ -1025,6 +1026,13 @@ class NamedArmTests(FakeProject, unittest.TestCase):
         self.assertIn('current (revision=HEAD)', out)
         self.cfg.file.write_text(self.cfg.file.read_text() + '\n[arms.broken]\nrevision = "no-such-ref"\n')
         self.assertIn("broken: revision 'no-such-ref'", self.cli('doctor', '--no-probe')[1])
+
+    def test_trend_leaves_a_bare_revision_change_to_the_revision_column(self):
+        for rev in ('HEAD', 'WORKTREE'):
+            self.assertTrue(self.cli('run', '--rev', rev, '--case', 'demo-001', '--host', 'fake', '--n', '1')[0])
+        rows = json.loads(self.cli('trend', '--json', '--arm', 'run')[1])
+        self.assertEqual([r['revision']['name'] for r in rows], ['HEAD', 'WORKTREE'])
+        self.assertEqual([r['changes'] for r in rows], [[], []])
 
     def test_sequential_compare_reads_named_arms(self):
         ok, out = self.cli('compare', '--base', 'current', '--head', 'candidate', '--case', 'demo-001',

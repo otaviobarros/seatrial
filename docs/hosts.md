@@ -38,6 +38,7 @@ trial:
 | `collect(trial)` | An evidence dict with every key of `EVIDENCE_KEYS`; add `tools` only when the trace shows tool calls, because an empty list means the agent made none; add `tool_errors`, the count of tool results the host marks as errors, only when the trace marks them |
 | `release(trial, lock)` | Optional; removes private state such as a copied login |
 | `classify(process, evidence, stderr)` | Optional; maps host errors to statuses such as `usage_limit` |
+| `doctor_checks()` | Optional; rows for `seatrial doctor`, built with `doctor_check(check, level, detail)`, that say which user-level files on this machine can or cannot load into trials; `user_files(folder, pattern)` lists them. Called once per configured host, not per trial |
 
 ## Isolation
 
@@ -65,11 +66,16 @@ trial:
   the plugin, and `unknown_skills(trial, evidence)` to return skills whose source the
   trace cannot establish. The runner records them, and every command that names the
   project path, on the trial as `foreign_skills`, `unknown_skills`, and `outside_access`.
-- Claude Code: with `ANTHROPIC_API_KEY` set, each trial gets its own
-  `CLAUDE_CONFIG_DIR`. A subscription login lives in the user's config, so those
-  trials keep it, and `doctor` warns when user-level skills exist. An explicit prompt
-  expands the skill without a Skill call, so the adapter records the invoked skill
-  in `skills` when the init event lists it in `slash_commands`.
+- Claude Code: trials run with no setting sources, so skills in the user's config
+  (`~/.claude/skills`) cannot load, with an API key or a subscription login. Skills
+  bundled with the Claude CLI stay visible, and so may managed (enterprise) skills,
+  because managed settings apply whatever the setting sources are; `foreign_skills` in
+  the records shows whether a trial used one. `doctor` notes when user-level skills
+  exist and that they cannot load, and warns when managed skills exist. With
+  `ANTHROPIC_API_KEY` set, each trial also gets its own `CLAUDE_CONFIG_DIR`; a
+  subscription login lives in the user's config, so those trials keep it. An explicit
+  prompt expands the skill without a Skill call, so the adapter records the invoked
+  skill in `skills` when the init event lists it in `slash_commands`.
 - Codex CLI: its sandbox cannot deny reads, so a trial can read the evaluated
   project. Trials run outside it and receive no `PWD`; `outside_access` records any
   command that names its path.

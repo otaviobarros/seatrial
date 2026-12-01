@@ -11,6 +11,14 @@ on:
         description: seatrial version from PyPI, such as 0.4.0; empty installs the latest
         type: string
         default: ""
+      action-ref:
+        description: Ref whose action runs the evaluation; empty uses v plus seatrial-version, else v0, or main before v0 exists
+        type: string
+        default: ""
+      action-repository:
+        description: Repository whose action runs the evaluation; a fork's own CI passes its repository with action-ref
+        type: string
+        default: otaviobarros/seatrial
       seatrial-package:
         description: pip requirement installed instead of the PyPI version, such as . or a Git URL
         type: string
@@ -147,7 +155,7 @@ jobs:
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     outputs:
-      exit-code: ${{ steps.evaluate.outputs.exit-code }}
+      exit-code: ${{ steps.status.outputs.exit-code }}
     defaults:
       run:
         shell: bash
@@ -159,34 +167,48 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ inputs.python-version }}
-
-      - name: Install seatrial
+      # A reusable workflow cannot name its own ref in `uses:`, so check the action out at
+      # action-ref. Release-please cannot bump a pin in this file (the default token may not
+      # write workflow files), so an empty action-ref follows seatrial-version when that
+      # release has the action, and otherwise the v0 tag that the release workflow moves.
+      - name: Choose the action ref
+        id: action
         working-directory: ${{ github.workspace }}
         env:
+          REF: ${{ inputs.action-ref }}
           VERSION: ${{ inputs.seatrial-version }}
           PACKAGE: ${{ inputs.seatrial-package }}
+          REPOSITORY: ${{ inputs.action-repository }}
+          SERVER: ${{ github.server_url }}
         run: |
           set -euo pipefail
-          python -m venv "$RUNNER_TEMP/seatrial-venv"
-          if [ -n "$PACKAGE" ]; then
-            requirement=$PACKAGE
-          elif [ -n "$VERSION" ]; then
-            requirement="seatrial==$VERSION"
-          else
-            requirement=seatrial
+          # The action first shipped in 0.6.0; an older pin keeps the moving default.
+          if [ -z "$REF" ] && [ -z "$PACKAGE" ] && [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] \
+            && { [ "${BASH_REMATCH[1]}" -gt 0 ] || [ "${BASH_REMATCH[2]}" -ge 6 ]; }; then
+            REF="v$VERSION"
           fi
-          bin="$RUNNER_TEMP/seatrial-venv/bin"
-          [ -d "$bin" ] || bin="$RUNNER_TEMP/seatrial-venv/Scripts"  # Windows
-          "$bin/pip" install --quiet "$requirement"
-          echo "$bin" >> "$GITHUB_PATH"
-          {
-            echo "SEATRIAL_STATE=$RUNNER_TEMP/seatrial-state"
-            echo "SEATRIAL_COMMENT=$RUNNER_TEMP/seatrial.md"
-          } >> "$GITHUB_ENV"
+          if [ -z "$REF" ]; then
+            # Exit 2 means the tag is missing; any other failure must not fall back to main.
+            found=0
+            git ls-remote --exit-code --tags "$SERVER/$REPOSITORY.git" refs/tags/v0 > /dev/null || found=$?
+            case "$found" in
+              0) REF=v0 ;;
+              2) REF=main ;;
+              *) echo "::error::cannot list the tags of $REPOSITORY; set action-ref"; exit 1 ;;
+            esac
+          fi
+          echo "Action ref: $REF"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+      # Inside .git, the folder is invisible to Git, to --changed, and to the worktree
+      # mount, which skips .git even when the skills folder is the repository root.
+      - name: Check out the seatrial action
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ inputs.action-repository }}
+          ref: ${{ steps.action.outputs.ref }}
+          path: .git/seatrial-action
+          persist-credentials: false
 
       - name: Set host CLI variables
         if: inputs.env != ''
@@ -202,6 +224,13 @@ jobs:
             fi
             echo "$line" >> "$GITHUB_ENV"
           done <<< "$VARIABLES"
+
+      # The setup script gets python-version on PATH, as it did before the action took over the install.
+      - name: Set up Python
+        if: inputs.setup != '' && inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
 
       - name: Install host CLIs
         if: inputs.setup != ''
@@ -231,12 +260,17 @@ jobs:
         if: inputs.history && !inputs.dry-run
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/seatrial-state/history.jsonl
+          # The action keeps a SEATRIAL_STATE that the env input set, so the cache follows it.
+          path: ${{ env.SEATRIAL_STATE || format('{0}/seatrial-state', runner.temp) }}/history.jsonl
           key: ${{ inputs.history-key }}-run-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ inputs.history-key }}-run-
 
+      # The action installs seatrial, runs compare, writes the job summary, and fails on a
+      # regression or error. It sets SEATRIAL_STATE, SEATRIAL_COMMENT, and SEATRIAL_EXIT_CODE
+      # for the steps below, which run even when it fails.
       - name: Evaluate
         id: evaluate
+        uses: ./.git/seatrial-action
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -245,54 +279,34 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
-          # A schedule event's payload has no repository; its ref is the default branch.
-          BASE_REF: ${{ inputs.base-ref || format('origin/{0}', github.base_ref || github.event.repository.default_branch || github.ref_name) }}
-          CHANGED: ${{ inputs.changed }}
-          SELECT: ${{ inputs.select }}
-          HOSTS: ${{ inputs.hosts }}
-          MODELS: ${{ inputs.models }}
-          TRIALS: ${{ inputs.n }}
-          SEQUENTIAL: ${{ inputs.sequential }}
-          CORRECTION: ${{ inputs.correction }}
-          MAX_COST_USD: ${{ inputs.max-cost-usd }}
-          MAX_MINUTES: ${{ inputs.max-minutes }}
-          EXTRA_ARGS: ${{ inputs.extra-args }}
-          DRY_RUN: ${{ inputs.dry-run }}
-        run: |
-          # The default bash shell runs with -e; keep going to record seatrial's exit code.
-          set +e -o pipefail
-          # Word-split the list inputs on purpose, across lines too: each word becomes one argument.
-          read -ra select_args -d '' <<< "$SELECT"
-          read -ra extra_args -d '' <<< "$EXTRA_ARGS"
-          args=(compare --base "$BASE_REF" --correction "$CORRECTION" "${select_args[@]}" "${extra_args[@]}")
-          [ "$CHANGED" = true ] && args+=(--changed "$BASE_REF")
-          for host in $HOSTS; do args+=(--host "$host"); done
-          for model in $MODELS; do args+=(--model "$model"); done
-          [ "$TRIALS" != 0 ] && args+=(--n "$TRIALS")
-          [ "$SEQUENTIAL" = true ] && args+=(--sequential)
-          [ -n "$MAX_COST_USD" ] && args+=(--max-cost-usd "$MAX_COST_USD")
-          [ "$MAX_MINUTES" != 0 ] && args+=(--max-minutes "$MAX_MINUTES")
-          echo "seatrial ${args[*]}"
+        with:
+          seatrial-version: ${{ inputs.seatrial-version || 'latest' }}
+          seatrial-package: ${{ inputs.seatrial-package }}
+          python-version: ${{ inputs.python-version }}
+          working-directory: ${{ inputs.working-directory }}
+          base-ref: ${{ inputs.base-ref }}
+          changed: ${{ inputs.changed }}
+          select: ${{ inputs.select }}
+          hosts: ${{ inputs.hosts }}
+          models: ${{ inputs.models }}
+          n: ${{ inputs.n }}
+          sequential: ${{ inputs.sequential }}
+          correction: ${{ inputs.correction }}
+          max-cost-usd: ${{ inputs.max-cost-usd }}
+          max-minutes: ${{ inputs.max-minutes }}
+          extra-args: ${{ inputs.extra-args }}
+          dry-run: ${{ inputs.dry-run }}
 
-          if [ "$DRY_RUN" = true ]; then
-            seatrial "${args[@]}" --dry-run > "$RUNNER_TEMP/plan.txt"
-            status=$?
-            { echo '### seatrial plan'; echo; echo '```text'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          else
-            seatrial "${args[@]}" --format comment --summary-file "$GITHUB_STEP_SUMMARY" \
-              --fail-on-regression > "$SEATRIAL_COMMENT"
-            status=$?
-          fi
-          echo "exit-code=$status" >> "$GITHUB_OUTPUT"
-          if [ "$status" = 5 ]; then
-            echo "::notice::No case is affected by the changes since $BASE_REF."
-            echo "No seatrial case is affected by the changes since \`$BASE_REF\`." >> "$GITHUB_STEP_SUMMARY"
-          fi
+      # The job output needs a step output, and a failed action may leave its outputs unset.
+      - name: Record the exit code
+        id: status
+        if: always()
+        run: echo "exit-code=${SEATRIAL_EXIT_CODE:-}" >> "$GITHUB_OUTPUT"
 
       # Rows go into SEATRIAL_STATE, so the run directory artifact carries the history too.
       - name: Add the trend to the job summary
         if: >-
-          always() && inputs.history && !inputs.dry-run && steps.evaluate.outputs.exit-code != ''
+          always() && inputs.history && !inputs.dry-run && env.SEATRIAL_EXIT_CODE != ''
         env:
           LAST: ${{ inputs.history-last }}
         run: |
@@ -305,7 +319,7 @@ jobs:
         continue-on-error: true
         if: >-
           always() && !inputs.dry-run && inputs.comment
-          && github.event_name == 'pull_request' && steps.evaluate.outputs.exit-code != ''
+          && github.event_name == 'pull_request' && env.SEATRIAL_EXIT_CODE != ''
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -325,20 +339,8 @@ jobs:
 
       - name: Save the trend history
         if: >-
-          always() && inputs.history && !inputs.dry-run && steps.evaluate.outputs.exit-code != ''
+          always() && inputs.history && !inputs.dry-run && env.SEATRIAL_EXIT_CODE != ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/seatrial-state/history.jsonl
+          path: ${{ env.SEATRIAL_STATE }}/history.jsonl
           key: ${{ inputs.history-key }}-run-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Fail on regression or error
-        if: always()
-        env:
-          STATUS: ${{ steps.evaluate.outputs.exit-code }}
-        run: |
-          case "$STATUS" in
-            0|5) exit 0 ;;
-            4) echo "::error::seatrial found a regression."; exit 4 ;;
-            1) echo "::error::seatrial stopped early or could not start, such as on a missing host CLI. Read the Evaluate step's log."; exit 1 ;;
-            *) echo "::error::seatrial exited ${STATUS:-without a code}; read the Evaluate step's log."; exit 1 ;;
-          esac

@@ -12,7 +12,7 @@ on:
         type: string
         default: ""
       action-ref:
-        description: Ref whose action runs the evaluation; empty uses v0, or main before v0 exists. Pin it with the workflow's tag
+        description: Ref whose action runs the evaluation; empty uses v plus seatrial-version, else v0, or main before v0 exists
         type: string
         default: ""
       action-repository:
@@ -168,37 +168,47 @@ jobs:
           persist-credentials: false
 
       # A reusable workflow cannot name its own ref in `uses:`, so check the action out at
-      # action-ref. Git ignores the folder, so --changed and the worktree arm never see it.
-      # Release-please cannot bump a pin in this file: the default token may not write
-      # workflow files. So the default follows the major tag that the release workflow moves.
+      # action-ref. Release-please cannot bump a pin in this file (the default token may not
+      # write workflow files), so an empty action-ref follows seatrial-version when that
+      # release has the action, and otherwise the v0 tag that the release workflow moves.
       - name: Choose the action ref
         id: action
         working-directory: ${{ github.workspace }}
         env:
           REF: ${{ inputs.action-ref }}
+          VERSION: ${{ inputs.seatrial-version }}
+          PACKAGE: ${{ inputs.seatrial-package }}
           REPOSITORY: ${{ inputs.action-repository }}
           SERVER: ${{ github.server_url }}
         run: |
           set -euo pipefail
-          if [ -z "$REF" ]; then
-            REF=main
-            if git ls-remote --exit-code --tags "$SERVER/$REPOSITORY.git" refs/tags/v0 > /dev/null; then
-              REF=v0
-            fi
+          # The action first shipped in 0.6.0; an older pin keeps the moving default.
+          if [ -z "$REF" ] && [ -z "$PACKAGE" ] && [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] \
+            && { [ "${BASH_REMATCH[1]}" -gt 0 ] || [ "${BASH_REMATCH[2]}" -ge 6 ]; }; then
+            REF="v$VERSION"
           fi
+          if [ -z "$REF" ]; then
+            # Exit 2 means the tag is missing; any other failure must not fall back to main.
+            found=0
+            git ls-remote --exit-code --tags "$SERVER/$REPOSITORY.git" refs/tags/v0 > /dev/null || found=$?
+            case "$found" in
+              0) REF=v0 ;;
+              2) REF=main ;;
+              *) echo "::error::cannot list the tags of $REPOSITORY; set action-ref"; exit 1 ;;
+            esac
+          fi
+          echo "Action ref: $REF"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
 
+      # Inside .git, the folder is invisible to Git, to --changed, and to the worktree
+      # mount, which skips .git even when the skills folder is the repository root.
       - name: Check out the seatrial action
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: ${{ inputs.action-repository }}
           ref: ${{ steps.action.outputs.ref }}
-          path: .seatrial-action
+          path: .git/seatrial-action
           persist-credentials: false
-
-      - name: Hide the action from Git
-        working-directory: ${{ github.workspace }}
-        run: echo /.seatrial-action/ >> "$(git rev-parse --git-path info/exclude)"
 
       - name: Set host CLI variables
         if: inputs.env != ''
@@ -250,7 +260,8 @@ jobs:
         if: inputs.history && !inputs.dry-run
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/seatrial-state/history.jsonl
+          # The action keeps a SEATRIAL_STATE that the env input set, so the cache follows it.
+          path: ${{ env.SEATRIAL_STATE || format('{0}/seatrial-state', runner.temp) }}/history.jsonl
           key: ${{ inputs.history-key }}-run-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ inputs.history-key }}-run-
 
@@ -259,7 +270,7 @@ jobs:
       # for the steps below, which run even when it fails.
       - name: Evaluate
         id: evaluate
-        uses: ./.seatrial-action
+        uses: ./.git/seatrial-action
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -331,5 +342,5 @@ jobs:
           always() && inputs.history && !inputs.dry-run && env.SEATRIAL_EXIT_CODE != ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/seatrial-state/history.jsonl
+          path: ${{ env.SEATRIAL_STATE }}/history.jsonl
           key: ${{ inputs.history-key }}-run-${{ github.run_id }}-${{ github.run_attempt }}

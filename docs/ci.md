@@ -167,7 +167,9 @@ jobs:
           n: 10
           max-cost-usd: "2"
 
+      # A fork's read-only token cannot comment; the job summary still has the report.
       - name: Comment on the pull request
+        continue-on-error: true
         if: always() && env.SEATRIAL_COMMENT != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -178,15 +180,10 @@ jobs:
           gh pr comment "$PR_NUMBER" --body-file "$COMMENT"
 ```
 
-<!-- x-release-please-start-version -->
-
 `@v0` follows the newest 0.x release, and installs the seatrial version of that
-release from PyPI. For a fixed version, pin a release tag such as `@v0.5.0` or
-a commit SHA.
-
-<!-- x-release-please-end -->
-
-The action ships from seatrial 0.6.0 on; the `v0` tag exists from that release.
+release from PyPI. For a fixed version, pin a full release tag, `@vX.Y.Z`, or a
+commit SHA. The action ships from seatrial 0.6.0 on, so `v0` and the release
+tags that carry it start with that release.
 
 For Codex CLI, sign in from `OPENAI_API_KEY` before the action, as
 [Sign in with an API key](#sign-in-with-an-api-key) shows, and keep
@@ -245,8 +242,9 @@ directory, and sets the job result from seatrial's exit code:
 
 Pin the workflow to a release tag or commit SHA, and set `seatrial-version` to
 the same release, so the CLI accepts the options the workflow passes. From
-0.6.0 on, the workflow runs the action at `v0` by default; set `action-ref` to
-the workflow's tag as well to pin both:
+0.6.0 on, the workflow runs the action at the tag `v` plus `seatrial-version`,
+so pinning the version pins the action too. Without a version, it runs the
+action at `v0`:
 
 <!-- x-release-please-start-version -->
 
@@ -312,7 +310,7 @@ trial at a time can outlast `limits.max_minutes` and `timeout-minutes`. Raise
 
 | Input | Default | Meaning |
 |---|---|---|
-| `action-ref` | `v0`, or `main` before `v0` exists | Ref of the action that runs the evaluation; set it to the workflow's tag to pin both |
+| `action-ref` | `v<seatrial-version>` from 0.6.0 on, else `v0`, or `main` before `v0` exists | Ref of the action that runs the evaluation |
 | `action-repository` | `otaviobarros/seatrial` | Repository that `action-ref` names, such as a fork's own for its CI |
 | `seatrial-version` | latest | Version from PyPI; match the workflow's tag |
 | `seatrial-package` | none | pip requirement installed instead, such as a Git URL; a relative path resolves against the checkout |

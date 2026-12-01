@@ -125,7 +125,8 @@ runs:
         echo "$bin" >> "$GITHUB_PATH"
         # Keep a state folder the caller already chose, such as one a cache step restored.
         echo "SEATRIAL_STATE=${SEATRIAL_STATE:-$RUNNER_TEMP/seatrial-state}" >> "$GITHUB_ENV"
-        echo "SEATRIAL_COMMENT=$RUNNER_TEMP/seatrial.md" >> "$GITHUB_ENV"
+        # A file of its own for each use, so a second use in one job keeps the first one's comment.
+        echo "SEATRIAL_COMMENT=$(mktemp "$RUNNER_TEMP/seatrial-comment-XXXXXX")" >> "$GITHUB_ENV"
 
     # Never fails, so the outputs are always set; the last step decides the outcome.
     - name: Evaluate
@@ -161,8 +162,12 @@ runs:
         [ "$MAX_MINUTES" != 0 ] && args+=(--max-minutes "$MAX_MINUTES")
         echo "seatrial ${args[*]}"
 
-        newest() { seatrial runs --json --limit 1 2> /dev/null | python -c 'import json, sys; runs = json.load(sys.stdin); print(runs[0]["path"] if runs else "")' 2> /dev/null; }
-        before=$(newest)
+        # A run directory holds run.json from its start, before any trial record, so a run
+        # that stopped early is found too. run.state_dir in seatrial.toml can move them.
+        state=$(python -c 'from seatrial import config; p = config.find(); print(config.load(p).state if p else "")' 2> /dev/null)
+        state=${state:-$SEATRIAL_STATE}
+        runs() { ls -d "$state"/*/run.json 2> /dev/null | sort; }
+        before=$(runs)
         comment=
         if [ "$DRY_RUN" = true ]; then
           seatrial "${args[@]}" --dry-run > "$RUNNER_TEMP/plan.txt"
@@ -179,8 +184,8 @@ runs:
           echo "No seatrial case is affected by the changes since \`$BASE_REF\`." >> "$GITHUB_STEP_SUMMARY"
         fi
 
-        run_dir=$(newest)
-        [ "$run_dir" = "$before" ] && run_dir=
+        run_dir=$(comm -13 <(echo "$before") <(runs) | tail -n 1)
+        run_dir=${run_dir%/run.json}
         verdicts=$(RUN_DIR="$run_dir" python - << 'EOF'
         import json, os, pathlib
         counts = dict.fromkeys(('improved', 'non-inferior', 'regressed', 'inconclusive'), 0)

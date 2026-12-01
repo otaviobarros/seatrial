@@ -571,12 +571,13 @@ Drift is report-only. `--fail-on-drift` exits 6 when any corrected drift test is
 significant in the decline direction. A significant rise is reported under
 "Needs attention" but never fails the gate.
 
-The gate reads the latest run of every series that prints, however old. A case
-you retired, or a host a lane stopped running, keeps its last result, so a
-decline in it would fail every later run. Pair the gate with `--since`, such as
-the start of the current run, so it reads only series that just ran. The
-correction family is also the series that print, so `--since` and `--case`
-shrink it.
+The gate reads only current series: those whose latest row comes from the
+newest run in the history. A case you retired, or a host a lane stopped
+running, keeps its last result in the summary, marked `older run`, but never
+fails a later run. This fits one history per lane, which is how the CI workflow
+keeps it: each lane or host job saves under its own cache key, so the newest run
+holds every series that ran last. The correction family is the series that
+print, current or not, so `--since` and `--case` shrink it.
 
 ### Reading the summary
 

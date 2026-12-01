@@ -94,7 +94,8 @@ def _test(group, window):
     result = {'baseline_runs': len(rows), 'baseline_passes': passes, 'baseline_valid': valid,
               'latest_passes': latest['primary_passes'], 'latest_valid': latest['valid'],
               'p_value': None, 'adjusted_p_value': None, 'effect': None, 'significant': False,
-              'direction': None, 'boundary': boundary, 'reason': None, 'corrected': False, 'noise_floor': None}
+              'direction': None, 'boundary': boundary, 'reason': None, 'corrected': False, 'noise_floor': None,
+              'current': None}
     if not rows:
         result['reason'] = 'no_baseline'
     elif not valid or not latest['valid']:
@@ -190,9 +191,23 @@ def short(d, correction):
     mark = {'decline': '▼ declined', 'rise': '▲ rose'}.get(d['direction'], '') if d['significant'] else 'stable'
     floor = d.get('noise_floor')
     noise = '' if not floor else ', within noise' if floor['within'] else ', beyond noise'
-    return f'{mark}, {change}, {label} {p:.3g}{noise}'
+    older = ', older run' if d.get('current') is False else ''
+    return f'{mark}, {change}, {label} {p:.3g}{noise}{older}'
+
+
+def mark_current(found, grouped, run_dir):
+    """Set `current` on each drift object: its series' latest row is from the newest run (run_dir).
+
+    A series that did not run in the newest run, such as a retired case or a dropped host, keeps its
+    last result in the summary but never fails --fail-on-drift."""
+    for key, d in found.items():
+        d['current'] = bool(run_dir) and grouped[key][-1].get('run_dir') == run_dir
+        if d['significant'] and d['direction'] == 'decline' and not d['current']:
+            d['reading'] += (' This series did not run in the newest run, so `--fail-on-drift` does not gate on '
+                             'it.')
 
 
 def declined(found):
-    """The keys of series with a corrected significant decline: what --fail-on-drift gates on."""
-    return [key for key, d in found.items() if d['significant'] and d['direction'] == 'decline']
+    """The keys of current series with a corrected significant decline: what --fail-on-drift gates on."""
+    return [key for key, d in found.items()
+            if d['significant'] and d['direction'] == 'decline' and d.get('current', True)]

@@ -995,6 +995,19 @@ class TrendDriftTests(FakeProject, unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.drift('--correction', 'bh', '--fail-on-drift')[0], cli.EXIT['drifted'])
 
+    def test_the_gate_skips_a_series_that_did_not_run_in_the_newest_run(self):
+        self.write({('retired', 'fake', 'run'): [(9, 10), (10, 10), (9, 10), (1, 10)]})
+        self.write({('active', 'fake', 'run'): [(9, 10, {'run_dir': f'/gone/later-{i}', 'date': f'2026-11-2{i}T00:00:00+00:00'})
+                                                for i in range(4)]})
+        code, found = self.drift('--fail-on-drift')
+        retired = found[('retired', 'fake', 'run')]
+        self.assertEqual((retired['significant'], retired['current'], code), (True, False, 0))
+        self.assertTrue(found[('active', 'fake', 'run')]['current'])
+        self.assertIn('does not gate on it', retired['reading'])
+        self.assertIn('older run', self.trend('--format', 'markdown')[1])
+        # Once the retired case's run is the newest, its decline fails the gate.
+        self.assertEqual(self.trend('--fail-on-drift', '--case', 'retired')[0], cli.EXIT['drifted'])
+
     def test_a_series_with_one_run_has_no_baseline(self):
         self.write({('demo-001', 'fake', 'run'): [(5, 10)]})
         found = self.drift()[1][('demo-001', 'fake', 'run')]

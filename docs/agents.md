@@ -162,9 +162,10 @@ baseline pooled from earlier runs; earlier rows have `drift: null`. Read
 `adjusted_p_value` and `effect`, and pass on `reading`. `boundary` is not null
 when the latest run is the first after a change; name that change as the first
 suspect. `noise_floor.within: true` means an A/A run drifted as far with no
-change: report the result as unconfirmed. `reason: "no_baseline"` means the
+change: report the result as unconfirmed. `current: false` means the series did not run in the newest run, such as a retired case.
+`reason: "no_baseline"` means the
 series has one run. Drift never changes a verdict; with `--fail-on-drift`, a
-significant decline exits 6; add `--since` so retired series do not fail it. `--window N` sets the baseline size,
+significant decline exits 6, but only when `current` is true: the series ran in the newest run. `--window N` sets the baseline size,
 `--correction` the method across series (default `holm`), and `--noise-floor
 RUN_DIR` adds A/A runs. `seatrial schema --json` lists the fields under
 `drift_fields`.

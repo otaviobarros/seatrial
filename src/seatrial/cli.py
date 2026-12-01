@@ -199,7 +199,8 @@ def build_parser():
     add_correction(trend, default='holm')
     add_noise_floor(trend)
     trend.add_argument('--fail-on-drift', action='store_true',
-                       help=f"Exit {EXIT['drifted']} when a corrected drift test finds a significant decline")
+                       help=f"Exit {EXIT['drifted']} when a corrected drift test finds a significant decline in a "
+                            'series that ran in the newest run')
     add_json(trend)
     hosts = commands.add_parser('hosts', help='List host adapters')
     hosts.add_argument('--no-probe', action='store_true', help='Skip host CLI version calls')
@@ -672,6 +673,10 @@ def command_trend(parser, args):
     grouped = {key: group for key, group in grouped.items() if group}
     # The correction family is the series that print; each still tests its full history.
     tested, family = drift.analyze({key: full[key] for key in grouped}, args.window, args.correction, floors)
+    # Only series that ran in the newest run are current: a retired case keeps its last result, and
+    # --fail-on-drift must not fail every later run on it.
+    latest = newest_row(full[key] for key in grouped)
+    drift.mark_current(tested, {key: full[key] for key in grouped}, latest and latest.get('run_dir'))
     if skipped:
         print(ui.warn(f'skipped {ui.count(skipped, "unreadable line")} in {history.path()}'), file=sys.stderr)
     tables = write_tables(grouped) if args.format == 'markdown' and not args.json else None
@@ -685,15 +690,21 @@ def command_trend(parser, args):
     return EXIT['ok']
 
 
+def newest_row(groups):
+    """The row of the newest run among these series; dates have one-second resolution, so on a tie the
+    row appended last wins."""
+    newest = None
+    for row in (row for group in groups for row in group):
+        if newest is None or history.parse_since(row['date']) >= history.parse_since(newest['date']):
+            newest = row
+    return newest
+
+
 def write_tables(grouped):
     """Write the per-run tables to trend.md in the newest run directory, so a CI artifact keeps them.
 
     Return the path, or None when the newest row's run directory no longer exists."""
-    # Dates have one-second resolution; on a tie the row appended last is the newest run.
-    newest = None
-    for row in (row for group in grouped.values() for row in group):
-        if newest is None or history.parse_since(row['date']) >= history.parse_since(newest['date']):
-            newest = row
+    newest = newest_row(grouped.values())
     work = Path(newest['run_dir']) if newest and newest.get('run_dir') else None
     if not work or not work.is_dir():
         return None
@@ -990,6 +1001,8 @@ def command_schema(parser, args):
             'noise_floor': '{difference, noisy, runs, source: history|runs|history+runs, observed, within}|None: '
                            'the largest A/A primary difference for the case and host on the same grader',
             'reason': 'no_baseline | no_valid_trials | None: why p_value is None',
+            'current': 'bool: the latest row of the series is from the newest run; --fail-on-drift gates only '
+                       'current series',
             'reading': 'str: the result in one paragraph'},
         'host_adapter_methods': [m for m in ('version', 'invocation', 'prepare', 'command', 'environment',
                                              'collect', 'release', 'classify') if hasattr(HostAdapter, m)],

@@ -65,6 +65,7 @@ class Config:
     state: Path = None
     defaults: dict = field(default_factory=lambda: dict(DEFAULTS))
     limits: dict = field(default_factory=lambda: dict(LIMITS))
+    arms: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.root = Path(self.root).resolve()
@@ -81,7 +82,8 @@ class Config:
                           'identity_files': [str(p) for p in self.identity_files], 'hosts': self.hosts},
                 'run': {'state_dir': str(self.state), 'pass_env': self.pass_env, **self.defaults},
                 'limits': self.limits,
-                'hosts': {'modules': self.host_modules, 'models': self.models}}
+                'hosts': {'modules': self.host_modules, 'models': self.models},
+                'arms': self.arms}
 
 
 def default_state():
@@ -124,8 +126,11 @@ def load(path):
 
 
 def from_dict(data, root, file=None):
+    from seatrial import arms as named  # arms reads the active configuration.
     root = Path(root).resolve()
     where = file or root
+    data = dict(data)
+    arms = named.validate(data.pop('arms', {}), where)
     unknown = [s for s in data if s not in SECTIONS]
     for section, keys in SECTIONS.items():
         if not isinstance(data.get(section, {}), dict):
@@ -157,7 +162,7 @@ def from_dict(data, root, file=None):
                     host_modules=list(hosts.get('modules', [])), models=dict(hosts.get('models', {})),
                     pass_env=list(run.get('pass_env', [])),
                     state=resolve(run['state_dir']) if 'state_dir' in run else None,
-                    defaults=defaults, limits=limits)
+                    defaults=defaults, limits=limits, arms=arms)
     return config
 
 

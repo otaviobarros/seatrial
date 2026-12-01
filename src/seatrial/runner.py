@@ -211,11 +211,12 @@ def run_trial(job, context):
     return record
 
 
-def execute(cases, hosts, revisions, options, on_record=None):
+def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     """Run every scheduled trial and return (meta, records, run directory).
 
-    revisions maps arm names to revision names, for example {'base': 'main', 'head': 'WORKTREE'}.
-    on_record(record, finished, scheduled) is called once per finished trial."""
+    revisions maps arm keys to revision names, base first, for example {'base': 'main', 'head': 'WORKTREE'}.
+    setups maps the same keys to each arm's resolved setup (see `arms`); without it each arm is
+    unnamed and its key is its role. on_record(record, finished, scheduled) is called once per finished trial."""
     from seatrial import hosts as registry
     adapters = {name: registry.get(name) for name in hosts}
     versions = {name: adapter.version() for name, adapter in adapters.items()}
@@ -223,6 +224,9 @@ def execute(cases, hosts, revisions, options, on_record=None):
     if missing:
         raise SystemExit(f'host CLI unavailable: {", ".join(missing)}')
     arms = list(revisions)
+    roles = ('run',) if len(arms) == 1 else ('base', 'head')
+    setups = setups or {arm: {'name': None, 'role': role, 'revision': revision}
+                        for (arm, revision), role in zip(revisions.items(), roles)}
     jobs = schedule(cases, hosts, arms, options['n'])
     for revision in revisions.values():
         try:
@@ -245,7 +249,7 @@ def execute(cases, hosts, revisions, options, on_record=None):
                'budget_usd': options['budget_usd'], 'trigger': options.get('trigger'), 'lock': threading.Lock()}
     cfg = config.current()
     started = {'created_at': work.name, 'project': context_name(), 'root': str(cfg.root), 'arms': arms,
-               'revisions': identities, 'skill_trees': trees, 'hosts': hosts, 'cli_versions': versions,
+               'setups': setups, 'revisions': identities, 'skill_trees': trees, 'hosts': hosts, 'cli_versions': versions,
                'models': {h: options['models'][h] for h in hosts}, 'effort_override': options['effort'],
                'trigger_override': options.get('trigger'),
                'n': options['n'], 'jobs': options['jobs'], 'max_minutes': options['max_minutes'],
@@ -356,7 +360,7 @@ def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correctio
             summaries = {arm: report.summarize_arm(case, [r for r in records if r['case_id'] == case_id
                                                           and r['host'] == host and r['arm'] == arm])
                          for arm in arms}
-            step = stats.sequential_step(case.assertions, case.primary, summaries['base'], summaries['head'],
+            step = stats.sequential_step(case.assertions, case.primary, summaries[arms[0]], summaries[arms[1]],
                                          looks, index, family=family)
             entry = state[(case_id, host)]
             entry['looks'].append({k: step[k] for k in ('n', 'p_values', 'threshold', 'outcome')})

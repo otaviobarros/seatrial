@@ -187,6 +187,16 @@ def doctor(cfg=None, probe_hosts=True, path=None):
         add('revisions', 'ok', f'Git checkout {top}; compare can mount revisions')
     except (subprocess.CalledProcessError, OSError):
         add('revisions', 'warn', 'skills are not in a Git checkout; only WORKTREE runs work')
+    if cfg.arms:
+        from seatrial import arms, workspace
+        broken = []
+        for name, arm in cfg.arms.items():
+            try:
+                workspace.check_revision(arm['revision'])
+            except ValueError as error:
+                broken.append(f'{name}: {error}')
+        add('arms', 'warn' if broken else 'ok', '; '.join(broken) if broken else
+            ', '.join(f'{name} ({arms.describe(arm)})' for name, arm in cfg.arms.items()))
     try:
         cfg.state.mkdir(parents=True, exist_ok=True)
         add('state', 'ok' if os.access(cfg.state, os.W_OK) else 'fail', str(cfg.state))

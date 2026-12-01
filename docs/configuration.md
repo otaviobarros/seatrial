@@ -37,6 +37,12 @@ max_timeout = 600
 [hosts]
 modules = ["gemini_host"]  # adapter modules on python_path, such as evals/lib/gemini_host.py
 models = { claude = "claude-haiku-5-5", codex = "gpt-6-luna" }
+
+[arms.current]
+revision = "main"
+
+[arms.candidate]
+revision = "WORKTREE"
 ```
 
 ## Sections
@@ -58,12 +64,53 @@ models = { claude = "claude-haiku-5-5", codex = "gpt-6-luna" }
 | `limits.*` | see the example | Caps that options cannot exceed; positive integers |
 | `hosts.modules` | `[]` | Modules that define an `ADAPTER`; see [hosts](hosts.md) |
 | `hosts.models` | adapter default | Model per host; `--model HOST=MODEL` overrides it |
+| `arms.<name>.revision` | required for each arm | The skills revision the arm mounts: a Git revision, `WORKTREE`, or `NONE`; see [arms](#arms) |
 
 Each key has one type: a string, a positive integer, a list of strings, or, for
-`hosts.models`, a table of strings. A value of another type is a configuration error.
+`hosts.models`, a table of strings. Each `arms.<name>` key is a non-empty string. A value of another type is a configuration error.
 
 Keep `state_dir` outside the project. Run directories hold agent traces and
 fictional projects, not source.
+
+## Arms
+
+An arm is the setup one side of a run measures. `[arms.<name>]` names one, and
+`compare --base NAME --head NAME` or `run --rev NAME` runs it:
+
+```toml
+[arms.current]
+revision = "main"
+
+[arms.candidate]
+revision = "WORKTREE"
+```
+
+```sh
+seatrial compare --base current --head candidate --dry-run
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `revision` | required | The skills folder at a Git revision, `WORKTREE`, or `NONE` |
+
+A field the arm leaves unset inherits the run's defaults, so two arms differ
+only where you say. Later fields (instruction files, MCP servers, the model)
+extend the same table.
+
+`--base`, `--head`, and `--rev` also take a bare revision, which builds an
+unnamed arm, as before. A configured name wins over a Git ref with the same
+name. A value that is neither fails before the first trial, and the message
+lists the known arms. An arm name uses letters, digits, `.`, `_`, and `-`, and
+cannot be `base`, `head`, `run`, `WORKTREE`, `NONE`, or `HEAD`.
+
+Records, `run.json`, `summary.json`, and the trend history key each arm on its
+name. An unnamed arm keeps its role as its key (`base`, `head`, or `run`), so a
+compare with bare revisions writes the same `summary.json` keys as before, plus
+`setups`. The same
+arm on both sides, as in an A/A run, also keeps the role keys. `summary.setups`
+holds each arm's resolved setup, and `--dry-run` prints it. The trend marks a
+change when a named arm's setup changes; a bare revision shows in the
+`Revision` column instead.
 
 ## Revisions
 

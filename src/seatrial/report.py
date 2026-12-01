@@ -179,9 +179,10 @@ def summarize(meta, records, cases, correction='none'):
         entry = {'skill': case.skill, 'suite': case.suite, 'holdout': case.holdout, 'rules': case.rules,
                  'identity': case.identity(), 'primary': case.primary, 'assertions': case.assertions, 'hosts': {}}
         for host in hosts:
+            arm_hosts = meta.get('arm_hosts') or {}  # A run over several models gives each model's host its arm.
             arms = {arm: summarize_arm(case, [r for r in records if r['case_id'] == case.id
                                               and r['host'] == host and r['arm'] == arm])
-                    for arm in meta['arms']}
+                    for arm in meta['arms'] if host in arm_hosts.get(arm, (host,))}
             result = {'arms': arms}
             if pair:
                 base, head = arms[pair[0]], arms[pair[1]]
@@ -369,8 +370,8 @@ def pooled_lines(summary, code=True):
 QUIET = ('non-inferior', 'inconclusive')
 
 
-def label(summary):
-    """'a/a' when both arms mounted the same skills, 'a/b' for two different revisions, None for one arm.
+def same_skills(summary):
+    """Whether both arms of a compare mounted the same skills; None without a pair.
 
     Identical arms share the hash of their mounted files, or their Git tree; two NONE arms mount nothing."""
     pair = arms_pair(summary)
@@ -379,11 +380,46 @@ def label(summary):
     revisions = summary.get('revisions') or {}
     base, head = revisions.get(pair[0]) or {}, revisions.get(pair[1]) or {}
     if base.get('name') == head.get('name') == NONE:
-        return 'a/a'
+        return True
     trees = [r.get('tree') for r in (base, head)]
     if all(t and not t.startswith('files:') for t in trees):  # Two Git trees also see file modes.
-        return 'a/a' if trees[0] == trees[1] else 'a/b'
-    return 'a/a' if any(base.get(k) and base.get(k) == head.get(k) for k in ('files', 'tree')) else 'a/b'
+        return trees[0] == trees[1]
+    return any(base.get(k) and base.get(k) == head.get(k) for k in ('files', 'tree'))
+
+
+def model_change(summary):
+    """{host: [base model, head model]} for hosts whose model differs between the arms of a compare."""
+    pair, found = arms_pair(summary), (summary.get('arm_models') or {})
+    if not pair or not found:
+        return {}
+    base, head = found.get(pair[0]) or {}, found.get(pair[1]) or {}
+    return {host: [base[host], head[host]] for host in base if host in head and base[host] != head[host]}
+
+
+def head_models(summary):
+    """{host: model} the head arm ran, or the run's models when no arm set its own."""
+    pair = arms_pair(summary)
+    found = summary.get('arm_models') or {}
+    return found.get(pair[1]) if pair and pair[1] in found else summary.get('models')
+
+
+def label(summary):
+    """'a/a' when both arms ran the same skills on the same models, 'a/b' when they differ, None for one arm."""
+    same = same_skills(summary)
+    if same is None:
+        return None
+    return 'a/a' if same and not model_change(summary) else 'a/b'
+
+
+def model_note(summary):
+    """A note for a compare whose arms differ in model; it says when the model is the only difference."""
+    changed = model_change(summary)
+    if not changed:
+        return None
+    models = '; '.join(f'{host}: {base} (base) against {head} (head)' for host, (base, head) in changed.items())
+    if same_skills(summary):
+        return f'the arms ran the same skills and differ only in model ({models}), so each verdict compares the models'
+    return f'the arms differ in skills and in model ({models}), so a verdict cannot separate the two'
 
 
 def noise(entry, result):
@@ -438,7 +474,7 @@ def noise_reference(runs):
             raise ValueError(f'{name} is not an A/A run: {why}; '
                              'measure the noise floor with `seatrial compare --base REV --head REV`')
         sizes.append(summary.get('n'))
-        models.append(summary.get('models'))
+        models.append(head_models(summary))
         for case_id, entry in summary['cases'].items():
             for host, result in entry['hosts'].items():
                 if not result.get('decision'):
@@ -532,7 +568,7 @@ def floor_note(summary):
                if sizes and sizes != [summary.get('n')] else None,
                'measured on other models' if any(m.get(host) != model  # Only hosts both runs used.
                                                  for m in reference.get('models') or () if m
-                                                 for host, model in (summary.get('models') or {}).items()
+                                                 for host, model in (head_models(summary) or {}).items()
                                                  if host in m) else None]
     caveats = [c for c in caveats if c]
     return (f"read against the noise floor of {runs} A/A run{'s' if runs != 1 else ''}: "
@@ -629,7 +665,8 @@ def markdown(summary, notes=True):
                 readings.append(f'- {case_id} {host}: {reading(result, gate_alpha(summary))}')
     total = summary.get('cost_usd_total') if notes else None  # comment() prints the total itself.
     pooled = [f'- {line}' for line in pooled_lines(summary)] if notes else []  # comment() prints them itself.
-    notes = [n for n in (noise_note(summary), correction_note(summary), sequential_note(summary)) if n] if notes else []
+    notes = [n for n in (model_note(summary), noise_note(summary), correction_note(summary), sequential_note(summary))
+             if n] if notes else []
     lines += ['', f'Total host-reported cost: {total:.2f} USD'] if total is not None else []
     return '\n'.join(lines + ([''] + failures if failures else []) + [x for n in notes for x in ('', f'{n[0].upper()}{n[1:]}.')]
                      + (['', '**Pooled by skill** (reported, not gated)', ''] + pooled if pooled else [])
@@ -685,6 +722,9 @@ def comment(summary):
     pooled = pooled_lines(summary)
     if pooled:
         lines += ['', '#### Pooled by skill', ''] + [f'- {line}' for line in pooled]
+    note = model_note(summary)
+    if note:  # What the verdicts compare comes before them.
+        lines[:0] = [f'{note[0].upper()}{note[1:]}.', '']
     if summary.get('stopped_early'):
         lines[:0] = ['**The run stopped early: these are partial results.**', '']
     for note in (noise_note(summary), correction_note(summary), sequential_note(summary)):
@@ -733,7 +773,7 @@ def terminal(summary):
             text = reading(result, gate_alpha(summary)) or decision.get('reason')  # Older summaries lack a reading.
             if text:
                 notes.append(ui.info(f'{case_id} {host}: {text}'))
-    for note in (noise_note(summary), correction_note(summary), sequential_note(summary)):
+    for note in (model_note(summary), noise_note(summary), correction_note(summary), sequential_note(summary)):
         if note:
             notes.append(ui.info(note))
     notes += [ui.info(f'pooled by skill (reported, not gated): {line}') for line in pooled_lines(summary, code=False)]

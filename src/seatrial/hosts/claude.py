@@ -140,6 +140,8 @@ def parse_stream(path, project='.', prompt=''):
         parent = event.get('parent_tool_use_id')
         if kind == 'system' and event.get('subtype') == 'init':
             slash = set(event.get('slash_commands') or [])
+            if isinstance(event.get('model'), str) and event['model']:
+                out['model'] = event['model']
         elif kind == 'assistant':
             if parent:
                 traced.add(parent)

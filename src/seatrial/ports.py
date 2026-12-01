@@ -51,6 +51,7 @@ OPTIONAL_EVIDENCE_KEYS = {
                               # calls also carry "server": str
     'mcp_calls': list,        # calls the case's stub MCP servers logged, in log order per server
     'tool_errors': int,       # tool results the host marked as errors
+    'model': str,             # the model the host reports the session ran, such as claude-haiku-5-5
 }
 
 
@@ -193,6 +194,17 @@ class HostAdapter:
     def release(self, trial, lock):
         """Remove private state. Return audit fields for the trial record."""
         return {}
+
+    def model_matches(self, requested, reported):
+        """Whether the model the host reported is the one the trial asked for.
+
+        Equal names match, and so do a requested alias and a reported full name that
+        extends it: `claude-haiku-5-5` matches `claude-haiku-5-5-20261101` and `claude-haiku-5-5[1m]`,
+        and `haiku` matches `claude-haiku-5-5`. Override it when a host reports names another way."""
+        requested, reported = requested.lower(), reported.lower().split('[')[0]
+        if reported == requested.split('[')[0] or reported.startswith(requested.split('[')[0] + '-'):
+            return True
+        return '-' not in requested and requested in reported.split('-')
 
     def pin(self, model, effort):
         """Hash the launch flags without per-trial paths or prompts."""

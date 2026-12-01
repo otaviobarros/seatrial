@@ -50,7 +50,11 @@ class ConfigTests(unittest.TestCase):
                              ({'candidate': 'main'}, 'arms.candidate must be a table'),
                              ({'candidate': {}}, 'arms.candidate.revision is required'),
                              ({'candidate': {'revision': ''}}, 'arms.candidate.revision must be a non-empty string'),
-                             ({'candidate': {'revision': 'main', 'colour': 'x'}}, 'arms.candidate.colour')):
+                             ({'candidate': {'revision': 'main', 'colour': 'x'}}, 'arms.candidate.colour'),
+                             ({'candidate': {'revision': 'main', 'model': 'x'}}, 'arms.candidate.model must be a table'),
+                             ({'candidate': {'revision': 'main', 'model': {}}}, 'arms.candidate.model must be a table'),
+                             ({'candidate': {'revision': 'main', 'model': {'claude': ''}}},
+                              'arms.candidate.model must be a table')):
             with self.subTest(reason=reason), self.assertRaisesRegex(config.ConfigError, reason):
                 config.from_dict({'skills': skills, 'arms': arms}, '.')
         cfg = config.from_dict({'skills': skills, 'arms': {'current': {'revision': 'main'}}}, '.')

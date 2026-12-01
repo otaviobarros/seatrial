@@ -425,7 +425,8 @@ class RunnerTests(FakeProject, unittest.TestCase):
             cli.main(['--config', str(self.cfg.file), 'schema', '--json'])
         documented = json.loads(schema.getvalue())['summary_fields']
         for path, shape in documented.items():
-            if any(f'present {when}' in shape for when in ('for --sequential', 'for A/A', 'with --noise-floor')) \
+            if any(f'present {when}' in shape for when in ('for --sequential', 'for A/A', 'with --noise-floor',
+                                                           'with arm models')) \
                     or path == 'skills.<skill>.verdict_uncorrected':
                 continue  # The pooled test below regresses with and without the correction.
             for concrete in concrete_paths(path):
@@ -517,7 +518,7 @@ class RunnerTests(FakeProject, unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as schema:
             cli.main(['--config', str(self.cfg.file), 'schema', '--json'])
         for path, shape in json.loads(schema.getvalue())['summary_fields'].items():
-            if 'present with --noise-floor' in shape:
+            if 'present with --noise-floor' in shape or 'present with arm models' in shape:
                 continue
             for concrete in concrete_paths(path):
                 node = summary
@@ -1040,6 +1041,172 @@ class NamedArmTests(FakeProject, unittest.TestCase):
         self.assertTrue(ok, out)
         summary = json.loads((self.run_dir(out) / 'summary.json').read_text())
         self.assertEqual(summary['sequential']['cases']['demo-001']['fake']['looks'][0]['n'], 1)
+
+
+class Reporting(Fake):
+    """Reports the requested model as the session model, unless the model asks for a substitute."""
+
+    def collect(self, trial):
+        evidence = super().collect(trial)
+        evidence['model'] = 'fake-fallback' if trial.model == 'fake-retired' else trial.model + '-20261101'
+        return evidence
+
+
+HOSTS_GET = hosts.get  # The registry lookup before a test patches it; it rejects unknown hosts.
+MODEL_ARMS = """
+[arms.large]
+revision = "HEAD"
+model = { fake = "fake-large" }
+
+[arms.small]
+revision = "HEAD"
+model = { fake = "fake-small" }
+"""
+
+
+class ModelArmTests(FakeProject, unittest.TestCase):
+    """Arms that differ in model: compare gives a model-vs-model verdict, run reports each model."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg.file.write_text(self.cfg.file.read_text() + MODEL_ARMS)
+        fake, real = Reporting(), HOSTS_GET
+        patch = mock.patch.object(hosts, 'get', lambda name: fake if name == 'fake' else real(name))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def run_dir(self, out):
+        return Path(out.split('run directory (local only): ')[1].strip())
+
+    def records(self, work):
+        return [json.loads(line) for line in (work / 'records.jsonl').read_text().splitlines()]
+
+    def test_same_revision_two_models_gives_a_verdict_per_case_and_says_only_the_model_differs(self):
+        ok, out = self.cli('compare', '--base', 'HEAD', '--head', 'HEAD', '--base-model', 'fake=fake-large',
+                           '--head-model', 'fake=fake-small', '--skill', 'demo', '--host', 'fake', '--n', '2')
+        self.assertTrue(ok, out)
+        work = self.run_dir(out)
+        self.assertEqual({(r['arm'], r['model'], r['reported_model']) for r in self.records(work)},
+                         {('base', 'fake-large', 'fake-large-20261101'), ('head', 'fake-small', 'fake-small-20261101')})
+        summary = json.loads((work / 'summary.json').read_text())
+        self.assertEqual(summary['arm_models'], {'base': {'fake': 'fake-large'}, 'head': {'fake': 'fake-small'}})
+        self.assertEqual(summary['label'], 'a/b')  # The same skills on two models is not a noise-floor run.
+        self.assertNotIn('aa', summary)
+        for case_id in ('demo-001', 'demo-002'):
+            self.assertIn(summary['cases'][case_id]['hosts']['fake']['decision']['verdict'],
+                          ('non-inferior', 'inconclusive'))
+        comment = self.cli('report', str(work), '--format', 'comment')[1]
+        self.assertIn('differ only in model (fake: fake-large (base) against fake-small (head))', comment)
+        self.assertTrue(comment.startswith('The arms ran the same skills'))
+
+    def test_named_arms_carry_their_model_tables(self):
+        ok, out = self.cli('compare', '--base', 'large', '--head', 'small', '--case', 'demo-001', '--host', 'fake',
+                           '--n', '1', '--dry-run')
+        self.assertTrue(ok, out)
+        self.assertIn('arm large: revision=HEAD model=fake:fake-large', out)
+        self.assertIn('demo-001 fake:fake-small small=HEAD #0', out)
+        ok, out = self.cli('compare', '--base', 'large', '--head', 'small', '--case', 'demo-001', '--host', 'fake',
+                           '--n', '1', '--head-model', 'fake=fake-tiny', '--model', 'fake=ignored', '--dry-run',
+                           '--json')
+        data = json.loads(out)
+        self.assertEqual({t['arm']: t['model'] for t in data['trials']}, {'large': 'fake-large', 'small': 'fake-tiny'})
+        self.assertEqual(data['setups']['small']['model'], {'fake': 'fake-tiny'})
+
+    def test_a_trial_on_another_model_is_flagged_and_left_out_of_the_verdict(self):
+        ok, out = self.cli('compare', '--base', 'large', '--head', 'HEAD', '--head-model', 'fake=fake-retired',
+                           '--case', 'demo-001', '--host', 'fake', '--n', '2')
+        self.assertTrue(ok, out)
+        work = self.run_dir(out)
+        head = [r for r in self.records(work) if r['arm'] == 'head']
+        self.assertEqual({r['status'] for r in head}, {'wrong_model'})
+        self.assertIn('requested model fake-retired, the host reported fake-fallback', head[0]['errors'][0])
+        self.assertNotIn('assertions', head[0])
+        result = json.loads((work / 'summary.json').read_text())['cases']['demo-001']['hosts']['fake']
+        self.assertEqual(result['arms']['head']['valid'], 0)
+        self.assertEqual(result['arms']['head']['statuses'], {'wrong_model': 2})
+        self.assertEqual(result['decision']['verdict'], 'inconclusive')
+        self.assertTrue(result['decision'].get('reason'))
+
+    def test_a_run_over_two_models_doubles_the_plan_and_lists_each_model(self):
+        argv = ('run', '--rev', 'HEAD', '--case', 'demo-001', '--host', 'fake', '--n', '2')
+        single = json.loads(self.cli(*argv, '--dry-run', '--json')[1])
+        ok, out = self.cli(*argv, '--model', 'fake=fake-a,fake-b', '--dry-run', '--json')
+        self.assertTrue(ok, out)
+        data = json.loads(out)
+        self.assertEqual(data['count'], 2 * single['count'])
+        self.assertEqual(data['arms'], ['fake-a', 'fake-b'])
+        self.assertEqual(data['per_model'], {'fake:fake-a': 2, 'fake:fake-b': 2})
+        text = self.cli(*argv, '--model', 'fake=fake-a,fake-b', '--dry-run')[1]
+        self.assertIn('fake:fake-a: 2 trials', text)
+        self.assertIn('fake:fake-b: 2 trials', text)
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            cli.main(['--config', str(self.cfg.file), *argv, '--model', 'fake=fake-a,fake-b', '--max-runs', '3',
+                      '--dry-run'])
+        self.assertIn('4 trials exceed --max-runs 3', err.getvalue())  # The cap counts every model.
+
+    def test_a_run_over_two_models_reports_each_model_without_a_verdict(self):
+        ok, out = self.cli('run', '--rev', 'HEAD', '--case', 'demo-001', '--host', 'fake', '--n', '1',
+                           '--model', 'fake=fake-a,fake-b')
+        self.assertTrue(ok, out)
+        work = self.run_dir(out)
+        self.assertEqual(sorted((r['arm'], r['model']) for r in self.records(work)),
+                         [('fake-a', 'fake-a'), ('fake-b', 'fake-b')])
+        summary = json.loads((work / 'summary.json').read_text())
+        self.assertEqual(summary['arm_hosts'], {'fake-a': ['fake'], 'fake-b': ['fake']})
+        result = summary['cases']['demo-001']['hosts']['fake']
+        self.assertEqual(set(result['arms']), {'fake-a', 'fake-b'})
+        self.assertNotIn('decision', result)
+        self.assertIsNone(summary['label'])
+        self.assertEqual(summary['skills'], {})
+        self.assertIn('**no verdict** (one revision): 1', self.cli('report', str(work), '--format', 'comment')[1])
+        rows = json.loads(self.cli('trend', '--json')[1])
+        self.assertEqual(sorted((r['arm'], r['model'], r['verdict']) for r in rows),
+                         [('fake-a', 'fake-a', None), ('fake-b', 'fake-b', None)])
+
+    def test_a_single_model_run_keeps_its_summary_shape(self):
+        ok, out = self.cli('run', '--rev', 'HEAD', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+        self.assertTrue(ok, out)
+        summary = json.loads((self.run_dir(out) / 'summary.json').read_text())
+        self.assertEqual(set(summary), SUMMARY_KEYS - {'aa'})
+        self.assertEqual(summary['arms'], ['run'])
+        self.assertEqual(summary['setups'], {'run': {'name': None, 'role': 'run', 'revision': 'HEAD'}})
+        self.assertEqual(list(summary['cases']['demo-001']['hosts']['fake']['arms']), ['run'])
+
+    def test_model_flags_are_validated_before_any_trial(self):
+        base = ('--case', 'demo-001', '--host', 'fake', '--dry-run')
+        for argv, reason in ((('compare', '--base', 'HEAD', '--model', 'fake=a,b'), '--base-model and --head-model'),
+                             (('compare', '--base', 'HEAD', '--head-model', 'fake'), 'use HOST=MODEL'),
+                             (('compare', '--base', 'HEAD', '--head-model', 'nohost=x'), "unknown host 'nohost'"),
+                             (('run', '--rev', 'small', '--model', 'fake=a,b'), "arm 'small' sets the model for fake")):
+            err = io.StringIO()
+            with self.subTest(reason=reason), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+                cli.main(['--no-color', '--config', str(self.cfg.file), *argv, *base])
+            self.assertEqual(raised.exception.code, cli.EXIT['usage'])
+            self.assertIn(reason, err.getvalue())
+
+    def test_trend_marks_a_change_of_an_arm_model(self):
+        argv = ('run', '--rev', 'small', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+        self.assertTrue(self.cli(*argv)[0])
+        self.cfg.file.write_text(self.cfg.file.read_text().replace('"fake-small"', '"fake-smaller"'))
+        self.assertTrue(self.cli(*argv)[0])
+        rows = json.loads(self.cli('trend', '--json', '--arm', 'small')[1])
+        self.assertEqual([sorted(c['field'] for c in r['changes']) for r in rows], [[], ['model', 'setup']])
+        self.assertEqual(rows[1]['setup'], {'revision': 'HEAD', 'model': {'fake': 'fake-smaller'}})
+
+
+class ModelMatchTests(unittest.TestCase):
+    def test_full_names_dated_names_and_aliases_match(self):
+        adapter = Fake()
+        for requested, reported, matches in (('claude-haiku-5-5', 'claude-haiku-5-5', True),
+                                             ('claude-haiku-5-5', 'claude-haiku-5-5-20261101', True),
+                                             ('claude-opus-5-5', 'claude-opus-5-5[1m]', True),
+                                             ('haiku', 'claude-haiku-5-5', True),
+                                             ('claude-sonnet-5-5', 'claude-haiku-5-5', False),
+                                             ('claude-haiku-5', 'claude-haiku-5-5', True),
+                                             ('sonnet', 'claude-haiku-5-5', False)):
+            with self.subTest(requested=requested, reported=reported):
+                self.assertEqual(adapter.model_matches(requested, reported), matches)
 
 
 class GitManifestTests(unittest.TestCase):

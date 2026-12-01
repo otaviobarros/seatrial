@@ -31,7 +31,7 @@ it, and only the steps marked as gating can change a verdict or an exit code.
 | 3. `--sequential` | Case and host, per look | Steps 1 and 2 on the trials so far | Yes, through the per-look threshold that replaces 0.05; stops decided cases early | `decision.sequential`, `sequential` |
 | 4. Intervals, effect, cost note, trials needed | Case and host | Step 1 counts; the trial estimate also uses the threshold from steps 2 and 3 | No | `interpretation`, `decision.effect`, `decision.cost`, `efficiency` |
 | 5. Pooled skill verdict | Skill, across its cases and hosts | Each case's primary counts; corrected as its own family | No | `skills` |
-| 6. A/A label and noise | Case and host | Whether both arms mounted identical files | No | `label`, `aa`, `noise` |
+| 6. A/A label and noise | Case and host | Whether both arms mounted identical files on the same models | No | `label`, `aa`, `noise` |
 | 7. `--noise-floor` | Case and host | This run's primary difference against earlier A/A runs | No | `noise_floor`, `noise_reference` |
 | 8. Trend history | Case, host, and arm, across runs | Each finished run's counts and identity hashes | No | `history.jsonl`, read with `seatrial trend` |
 
@@ -356,7 +356,9 @@ seatrial labels a run `a/a` when both arms mounted identical files (the same
 `compare --base main` on a clean checkout of `main` is usually an A/A run
 too; a symlink or an ignored file in the skills folder makes the worktree mount
 differ from the Git one, and the run is then labelled `a/b`. Two Git revisions
-count as identical only when their trees match, file modes included.
+count as identical only when their trees match, file modes included. Arms that
+run different models (`summary.arm_models`) are never A/A: the same files on
+two models is a model comparison, labelled `a/b`, and its verdicts compare the models.
 The difference fields are `null` for a comparison with too few valid trials.
 
 For each case and host, an A/A run reports under `noise`:

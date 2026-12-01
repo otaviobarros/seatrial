@@ -120,6 +120,41 @@ branch compared with itself, is labelled `a/a`: its differences measure noise,
 and its report lists noisy cases first. Pass such a run to later comparisons
 with `--noise-floor RUN_DIR`; see [the noise floor](statistics.md#noise-floor-aa-runs).
 
+## Model-upgrade gate
+
+When a new model or CLI version ships, compare it with the current one on the
+same skills before you switch. Both arms mount the same revision, so every
+verdict judges the head model against the base model:
+
+```sh
+seatrial compare --base HEAD --head HEAD \
+  --base-model claude=claude-sonnet-5-5 --head-model claude=claude-haiku-5-5 \
+  --n 10 --correction holm --fail-on-regression --format comment
+```
+
+`non-inferior` or `improved` on every case means the candidate is at least as
+good at the measured behavior; `regressed` exits 4 and names the cases. The
+comment opens by saying the arms differ only in model. Trials where the host
+reports another model than the one asked for are marked `wrong_model` and left
+out, so a silent fallback cannot pass the gate. To test a new CLI version, run
+the same command in two jobs, one per CLI version, or keep both models fixed and
+read `cli_version` in the trend.
+
+With the reusable workflow, set `base-ref: HEAD`, `changed: false`, and pass the
+models through `extra-args`:
+
+```yaml
+    with:
+      base-ref: HEAD
+      changed: false
+      hosts: claude
+      extra-args: --base-model claude=claude-sonnet-5-5 --head-model claude=claude-haiku-5-5
+      n: 10
+```
+
+To see how several models do without a verdict, such as before choosing a
+candidate, use `seatrial run --model claude=claude-sonnet-5-5,claude-haiku-5-5`.
+
 ## GitHub Actions
 
 ### Reusable workflow

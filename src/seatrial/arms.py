@@ -141,7 +141,17 @@ def resolve(value, role, cfg=None):
             raise ValueError(f'{value!r} is not an arm in {config.FILENAME} (known arms: {known(cfg)}) '
                              f'and not a usable revision: {error}') from None
         raise
+    if value != NONE and not has_skills(cfg):
+        # A project without skills, such as one `init` set up for AGENTS.md: mounting its root as a
+        # plugin would copy the whole project into each trial and invoke a skill that does not exist.
+        return {'name': None, 'role': role, 'revision': value, 'skills': False}
     return {'name': None, 'role': role, 'revision': value}
+
+
+def has_skills(cfg):
+    """True when the skills folder holds a <name>/SKILL.md in the working tree."""
+    base = cfg.skills / 'skills' if cfg.layout == 'plugin' else cfg.skills
+    return any(base.glob('*/SKILL.md'))
 
 
 def keyed(setups):

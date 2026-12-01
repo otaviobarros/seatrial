@@ -489,11 +489,29 @@ class InitWithoutSkillsTests(unittest.TestCase):
         self.assertEqual(checks['skills']['level'], 'ok')
         case = (root / 'evals/cases/agent/agent-smoke-001/case.py').read_text()
         self.assertNotIn('skill', case)
+        self.assert_fake_host_passes(root, 'compare', '--base', 'current', '--head', 'edited', arms={'current', 'edited'})
+        # A bare revision mounts no skills either: the project root is not a plugin, and no skill is invoked.
+        self.assert_fake_host_passes(root, 'run', arms={'run'})
+
+    def assert_fake_host_passes(self, root, *argv, arms):
+        """Run argv with the stand-in claude CLI; every trial of every arm must pass with skills off."""
         with mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'}):
-            code, out, err = call('--config', str(root / config.FILENAME), 'compare', '--base', 'current',
-                                  '--head', 'edited', '--host', 'claude', '--n', '2', '--json')
+            code, out, err = call('--config', str(root / config.FILENAME), *argv, '--host', 'claude', '--n', '2',
+                                  '--json')
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(json.loads(out)['regressed'], [], out)
+        result = json.loads(out)
+        self.assertEqual(result['regressed'], [], out)
+        run = Path(result['run_dir'])
+        summary = json.loads((run / 'summary.json').read_text())
+        found = summary['cases']['agent-smoke-001']['hosts']['claude']['arms']
+        self.assertEqual(set(found), arms)
+        for arm, data in found.items():
+            self.assertEqual((data['trials'], data['all_pass']), (2, 2), (arm, data))
+        records = [json.loads(line) for line in (run / 'records.jsonl').read_text().splitlines()]
+        self.assertEqual(len(records), 2 * len(arms))
+        for record in records:
+            self.assertEqual((record['revision']['skills'], record['revision']['tree'], record['pass']),
+                             (False, None, True), record)
 
     def test_a_project_without_instruction_files_gets_bare_arms_and_a_note(self):
         root = git_project(self.tmp / 'bare', {'README.md': '# Bare\n'})

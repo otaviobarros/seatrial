@@ -12,7 +12,7 @@ branding:
 inputs:
   seatrial-version:
     description: seatrial version from PyPI; "latest" installs the newest release
-    default: 0.5.0 # x-release-please-version
+    default: 0.6.0 # x-release-please-version
   seatrial-package:
     description: pip requirement installed instead of the PyPI version, such as . or a Git URL
     default: ""

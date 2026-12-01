@@ -17,7 +17,6 @@ SCHEMA = 1
 MARKED = (('setup', 'arm'), ('mcp', 'mcp'), ('skill_tree', 'skill'), ('files_sha256', 'files'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
           ('cli_version', 'cli'))
 FORMATS = ('table', 'markdown')
-# Marked fields older rows lack; a row that first carries one is not a change.
 # Marked fields older rows lack; a row that first carries one is not a change. Newer rows carry
 # every one, None when unset, so a change from None, such as an arm that starts mounting files, is marked.
 ADDED = ('setup', 'mcp', 'files_sha256')

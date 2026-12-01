@@ -303,6 +303,24 @@ class InstructionFileTests(ProjectCase, unittest.TestCase):
             self.assertTrue((installed / 'skills' / 'demo' / 'SKILL.md').is_file())
             self.assertEqual((project / '.agents' / 'rules' / 'style.md').read_text(), 'rules\n')
 
+    def test_codex_refuses_a_linked_agents_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin = root / 'plugin'
+            (plugin / 'skills' / 'demo').mkdir(parents=True)
+            (plugin / 'skills' / 'demo' / 'SKILL.md').write_text('demo\n')
+            outside = root / 'outside'
+            outside.mkdir()
+            project = root / 'project'
+            project.mkdir()
+            (project / '.agents').symlink_to(outside, target_is_directory=True)
+            t = Trial(root / 'trial', project, plugin, 'Check it.', 'model-x', 'low', 60)
+            t.directory.mkdir()
+            with mock.patch.object(codex, 'homes', return_value=root / 'homes'):
+                with self.assertRaisesRegex(ValueError, r'\.agents'):
+                    codex.ADAPTER.prepare(t)
+            self.assertEqual(list(outside.iterdir()), [])
+
 
 class CodexAdapterTests(unittest.TestCase):
     def test_sandbox_writes_only_the_project_and_its_git_metadata(self):

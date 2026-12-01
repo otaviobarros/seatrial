@@ -309,8 +309,8 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
             try:  # A link that leaves the repository or reaches an input is found only while copying.
                 listed, digest = mount_files(revision, setup['files'], work / f'f{position}') if setup['files'] \
                     else ([], 'files:' + tree_hash(work / f'f{position}'))
-            except ValueError as error:
-                raise SystemExit(f'arm {arm}: {error}') from None
+            except (ValueError, OSError, subprocess.CalledProcessError) as error:
+                raise SystemExit(f'arm {arm}: cannot copy its instruction files: {error}') from None
             placed[arm] = (work / f'f{position}', listed)
             identities[arm]['instructions'] = digest
         servers[arm] = []

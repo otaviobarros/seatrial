@@ -66,9 +66,11 @@ class Codex(HostAdapter):
                                  'which the arm mounts from files')
             # Anything else already under .agents came from the case: merging would mix it into the plugin.
             mounted = {Path(rel) for rel in trial.instructions or ()}
-            foreign = sorted(p.relative_to(trial.project).as_posix() for p in
-                             (installed.rglob('*') if installed.is_dir() else [installed] if os.path.lexists(installed) else [])
-                             if not p.is_dir() and p.relative_to(trial.project) not in mounted)
+            # A linked folder counts too: copying the plugin into it would write outside the project.
+            existing = ([installed] if installed.is_symlink() or (os.path.lexists(installed) and not installed.is_dir())
+                        else installed.rglob('*') if installed.is_dir() else [])
+            foreign = sorted(p.relative_to(trial.project).as_posix() for p in existing
+                             if (p.is_symlink() or not p.is_dir()) and p.relative_to(trial.project) not in mounted)
             if foreign:
                 raise ValueError(f'the case project already has {", ".join(foreign[:5])}, where the plugin '
                                  'installs at .agents')

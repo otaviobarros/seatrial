@@ -391,6 +391,14 @@ def _tree_files(top, sha, path, prefix, depth=0):
     """Files under path at a commit, relative to the repository top. A link to a folder stands for
     the files under that folder, placed under the link, as a worktree folder link does."""
     listed = git('ls-tree', '-r', '-z', sha, '--', Path(path).as_posix(), cwd=top, strip=False)
+    if not listed.strip('\0'):  # ls-tree does not look through a linked folder on the way, as a worktree path does.
+        for parent in reversed(Path(path).parents[:-1]):
+            found = _entry(top, sha, parent)
+            if found and found[0] == '120000' and depth < 8:
+                inner = _link_target(top, parent, found[2], prefix) / Path(path).relative_to(parent)
+                return [(Path(path) / Path(n).relative_to(inner)).as_posix()
+                        for n in _tree_files(top, sha, inner, prefix, depth + 1)]
+        return []
     found = []
     for entry in (e for e in listed.split('\0') if e):
         meta, name = entry.split('\t', 1)

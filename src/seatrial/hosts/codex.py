@@ -4,7 +4,9 @@ Isolation: each trial gets its own CODEX_HOME holding a copy of the login, and i
 own HOME, so user configuration and user-level skills (~/.agents) never load. The only
 MCP servers are the case's stubs: `--ignore-user-config` skips config.toml, so they come
 in as `-c mcp_servers.<name>` overrides. The plugin is copied to `<project>/.agents`,
-where Codex discovers project skills; the NONE revision copies nothing. The sandbox
+where Codex discovers project skills; the NONE revision copies nothing. Codex reads
+AGENTS.md from the project, so instruction files an arm mounts load as they would in a
+checkout; the private CODEX_HOME keeps the user's AGENTS.md out. The sandbox
 writes only inside the project, including its `.git`; `.agents` stays read-only.
 Delegated sessions do not appear in the parent's JSON stream; their rollouts in the
 private CODEX_HOME are read before it is deleted. The parent's rollout times the
@@ -20,8 +22,8 @@ import shlex
 import shutil
 import subprocess
 
-from seatrial import stub_mcp
-from seatrial.ports import HostAdapter, new_evidence
+from seatrial import stub_mcp, ui
+from seatrial.ports import HostAdapter, doctor_check, new_evidence, user_files
 from seatrial.workspace import state
 
 
@@ -38,6 +40,7 @@ class Codex(HostAdapter):
     default_model = 'gpt-6-luna'
     supports_no_plugin = True
     supports_mcp = True
+    instruction_files = ('AGENTS.md', 'AGENTS.override.md')
     pass_env = ('OPENAI_*', 'AZURE_OPENAI_*')
 
     def version(self):
@@ -54,7 +57,8 @@ class Codex(HostAdapter):
         installed = None
         if trial.plugin is not None:
             installed = trial.project / '.agents'
-            shutil.copytree(trial.plugin, installed)
+            # An arm's instruction files may already sit under .agents, such as .agents/rules.
+            shutil.copytree(trial.plugin, installed, dirs_exist_ok=True)
         home = homes() / secrets.token_hex(6)
         (home / 'codex').mkdir(parents=True, mode=0o700)
         (home / 'user').mkdir(mode=0o700)
@@ -89,6 +93,15 @@ class Codex(HostAdapter):
                       # With approval_policy never, a tool that needs approval is refused.
                       '-c', f'mcp_servers.{name}.default_tools_approval_mode="approve"']
         return flags
+
+    def doctor_checks(self):
+        home = _source_auth().parent
+        found = [f for f in (user_files(home, 'AGENTS.md') + user_files(home, 'AGENTS.override.md'))]
+        if not found:
+            return []
+        return [doctor_check('codex user instructions', 'ok',
+                             f'{ui.count(len(found), "user instruction file")} in {home} cannot load: each trial '
+                             'gets its own CODEX_HOME')]
 
     def environment(self, trial, base):
         env = super().environment(trial, base)

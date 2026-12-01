@@ -65,9 +65,12 @@ revision = "WORKTREE"
 | `hosts.modules` | `[]` | Modules that define an `ADAPTER`; see [hosts](hosts.md) |
 | `hosts.models` | adapter default | Model per host; `--model HOST=MODEL` overrides it |
 | `arms.<name>.revision` | required for each arm | The skills revision the arm mounts: a Git revision, `WORKTREE`, or `NONE`; see [arms](#arms) |
+| `arms.<name>.skills` | `true` | `false` mounts no skills; the revision still supplies `files`; see [instruction files](#instruction-files) |
+| `arms.<name>.files` | none | Instruction files and folders copied from the revision into each trial project; see [instruction files](#instruction-files) |
 
 Each key has one type: a string, a positive integer, a list of strings, or, for
-`hosts.models`, a table of strings. Each `arms.<name>` key is a non-empty string. A value of another type is a configuration error.
+`hosts.models`, a table of strings. `arms.<name>.revision` is a non-empty string,
+`skills` a boolean, and `files` a list of paths. A value of another type is a configuration error.
 
 Keep `state_dir` outside the project. Run directories hold agent traces and
 fictional projects, not source.
@@ -92,10 +95,11 @@ seatrial compare --base current --head candidate --dry-run
 | Field | Default | Meaning |
 |---|---|---|
 | `revision` | required | The skills folder at a Git revision, `WORKTREE`, or `NONE` |
+| `skills` | `true` | `false` mounts no skills, as `NONE` does, while the revision still supplies `files` |
+| `files` | none | Instruction files and folders taken at the revision and copied into each trial project |
 
 A field the arm leaves unset inherits the run's defaults, so two arms differ
-only where you say. Later fields (instruction files, MCP servers, the model)
-extend the same table.
+only where you say. Later fields (MCP servers, the model) extend the same table.
 
 `--base`, `--head`, and `--rev` also take a bare revision, which builds an
 unnamed arm, as before. A configured name wins over a Git ref with the same
@@ -111,6 +115,63 @@ arm on both sides, as in an A/A run, also keeps the role keys. `summary.setups`
 holds each arm's resolved setup, and `--dry-run` prints it. The trend marks a
 change when a named arm's setup changes; a bare revision shows in the
 `Revision` column instead.
+
+### Instruction files
+
+Many projects keep instruction files for coding agents, such as `AGENTS.md`,
+`CLAUDE.md`, or a folder of rules, and an edit to them changes agent behavior as
+much as a skill edit does. `files` measures such an edit:
+
+```toml
+[arms.current]
+revision = "main"
+skills = false
+files = ["AGENTS.md", ".agents/rules"]
+
+[arms.candidate]
+revision = "WORKTREE"
+skills = false
+files = ["AGENTS.md", ".agents/rules"]
+```
+
+```sh
+seatrial compare --base current --head candidate
+```
+
+1. Paths are relative to `seatrial.toml`, inside the repository. A folder stands
+   for every file under it. A path that is missing at the arm's revision fails
+   before the first trial and names the arm.
+2. For a Git revision, the files come from that commit; for `WORKTREE`, from the
+   checkout, uncommitted edits included. A link is followed, so the trial gets the
+   content it names; a link that leaves the repository is an error.
+3. After the case's `build()` creates the project, each file is copied into it at
+   the same relative path. A Git project lists the files in `.git/info/exclude`, so
+   `git status` and `preserved()` look as the case built them.
+4. A path that the case fixture also writes is a configuration error: `compare`
+   and `run` stop before the first trial, and `doctor` reports it. A `build()` that
+   writes the path in code makes the trial a `harness_error`.
+5. `files` cannot name the cases folder, the run state, or `seatrial.toml`: trials
+   must not see the graders.
+
+`skills = false` keeps the skills out, so the run measures the instruction files
+alone; its trials send the request without a skill invocation, as `NONE` trials
+do. `revision = "NONE"` cannot take `files`, because it names no revision to take
+them from.
+
+An arm that sets `files`, even `files = []`, asks the host to load the project's
+instruction files. Claude Code loads none otherwise, so to compare instructions
+against none, give the other arm `files = []` and both arms load the same sources.
+See [hosts](hosts.md#isolation).
+
+The mounted files are hashed into the arm's identity: `revisions.<arm>.instructions`
+in `summary.json`, and `files_sha256` in the trend history, which marks a change
+when the files change. Two arms with the same skills and different files are an
+A/B run, never an A/A run.
+
+`doctor` warns when no configured host reads any file an arm mounts, since that
+host would ignore the change. Each adapter declares the files it reads; Claude
+Code reads `CLAUDE.md` and `.claude/rules/*.md`, and Codex reads `AGENTS.md`
+and `AGENTS.override.md`.
 
 ## Revisions
 

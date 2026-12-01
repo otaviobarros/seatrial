@@ -372,14 +372,18 @@ QUIET = ('non-inferior', 'inconclusive')
 def label(summary):
     """'a/a' when both arms mounted the same skills, 'a/b' for two different revisions, None for one arm.
 
-    Identical arms share the hash of their mounted files, or their Git tree; two NONE arms mount nothing."""
+    Identical arms share the hash of their mounted files, or their Git tree; two arms without
+    skills (NONE, or `skills = false`) mount nothing. Arms whose instruction files differ are a/b."""
     pair = arms_pair(summary)
     if not pair:
         return None
     revisions = summary.get('revisions') or {}
     base, head = revisions.get(pair[0]) or {}, revisions.get(pair[1]) or {}
-    if base.get('name') == head.get('name') == NONE:
-        return 'a/a'
+    if base.get('instructions') != head.get('instructions'):
+        return 'a/b'
+    bare = [r.get('name') == NONE or r.get('skills') is False for r in (base, head)]
+    if any(bare):
+        return 'a/a' if all(bare) else 'a/b'
     trees = [r.get('tree') for r in (base, head)]
     if all(t and not t.startswith('files:') for t in trees):  # Two Git trees also see file modes.
         return 'a/a' if trees[0] == trees[1] else 'a/b'

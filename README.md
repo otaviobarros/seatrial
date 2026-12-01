@@ -246,6 +246,19 @@ Reports, `summary.json`, and the trend key each named arm on its name, and
 `--dry-run` prints each arm's setup. A bare revision still works and keeps the
 `base` and `head` keys. See [arms](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md#arms).
 
+An arm can also mount instruction files, such as `AGENTS.md` or a rules folder,
+taken at its revision, with or without skills, so a compare measures an edit to
+them as it measures a skill edit:
+
+```toml
+[arms.candidate]
+revision = "WORKTREE"
+skills = false
+files = ["AGENTS.md", ".agents/rules"]
+```
+
+See [instruction files](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md#instruction-files).
+
 Selectors combine and repeat: `--case ID`, `--skill NAME`, `--rule ID`,
 `--suite capability|regression`, `--host NAME`, `--changed REF`. Cases marked `holdout = true` run
 only with `--holdout`, so you can tune a skill on some cases and check it on
@@ -424,7 +437,7 @@ interval, the cost, the verdict, and the run directory. The run directory can be
 deleted; the history line stays.
 
 `seatrial trend` prints one series per case, host, and arm, oldest first. The
-`Changed` column marks a row whose arm setup, skill, case grader, case fixture, model, or CLI version
+`Changed` column marks a row whose arm setup, skill, instruction files, case grader, case fixture, model, or CLI version
 differs from the run before it, so a drop that follows a model update reads
 differently from one that follows a skill edit:
 

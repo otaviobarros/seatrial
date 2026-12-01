@@ -167,6 +167,36 @@ class CommandTests(ProjectCase, unittest.TestCase):
         self.assertEqual(claude.managed_skills_folder('linux'), Path('/etc/claude-code/.claude/skills'))
         self.assertIsNone(claude.managed_skills_folder('freebsd14'))
 
+    def test_doctor_reports_instruction_files_outside_the_trial_project(self):
+        from seatrial.hosts import claude, codex
+        home = self.root / 'claude-home'
+        home.mkdir()
+        (home / 'CLAUDE.md').write_text('user memory\n')
+        state = self.root / 'above' / 'state'
+        state.mkdir(parents=True)
+        (self.root / 'above' / 'CLAUDE.md').write_text('folder memory\n')
+        managed = self.root / 'managed' / 'CLAUDE.md'
+        managed.parent.mkdir()
+        managed.write_text('managed memory\n')
+        codex_home = self.root / 'codex-home'
+        codex_home.mkdir()
+        (codex_home / 'AGENTS.md').write_text('user instructions\n')
+        self.cfg.file.write_text(self.cfg.file.read_text().replace(f'state_dir = "{self.root / ".state"}"',
+                                                                   f'state_dir = "{state}"'))
+        with mock.patch.object(claude, 'managed_memory', return_value=managed), \
+                mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(home), CODEX_HOME=str(codex_home)):
+            _, out, _ = self.run_cli('doctor', '--no-probe', '--json')
+        checks = {c['check']: c for c in json.loads(out)['checks']}
+        self.assertEqual(checks['claude user memory']['level'], 'ok')
+        self.assertIn('cannot load', checks['claude user memory']['detail'])
+        self.assertEqual(checks['claude folder memory']['level'], 'ok')
+        self.assertIn(str(self.root / 'above' / 'CLAUDE.md'), checks['claude folder memory']['detail'])
+        self.assertEqual(checks['claude managed memory']['level'], 'warn')
+        self.assertIn('reaches both arms', checks['claude managed memory']['detail'])
+        self.assertEqual(checks['codex user instructions']['level'], 'ok')
+        self.assertIn('own CODEX_HOME', checks['codex user instructions']['detail'])
+        self.assertEqual(claude.managed_memory('linux'), Path('/etc/claude-code/CLAUDE.md'))
+
     def test_doctor_reports_each_configured_host_adapters_own_checks(self):
         from seatrial import hosts as registry, ports
 

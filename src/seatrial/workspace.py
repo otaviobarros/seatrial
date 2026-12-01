@@ -291,6 +291,113 @@ def mount(revision, dest):
     return identity
 
 
+def _files_repository():
+    """(Git top level, path of the project root relative to it) for files an arm mounts."""
+    cfg = config.current()
+    top, _ = source()
+    try:
+        prefix = cfg.root.resolve().relative_to(Path(top).resolve())
+    except ValueError:
+        raise ValueError(f'{cfg.root} is outside the Git checkout {top} of the skills') from None
+    return Path(top), prefix
+
+
+def _check_inputs(paths):
+    """Refuse a path that is, holds, or lies inside an evaluation input: the cases, the run state, or the config."""
+    cfg = config.current()
+    inputs = [Path(os.path.realpath(p)) for p in (cfg.cases, cfg.state, cfg.file) if p is not None]
+    for rel in paths:
+        if _overlaps(cfg.root / rel, inputs):
+            raise ValueError(f'files path {rel!r} would mount evaluation inputs (cases, run state, or '
+                             f'{config.FILENAME}) into trials')
+
+
+def arm_files(revision, paths):
+    """The files an arm's `files` paths name at a revision, relative to the project root, sorted.
+
+    A folder stands for every file under it. Raise ValueError before any trial when a path is
+    missing at the revision or would mount evaluation inputs."""
+    cfg = config.current()
+    if revision == NONE:
+        raise ValueError(f'files need a revision to take them from, not {NONE}')
+    _check_inputs(paths)
+    found = set()
+    if revision == WORKTREE:
+        for rel in paths:
+            path = cfg.root / rel
+            if path.is_file():
+                found.add(rel)
+            elif path.is_dir():
+                found.update((Path(rel) / f.relative_to(path)).as_posix() for f in sorted(path.rglob('*'))
+                             if f.is_file() and not _skipped(f.relative_to(path)) and '.git' not in f.parts)
+            else:
+                raise ValueError(f'files path {rel!r} does not exist in {cfg.root}')
+            if path.is_dir() and not any(Path(f).is_relative_to(rel) for f in found):
+                raise ValueError(f'files path {rel!r} is an empty folder')
+        return sorted(found)
+    top, prefix = _files_repository()
+    sha = check_revision(revision)['sha']
+    listed = git('ls-tree', '-r', '-z', '--name-only', sha, '--', *[(prefix / rel).as_posix() for rel in paths],
+                 cwd=top, strip=False)
+    names = [Path(n).relative_to(prefix).as_posix() for n in listed.split('\0') if n]
+    for rel in paths:
+        if not any(n == rel or Path(n).is_relative_to(rel) for n in names):
+            raise ValueError(f'files path {rel!r} is not in revision {revision!r}')
+    return sorted(n for n in names if not _skipped(Path(n)))
+
+
+def _blob(top, sha, path, prefix, depth=0):
+    """The bytes of a file at a commit, following symbolic links inside the repository.
+
+    A link that leads to an evaluation input is refused like a listed one."""
+    entry = git('ls-tree', '-z', sha, '--', path.as_posix(), cwd=top, strip=False).split('\0')[0]
+    if not entry:
+        raise ValueError(f'{path.as_posix()} is not a file at {sha[:12]}')
+    mode, kind, obj = entry.split('\t')[0].split()
+    data = subprocess.run(['git', '-C', str(top), 'cat-file', 'blob', obj], check=True, capture_output=True).stdout \
+        if kind == 'blob' else None
+    if mode == '120000' and depth < 8:
+        target = Path(os.path.normpath(path.parent / data.decode()))
+        if target.is_absolute() or target.parts[:1] == ('..',):
+            raise ValueError(f'{path.as_posix()} links outside the repository')
+        if target.is_relative_to(prefix):
+            _check_inputs([target.relative_to(prefix).as_posix()])
+        return _blob(top, sha, target, prefix, depth + 1)
+    if kind != 'blob' or mode == '120000':
+        raise ValueError(f'{path.as_posix()} at {sha[:12]} is not a file')
+    return data
+
+
+def mount_files(revision, paths, dest):
+    """Copy the files an arm names, at its revision, under dest at their relative paths.
+
+    Links are followed, so the trial gets the content a link names. Return the files, relative
+    to dest, and their hash, alike for every revision: equal hashes mean identical files."""
+    cfg = config.current()
+    files = arm_files(revision, paths)
+    dest = Path(dest)
+    dest.mkdir(parents=True)
+    if revision == WORKTREE:
+        try:
+            top = Path(os.path.realpath(_files_repository()[0]))
+        except (subprocess.CalledProcessError, OSError, ValueError):
+            top = Path(os.path.realpath(cfg.root))  # Not a Git checkout: the project is the repository.
+        for rel in files:
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            source = Path(os.path.realpath(cfg.root / rel))
+            if not source.is_relative_to(top):  # As at a Git revision: a link must stay in the repository.
+                raise ValueError(f'{rel} links outside the repository')
+            _check_inputs([os.path.relpath(source, os.path.realpath(cfg.root))])
+            shutil.copyfile(source, dest / rel)
+    else:
+        top, prefix = _files_repository()
+        sha = check_revision(revision)['sha']
+        for rel in files:
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            (dest / rel).write_bytes(_blob(top, sha, prefix / rel, prefix))
+    return files, 'files:' + tree_hash(dest)
+
+
 def new_run_directory(stamp=None):
     """A fresh directory for one invocation; concurrent invocations never share one."""
     while True:

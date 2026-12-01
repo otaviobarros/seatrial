@@ -34,14 +34,18 @@ The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `summary`, whose `revisions` maps each arm to the revision it ran.
 `summary.arms` lists the arm keys, base first in a compare, and
 `summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a
-bare revision), `role` (`base`, `head`, or `run`), and `revision`. An arm named
+bare revision), `role` (`base`, `head`, or `run`), `revision`, and `skills` and
+`files` when the arm sets them. `revisions.<arm>.instructions` hashes the
+instruction files an arm with `files` mounted, and `revisions.<arm>.skills` is
+`false` for an arm that mounts no skills. An arm named
 in `seatrial.toml` is keyed by its name in records, `revisions`, `skill_trees`,
 `cases.<id>.hosts.<host>.arms`, and the trend; a bare revision keeps its role as
 its key. Fields that compare the two arms, such as `efficiency` and
 `interpretation.primary`, still say `base` and `head`.
 `--dry-run --json` adds `arms` and `setups` in the same shapes. `changes` in the
 trend marks `setup` only in a named arm's series; an unnamed arm's revision is
-in `revision`.
+in `revision`. `files_sha256` in a trend row marks a change of the mounted
+instruction files.
 `seatrial schema --json` prints the case, evidence, status, verdict,
 interpretation, and exit-code contract.
 

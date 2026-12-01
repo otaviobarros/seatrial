@@ -295,6 +295,64 @@ the files in `[cases] identity_files`.
 - Run one native trial on the cheapest model and read the trace before you rely
   on the case.
 
+## Cases for an instruction file
+
+To measure an edit to `AGENTS.md`, `CLAUDE.md`, or a rules folder, write a case
+whose request the instructions should change, and compare two arms that mount
+each version with `files` (see
+[instruction files](configuration.md#instruction-files)).
+
+1. Leave the instruction files out of the fixture and out of `build()`: the arm
+   copies them in after `build()` runs, and a fixture that writes the same path
+   stops the run before the first trial.
+2. Pick a request where the instructions decide the answer, such as a naming rule,
+   a test command, or a file the agent must not touch, and grade that behavior.
+   The files sit untracked and ignored in the project, so `preserved()` does not
+   count them; an agent that edits one changes `source_changes` like any file.
+3. Mount the files in both arms. To compare instructions against none, give the
+   other arm `files = []`, so both arms load the host's project instructions.
+4. Set `skills = false` in both arms to measure the instructions alone. The case
+   still lives under a skill folder name; with no skills mounted, leave
+   `skill_triggered` out of its assertions.
+5. Run cases on a host that reads the files: `doctor` warns when an arm mounts
+   none that a configured host reads.
+
+```toml
+# seatrial.toml
+[arms.current]
+revision = "main"
+skills = false
+files = ["AGENTS.md"]
+
+[arms.candidate]
+revision = "WORKTREE"
+skills = false
+files = ["AGENTS.md"]
+```
+
+```python
+# case.py
+from seatrial.checks import commit_all, copy_fixture, init_repo, preserved
+
+
+def build(project):
+    init_repo(project)
+    copy_fixture(FIXTURE, project)  # No AGENTS.md here: the arm mounts it.
+    commit_all(project, 'Initial project')
+    return 'Add a function that returns the word count of a file.'
+
+
+def grade(project, evidence):
+    tests = [c for c in evidence['commands'] if 'pytest' in c]
+    return {
+        'runs-tests': (bool(tests), 'AGENTS.md asks for pytest after each change'),
+        'preserved': preserved(evidence, allow=['tally.py', 'test_tally.py']),
+    }
+```
+
+Neither built-in host's trace reports which instruction files loaded, so grade
+the behavior the instructions ask for.
+
 ## Measure the noise floor
 
 An A/A run compares a revision with itself, so every difference it shows is

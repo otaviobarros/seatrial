@@ -347,8 +347,9 @@ def parse_looks(parser, args, values):
     return looks
 
 
-def plan(parser, args, revisions):
+def plan(parser, args, revisions, setups=None):
     """Validate a run request and return (cases, hosts, models, jobs, values)."""
+    setups = setups or {}
     values = resolve_options(parser, args)
     values['looks'] = parse_looks(parser, args, values)
     args.effort = args.effort or config.current().defaults['effort']
@@ -368,6 +369,8 @@ def plan(parser, args, revisions):
                 parser.error(f'{host} supports efforts {adapter.efforts}')
             if NONE in revisions.values() and not adapter.supports_no_plugin:
                 parser.error(f'{host} does not support the NONE revision')
+            if any(not arms.mounts_skills(s) for s in setups.values()) and not adapter.supports_no_plugin:
+                parser.error(f'{host} does not support an arm without skills (skills = false)')
             stubbed = [c.id for c in chosen if c.mcp and host in c.hosts]
             if stubbed and not adapter.supports_mcp:
                 parser.error(f'{host} does not support stub MCP servers ([[mcp]] in {", ".join(stubbed)})')
@@ -382,10 +385,12 @@ def plan(parser, args, revisions):
     return chosen, hosts, models, jobs, values
 
 
-def plan_view(jobs, models, revisions, trigger=None):
+def plan_view(jobs, models, revisions, trigger=None, setups=None):
+    bare = {arm: not arms.mounts_skills((setups or {}).get(arm) or {'revision': revision})
+            for arm, revision in revisions.items()}
     return [{'case': j['case'].id, 'host': j['host'], 'model': models[j['host']], 'arm': j['arm'],
              'revision': revisions[j['arm']], 'index': j['index'],
-             'trigger': runner.effective_trigger(trigger or j['case'].trigger, revisions[j['arm']] == NONE)}
+             'trigger': runner.effective_trigger(trigger or j['case'].trigger, bare[j['arm']])}
             for j in jobs]
 
 
@@ -400,11 +405,11 @@ def resolve_arms(parser, values):
 
 def command_trials(parser, args, values):
     revisions, setups = resolve_arms(parser, values)
-    chosen, hosts, models, jobs, values = plan(parser, args, revisions)
+    chosen, hosts, models, jobs, values = plan(parser, args, revisions, setups)
     # Read the A/A runs before any trial, so a wrong --noise-floor fails fast.
     args.noise_reference = noise_reference(parser, args.noise_floor) if getattr(args, 'noise_floor', None) else None
     if args.dry_run:
-        trials = plan_view(jobs, models, revisions, args.trigger)
+        trials = plan_view(jobs, models, revisions, args.trigger, setups)
         lines = [f"{t['case']} {t['host']}:{t['model']} {t['arm']}={t['revision']} #{t['index']}"
                  + (' trigger=auto' if t['trigger'] == 'auto' else '') for t in trials]
         lines = [f'arm {key}: {arms.describe(setup)}' for key, setup in setups.items()] + lines
@@ -631,7 +636,13 @@ def command_schema(parser, args):
                       NONE: 'no plugin and no skill invocation; the prompt is the request from build()'},
         'arms': {'[arms.<name>]': 'a named setup in seatrial.toml; --base, --head, and --rev take its name, '
                                   'which wins over a Git ref of the same name',
-                 'fields': {'revision': 'a Git revision, WORKTREE, or NONE (required)'},
+                 'fields': {'revision': 'a Git revision, WORKTREE, or NONE (required)',
+                            'skills': 'bool, default true; false mounts no skills, and the trials run like NONE '
+                                      'trials while the revision still supplies files',
+                            'files': '[str]: repository paths relative to seatrial.toml, files or folders, copied '
+                                     'from the revision into each trial project at the same path; a host whose '
+                                     'project instructions need a switch (Claude Code) loads them for this arm. '
+                                     'A fixture that writes the same path is an error before any trial'},
                  'keys': 'records, summaries, and trend rows key an arm on its name, or on its role (run, base, '
                          'head) when it is a bare revision or both sides name the same arm',
                  'unknown': 'a value that is neither a configured arm nor a revision is a usage error before '
@@ -651,8 +662,12 @@ def command_schema(parser, args):
                          'max_n': 'the last look was reached'},
         'summary_fields': {
             'arms': '[str]: the arm keys, base first and head second in a compare; ["run"] or [<name>] for a run',
-            'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str}}: each arm\'s resolved '
-                      'setup; name is null for a bare revision',
+            'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str, skills?: bool, '
+                      'files?: [str]}}: each arm\'s resolved setup; name is null for a bare revision',
+            'revisions.<arm>': '{name: str, sha: str|None, tree: str|None, files?: str, dirty?: bool, skills?: false, '
+                               'instructions?: str}: what the arm mounted. skills is false for an arm with '
+                               'skills = false; instructions is "files:<sha256>" of the instruction files an arm '
+                               'with files mounted',
             'skill_trees': '{arm: {skill: str|None}}: the skill_tree hash of each selected skill as mounted',
             'label': "'a/a' when both arms mounted the same skills (a noise-floor run), 'a/b' for two "
                      'different revisions, null for one revision',
@@ -763,7 +778,9 @@ def command_schema(parser, args):
             'fixture_sha256': 'str|None: hash of the case fixture and shared folders', 'host': 'str',
             'arm': 'str: the arm name, or run | base | head for an unnamed arm',
             'arm_name': 'str|None: the configured arm name; None for a bare revision',
-            'setup': '{revision: str}|None: the arm\'s resolved setup; None in rows written before named arms',
+            'setup': '{revision: str, skills?: bool, files?: [str]}|None: the arm\'s resolved setup; None in rows '
+                     'written before named arms',
+            'files_sha256': 'str|None: "files:<sha256>" of the instruction files the arm mounted; None without files',
             'revision': '{name: str, sha: str|None, dirty: bool (WORKTREE only)}',
             'skill_tree': 'str|None: SHA-256 of the mounted skill folder and shared plugin files, other skills '
                           'left out; None for NONE',
@@ -773,11 +790,16 @@ def command_schema(parser, args):
             'cost_usd_total': 'float|None', 'cost_usd_median': 'float|None',
             'verdict': 'str|None: the comparison verdict, on the head row of a compare',
             'label': "'a/a' | 'a/b' | None: the summary label; an a/a verdict measures noise, not a change",
-            'changes': 'trend --json only: [{field, label, from, to}] for setup, skill_tree, grader_sha256, '
-                       'fixture_sha256, model, and cli_version values that differ from the previous row of the series; '
-                       'setup is marked for named arms only, and a setup first recorded after an older row is not a change'},
+            'changes': 'trend --json only: [{field, label, from, to}] for setup, skill_tree, files_sha256, '
+                       'grader_sha256, fixture_sha256, model, and cli_version values that differ from the previous row of the series; '
+                       'setup is marked for named arms only, and a setup or files_sha256 first recorded after an '
+                       'older row is not a change'},
         'host_adapter_methods': [m for m in ('version', 'invocation', 'prepare', 'command', 'environment',
                                              'collect', 'release', 'classify') if hasattr(HostAdapter, m)],
+        'host_adapter_fields': {'instruction_files': '[str]: glob patterns, relative to the project, of the '
+                                                      'instruction files the CLI reads; a pattern without "/" matches '
+                                                      'a file name in any folder. doctor warns when an arm\'s files '
+                                                      'match none'},
         'exit_codes': EXIT,
     }
     if args.json:

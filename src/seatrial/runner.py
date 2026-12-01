@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from seatrial import checks, config, report, stub_mcp
+from seatrial import arms as named, checks, config, report, stub_mcp
 from seatrial.ports import Trial, git_environment, validate_evidence
 from seatrial.process import launch
 from seatrial.workspace import NONE, check_revision, delta, manifest, mount, new_run_directory, retained, skill_tree
@@ -24,8 +24,11 @@ from seatrial.workspace import NONE, check_revision, delta, manifest, mount, new
 STOP = ('usage_limit', 'auth_error')
 
 
-def schedule(cases, hosts, arms, n, start=0):
-    """Interleave arms so time and load effects reach both arms evenly; trial indexes start..n-1."""
+def schedule(cases, hosts, arms, n, start=0, arm_hosts=None):
+    """Interleave arms so time and load effects reach both arms evenly; trial indexes start..n-1.
+
+    arm_hosts, {arm: [host]}, limits an arm to some hosts: a run over several models keeps
+    one arm per model, and each model belongs to one host."""
     jobs = []
     for index in range(start, n):
         for position, case in enumerate(cases):
@@ -33,7 +36,8 @@ def schedule(cases, hosts, arms, n, start=0):
                 if host not in case.hosts:
                     continue
                 order = arms if (index + position) % 2 == 0 else list(reversed(arms))
-                jobs += [{'case': case, 'host': host, 'arm': arm, 'index': index} for arm in order]
+                jobs += [{'case': case, 'host': host, 'arm': arm, 'index': index} for arm in order
+                         if arm_hosts is None or host in arm_hosts.get(arm, ())]
     return jobs
 
 
@@ -158,7 +162,7 @@ def run_trial(job, context):
     request = case.build(project)
     trigger = effective_trigger(context['trigger'] or case.trigger, plugin is None)
     prompt = build_prompt(host, case.skill, request, plugin, trigger)
-    trial = Trial(directory, project, plugin, prompt, context['models'][host.name],
+    trial = Trial(directory, project, plugin, prompt, context['arm_models'][arm][host.name],
                   effort, timeout, context['budget_usd'], mcp=case.stubs())
     record = {'case_id': case.id, 'case_version': case.version, 'host': host.name, 'arm': arm,
               'trial_index': job['index'], 'revision': context['revisions'][arm], 'trigger': trigger,
@@ -196,6 +200,13 @@ def run_trial(job, context):
     record.update(isolation_findings(host, trial, evidence))
     if status == 'completed' and trial.plugin is None and record.get('foreign_skills'):
         status = record['status'] = 'contaminated'  # The baseline ran a skill: not a no-skill measurement.
+    reported = evidence.get('model')
+    if reported:
+        record['reported_model'] = reported
+        if status == 'completed' and not host.model_matches(trial.model, reported):
+            # The host ran another model, so the trial does not measure the arm's model.
+            status = record['status'] = 'wrong_model'
+            evidence['errors'].append(f'requested model {trial.model}, the host reported {reported}')
     other = other_skills(case, host, trial, evidence)
     if other:
         record['other_skills'] = other
@@ -227,7 +238,11 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     roles = ('run',) if len(arms) == 1 else ('base', 'head')
     setups = setups or {arm: {'name': None, 'role': role, 'revision': revision}
                         for (arm, revision), role in zip(revisions.items(), roles)}
-    jobs = schedule(cases, hosts, arms, options['n'])
+    arm_hosts = options.get('arm_hosts')
+    run_models = {h: options['models'][h] for h in hosts}
+    arm_models = {arm: {h: m for h, m in named.models(setups[arm], run_models).items()
+                        if arm_hosts is None or h in arm_hosts[arm]} for arm in arms}
+    jobs = schedule(cases, hosts, arms, options['n'], arm_hosts=arm_hosts)
     for revision in revisions.values():
         try:
             check_revision(revision)
@@ -244,18 +259,23 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
         files = manifest(mounts[arm]) if mounts[arm] is not None else {}  # Hash the mount once per arm.
         trees[arm] = {skill: skill_tree(mounts[arm], skill, files) for skill in skills}
     context = {'work': work, 'adapters': adapters, 'versions': versions, 'mounts': mounts,
-               'revisions': identities, 'models': options['models'], 'effort': options['effort'],
+               'revisions': identities, 'arm_models': arm_models, 'effort': options['effort'],
                'timeout': options['timeout'] or defaults()['timeout'], 'timeout_override': options['timeout'],
                'budget_usd': options['budget_usd'], 'trigger': options.get('trigger'), 'lock': threading.Lock()}
     cfg = config.current()
     started = {'created_at': work.name, 'project': context_name(), 'root': str(cfg.root), 'arms': arms,
                'setups': setups, 'revisions': identities, 'skill_trees': trees, 'hosts': hosts, 'cli_versions': versions,
-               'models': {h: options['models'][h] for h in hosts}, 'effort_override': options['effort'],
+               'models': run_models, 'effort_override': options['effort'],
                'trigger_override': options.get('trigger'),
                'n': options['n'], 'jobs': options['jobs'], 'max_minutes': options['max_minutes'],
                'max_cost_usd': options['max_cost_usd'], 'budget_usd': options['budget_usd'],
                'scheduled': len(jobs), 'correction': options.get('correction'),
                'looks': options.get('looks')}
+    # Present only when an arm runs a model of its own, so a run without one keeps its summary shape.
+    if arm_hosts is not None or any(models != run_models for models in arm_models.values()):
+        started['arm_models'] = arm_models
+    if arm_hosts is not None:
+        started['arm_hosts'] = {arm: list(found) for arm, found in arm_hosts.items()}
     (work / 'run.json').write_text(json.dumps(started, indent=2) + '\n')
     stop, records, lock = threading.Event(), [], threading.Lock()
     deadline = time.monotonic() + options['max_minutes'] * 60

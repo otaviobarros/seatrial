@@ -67,6 +67,7 @@ OPTIONAL_EVIDENCE_KEYS = {
                               # calls also carry "server": str
     'mcp_calls': list,        # calls the case's stub MCP servers logged, in log order per server
     'tool_errors': int,       # tool results the host marked as errors
+    'model': str,             # the model the host reports the session ran, such as claude-haiku-5-5
 }
 
 
@@ -209,6 +210,24 @@ class HostAdapter:
     def release(self, trial, lock):
         """Remove private state. Return audit fields for the trial record."""
         return {}
+
+    def model_matches(self, requested, reported):
+        """Whether the model the host reported is the one the trial asked for.
+
+        Equal names match, and so do a requested alias and a reported full name that
+        dates it: `claude-haiku-5-5` matches `claude-haiku-5-5-20261101` and `claude-haiku-5-5[1m]`,
+        but not `claude-haiku-5-5-1`; and a dash-free alias such as `haiku` matches `claude-haiku-5-5`. Override it when a host reports names another way."""
+        # A context suffix such as [1m] names the window, not the model, on either side. Vertex dates
+        # a model with @ (claude-haiku-5-5@20261101) and Bedrock prefixes a provider (us.anthropic.).
+        def plain(name):
+            return re.sub(r'^(?:[a-z]{2,4}\.)?anthropic\.', '', name.lower().split('[')[0]).replace('@', '-')
+        requested, reported = plain(requested), plain(reported)
+        # Only a date (and a Bedrock version) may extend the name: claude-haiku-5 must not match
+        # claude-haiku-5-5, or a host that falls back to a newer model would pass as the one asked for.
+        if reported == requested or (reported.startswith(requested) and
+                                     re.fullmatch(r'-\d{8}(?:-v\d+(?::\d+)?)?', reported[len(requested):])):
+            return True
+        return '-' not in requested and requested in reported.split('-')
 
     def doctor_checks(self):
         """Isolation notes for `seatrial doctor`: a list of `doctor_check(...)` dicts, such as

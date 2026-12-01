@@ -59,7 +59,8 @@ def rows(summary, records, work, command, date=None):
                     'fixture_sha256': entry['identity'].get('fixture_sha256'), 'host': host, 'arm': arm,
                     'revision': {k: revision.get(k) for k in ('name', 'sha', 'dirty') if k in revision},
                     'skill_tree': (trees.get(arm) or {}).get(entry['skill']),
-                    'model': _first(group, 'model') or (summary.get('models') or {}).get(host),
+                    'model': _first(group, 'model') or ((summary.get('arm_models') or {}).get(arm) or {}).get(host)
+                             or (summary.get('models') or {}).get(host),  # A trial that never started has no model.
                     'cli_version': _first(group, 'cli_version') or (summary.get('cli_versions') or {}).get(host),
                     'effort': _first(group, 'effort'), 'trigger': _first(group, 'trigger'),
                     'trials': s['trials'], 'valid': s['valid'], 'primary': primary,
@@ -139,7 +140,9 @@ def _short(value, key):
     if value is None:
         return 'none'
     if isinstance(value, dict):
-        return ','.join(f'{k}={v}' for k, v in value.items() if v is not None) or 'none'
+        def text(item):  # A host table such as a setup's model prints as claude:claude-haiku-5-5.
+            return '+'.join(f'{h}:{m}' for h, m in item.items()) if isinstance(item, dict) else item
+        return ','.join(f'{k}={text(v)}' for k, v in value.items() if v is not None) or 'none'
     return value[:8] if key in ('skill_tree', 'grader_sha256', 'fixture_sha256') else str(value)
 
 

@@ -34,12 +34,21 @@ The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `summary`, whose `revisions` maps each arm to the revision it ran.
 `summary.arms` lists the arm keys, base first in a compare, and
 `summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a
-bare revision), `role` (`base`, `head`, or `run`), and `revision`. An arm named
+bare revision), `role` (`base`, `head`, or `run`), `revision`, and `model`
+(`{host: model}`) when the arm sets one. `summary.models` is the run-wide model per
+host; `summary.arm_models.<arm>` is the model each arm ran per host, present only
+when an arm set its own model or a run listed several. An arm named
 in `seatrial.toml` is keyed by its name in records, `revisions`, `skill_trees`,
 `cases.<id>.hosts.<host>.arms`, and the trend; a bare revision keeps its role as
 its key. Fields that compare the two arms, such as `efficiency` and
 `interpretation.primary`, still say `base` and `head`.
-`--dry-run --json` adds `arms` and `setups` in the same shapes. `changes` in the
+`--dry-run --json` adds `arms` and `setups` in the same shapes, `model` on each
+trial, and `per_model` (`{"<host>:<model>": trials}`).
+A `run` with `--model HOST=A,B` keys one arm per model by the model name; each
+runs only on its host (`summary.arm_hosts`) and has no `decision`.
+Each trial record has `model` (requested) and, when the host reports one,
+`reported_model`; status `wrong_model` means they differ, and the trial is
+invalid like any other status outside `completed`. `changes` in the
 trend marks `setup` only in a named arm's series; an unnamed arm's revision is
 in `revision`.
 `seatrial schema --json` prints the case, evidence, status, verdict,
@@ -112,8 +121,8 @@ deadline, or stopping error skipped. `seatrial schema --json` lists every key
 under `summary_fields`. `--dry-run` counts the trials at most; the run usually
 takes fewer.
 
-`summary.label` is `a/a` when both arms mounted identical files, `a/b` for two
-different revisions, and `null` for a single-revision run. An A/A run adds
+`summary.label` is `a/a` when both arms mounted identical files on the same
+models, `a/b` when the arms differ in skills or model, and `null` for a run. An A/A run adds
 `summary.aa` (`comparisons`, `noisy` as a list of `"<case> <host>"`, and
 `max_difference`) and, per comparison, `noise`: `difference` (absolute primary
 pass-rate difference), `max_difference` and `max_assertion` (the largest over
@@ -162,7 +171,10 @@ do not reset `changes`: a row's marker still compares it with the run before it.
    `summary.revisions.base.name` to `"NONE"`. To measure whether the agent picks
    a skill on its own, add `--trigger auto`. To measure run-to-run noise,
    compare a revision with itself (`--base main --head main`) and report the
-   `noisy` cases apart from the verdicts.
+   `noisy` cases apart from the verdicts. To compare two models on the same
+   skills, run `compare --base main --head main --base-model HOST=A
+   --head-model HOST=B` (or two arms with a `model` table): each verdict then
+   judges model B against model A. Report `wrong_model` trials as invalid.
 3. Print the plan with `--dry-run --json`. Confirm that `count` fits the task's
    budget before any native call. A selected case that cannot load stops the
    plan with exit 2 and names the case.

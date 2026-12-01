@@ -11,6 +11,7 @@ import tomllib
 from seatrial import config, ui
 from seatrial import cases as case_index
 from seatrial import hosts as registry
+from seatrial.ports import doctor_check
 from seatrial.templates import CASE_PY, CASE_TOML, EXAMPLE_PY, FIXTURE_README, toml_string
 
 SKIP = {'node_modules', 'venv', '__pycache__', 'dist', 'build', 'worktrees'}
@@ -196,14 +197,18 @@ def doctor(cfg=None, probe_hosts=True, path=None):
     except (ImportError, ValueError) as error:
         add('hosts', 'fail', str(error))
         return results
-    for host in cfg.hosts:
+    for host in dict.fromkeys(cfg.hosts):
         if host not in adapters:
             add(f'host {host}', 'fail', f'no adapter named {host}; registered: {", ".join(sorted(adapters))}')
             continue
         version = adapters[host].version() if probe_hosts else 'not probed'
         add(f'host {host}', 'ok' if version else 'warn',
             f'{version}; model {registry.model(host)}' if version else f'{host} CLI not found or not working')
-        results.extend(adapters[host].doctor_checks())
+        try:  # A host adapter may come from a third-party module; its rows must not stop doctor.
+            results.extend([doctor_check(row['check'], row['level'], row['detail'])
+                            for row in adapters[host].doctor_checks()])
+        except Exception as error:
+            add(f'host {host} checks', 'fail', f'doctor_checks() failed: {error!r}')
     return results
 
 

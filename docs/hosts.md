@@ -64,9 +64,10 @@ trial:
   project path, on the trial as `foreign_skills`, `unknown_skills`, and `outside_access`.
 - Claude Code: trials run with no setting sources, so skills in the user's config
   (`~/.claude/skills`) cannot load, with an API key or a subscription login. Skills
-  bundled with the Claude CLI stay visible; `foreign_skills` in the records shows
-  whether a trial used one. `doctor` notes when user-level skills exist and that they
-  cannot load. With `ANTHROPIC_API_KEY` set, each trial also gets its own
+  bundled with the Claude CLI stay visible, and so may managed (enterprise) skills,
+  because managed settings apply whatever the setting sources are; `foreign_skills` in
+  the records shows whether a trial used one. `doctor` notes when user-level skills
+  exist and that they cannot load, and warns when managed skills exist. With `ANTHROPIC_API_KEY` set, each trial also gets its own
   `CLAUDE_CONFIG_DIR`; a subscription login lives in the user's config, so those
   trials keep it. An explicit prompt
   expands the skill without a Skill call, so the adapter records the invoked skill

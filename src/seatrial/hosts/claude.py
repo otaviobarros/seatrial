@@ -9,8 +9,9 @@ shell command kept the CLI alive after its final result until the trial timed ou
 the NONE revision passes no --plugin-dir.
 Because no setting sources load, skills in the user's config (~/.claude/skills) cannot
 load, whether the trial signs in with ANTHROPIC_API_KEY or a subscription login. Skills
-bundled with the Claude CLI stay visible, and `foreign_skills` reports any skill from
-outside the plugin that a trial used. With ANTHROPIC_API_KEY set, each trial also gets
+bundled with the Claude CLI stay visible, and so may managed (enterprise) skills, because
+managed settings apply whatever the setting sources are; `foreign_skills` reports any skill
+from outside the plugin that a trial used. With ANTHROPIC_API_KEY set, each trial also gets
 its own CLAUDE_CONFIG_DIR; a subscription login lives in the user's config, so those
 trials keep it.
 Delegated sessions stream into the same trace, marked with parent_tool_use_id, so
@@ -22,6 +23,7 @@ import re
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 from seatrial.ports import HostAdapter, doctor_check, new_evidence, user_files
 from seatrial import config, stub_mcp, ui
@@ -31,6 +33,16 @@ EDIT_TOOLS = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'}
 DELEGATE_TOOLS = {'Agent', 'Task'}
 # Session variables of a calling Claude Code process must not leak into the trial.
 SESSION_VARIABLES = ('CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT')
+
+# Managed (enterprise) settings folders; `.claude/skills` inside one holds managed skills.
+MANAGED_SETTINGS = {'darwin': '/Library/Application Support/ClaudeCode', 'linux': '/etc/claude-code',
+                    'win32': r'C:\Program Files\ClaudeCode'}
+
+
+def managed_skills_folder(platform=sys.platform):
+    """The managed skills folder for this platform, or None on a platform without one."""
+    root = MANAGED_SETTINGS.get('linux' if platform.startswith('linux') else platform)
+    return Path(root) / '.claude' / 'skills' if root else None
 
 
 class Claude(HostAdapter):
@@ -86,14 +98,22 @@ class Claude(HostAdapter):
         return env
 
     def doctor_checks(self):
+        rows = []
         folder = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'skills'
         skills = user_files(folder, '*/SKILL.md')
-        if not skills:
-            return []
-        return [doctor_check('claude isolation', 'ok',
-                             f'{ui.count(len(skills), "user skill")} in {folder} cannot load: '
-                             'trials run with no setting sources. Skills bundled with the Claude CLI stay '
-                             'visible; foreign_skills in the records shows whether any ran')]
+        if skills:
+            rows.append(doctor_check('claude isolation', 'ok',
+                                     f'{ui.count(len(skills), "user skill")} in {folder} cannot load: '
+                                     'trials run with no setting sources. Skills bundled with the Claude CLI '
+                                     'stay visible; foreign_skills in the records shows whether any ran'))
+        managed = managed_skills_folder()
+        skills = user_files(managed, '*/SKILL.md') if managed else []
+        if skills:
+            rows.append(doctor_check('claude managed skills', 'warn',
+                                     f'{ui.count(len(skills), "managed skill")} in {managed} may load in Claude '
+                                     'trials: managed settings apply whatever the setting sources are. '
+                                     'foreign_skills in the records shows whether any ran'))
+        return rows
 
     def release(self, trial, lock):
         shutil.rmtree(trial.directory / 'claude-config', ignore_errors=True)

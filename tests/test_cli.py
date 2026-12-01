@@ -138,6 +138,20 @@ class CommandTests(ProjectCase, unittest.TestCase):
             _, out, _ = self.run_cli('doctor', '--no-probe', '--json')
             self.assertNotIn('claude isolation', {c['check'] for c in json.loads(out)['checks']})
 
+    def test_doctor_warns_that_managed_claude_skills_may_load(self):
+        from seatrial.hosts import claude
+        managed = self.root / 'managed' / '.claude' / 'skills'
+        (managed / 'policy').mkdir(parents=True)
+        (managed / 'policy' / 'SKILL.md').write_text('---\nname: policy\n---\n')
+        with mock.patch.object(claude, 'managed_skills_folder', return_value=managed), \
+                mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(self.root / 'empty-home')):
+            _, out, _ = self.run_cli('doctor', '--no-probe', '--json')
+        check = next(c for c in json.loads(out)['checks'] if c['check'] == 'claude managed skills')
+        self.assertEqual(check['level'], 'warn')
+        self.assertIn(f'1 managed skill in {managed} may load in Claude trials', check['detail'])
+        self.assertEqual(claude.managed_skills_folder('linux'), Path('/etc/claude-code/.claude/skills'))
+        self.assertIsNone(claude.managed_skills_folder('freebsd14'))
+
     def test_doctor_reports_each_configured_host_adapters_own_checks(self):
         from seatrial import hosts as registry, ports
 
@@ -154,6 +168,18 @@ class CommandTests(ProjectCase, unittest.TestCase):
                       results)
         with self.assertRaises(ValueError):
             ports.doctor_check('x', 'info', 'levels are ok, warn, or fail')
+
+        class Broken(Noted):
+            def doctor_checks(self):
+                return [{'check': 'broken', 'level': 'info', 'detail': 'not a level'}]
+
+        self.cfg.hosts = ['noted', 'noted']
+        with mock.patch.object(registry, 'available', return_value={'noted': Broken()}):
+            results = setup.doctor(self.cfg, probe_hosts=False)
+        failed = [r for r in results if r['check'] == 'host noted checks']
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]['level'], 'fail')
+        self.assertIn('ValueError', failed[0]['detail'])
 
     def test_doctor_checks_an_explicit_config_and_never_the_one_found_here(self):
         previous = os.getcwd()

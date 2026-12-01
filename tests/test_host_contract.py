@@ -261,6 +261,67 @@ def hostile_git_config(root):
     return config
 
 
+class InstructionFileTests(ProjectCase, unittest.TestCase):
+    def test_each_built_in_host_declares_the_instruction_files_it_reads(self):
+        from seatrial.ports import reads_instructions
+        claude, codex_host = hosts.get('claude'), hosts.get('codex')
+        for path, readers in (('CLAUDE.md', {'claude'}), ('.claude/CLAUDE.md', {'claude'}),
+                              ('.claude/rules/style.md', {'claude'}), ('src/AGENTS.md', {'codex'}),
+                              ('AGENTS.override.md', {'codex'}), ('docs/notes.md', set())):
+            with self.subTest(path=path):
+                self.assertEqual({a.name for a in (claude, codex_host) if reads_instructions(a, path)}, readers)
+        self.assertEqual(HostAdapter.instruction_files, ())
+
+    def test_claude_loads_project_instructions_only_for_an_arm_with_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = trial(Path(tmp), project=str(Path(tmp) / 'trials' / 'x' / 'project'))
+            command = hosts.get('claude').command(t)
+            self.assertEqual(command[command.index('--setting-sources') + 1], '')
+            self.assertNotIn('claudeMdExcludes', command[command.index('--settings') + 1])
+            t.instructions = ['CLAUDE.md']
+            command = hosts.get('claude').command(t)
+            self.assertEqual(command[command.index('--setting-sources') + 1], 'project')
+            excludes = json.loads(command[command.index('--settings') + 1])['claudeMdExcludes']
+            self.assertIn(f'{Path(tmp) / "trials" / "x"}/CLAUDE.md', excludes)
+            self.assertIn(f'{Path(tmp)}/.claude/rules/**', excludes)
+            self.assertFalse(any(e.startswith(f'{t.project}/') for e in excludes))  # The project's own files load.
+
+    def test_codex_installs_the_plugin_next_to_mounted_agents_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin = root / 'plugin'
+            (plugin / 'skills' / 'demo').mkdir(parents=True)
+            (plugin / 'skills' / 'demo' / 'SKILL.md').write_text('demo\n')
+            project = root / 'project'
+            (project / '.agents' / 'rules').mkdir(parents=True)
+            (project / '.agents' / 'rules' / 'style.md').write_text('rules\n')
+            t = Trial(root / 'trial', project, plugin, 'Check it.', 'model-x', 'low', 60, instructions=['.agents/rules/style.md'])
+            t.directory.mkdir()
+            with mock.patch.object(codex, 'homes', return_value=root / 'homes'):
+                installed = codex.ADAPTER.prepare(t)
+                codex.ADAPTER.release(t, threading.Lock())
+            self.assertTrue((installed / 'skills' / 'demo' / 'SKILL.md').is_file())
+            self.assertEqual((project / '.agents' / 'rules' / 'style.md').read_text(), 'rules\n')
+
+    def test_codex_refuses_a_linked_agents_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin = root / 'plugin'
+            (plugin / 'skills' / 'demo').mkdir(parents=True)
+            (plugin / 'skills' / 'demo' / 'SKILL.md').write_text('demo\n')
+            outside = root / 'outside'
+            outside.mkdir()
+            project = root / 'project'
+            project.mkdir()
+            (project / '.agents').symlink_to(outside, target_is_directory=True)
+            t = Trial(root / 'trial', project, plugin, 'Check it.', 'model-x', 'low', 60)
+            t.directory.mkdir()
+            with mock.patch.object(codex, 'homes', return_value=root / 'homes'):
+                with self.assertRaisesRegex(ValueError, r'\.agents'):
+                    codex.ADAPTER.prepare(t)
+            self.assertEqual(list(outside.iterdir()), [])
+
+
 class CodexAdapterTests(unittest.TestCase):
     def test_sandbox_writes_only_the_project_and_its_git_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:

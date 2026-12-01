@@ -19,7 +19,8 @@ import time
 from seatrial import arm_mcp, arms as named, checks, config, report, stub_mcp
 from seatrial.ports import Trial, git_environment, validate_evidence
 from seatrial.process import launch
-from seatrial.workspace import NONE, check_revision, delta, manifest, mount, new_run_directory, retained, skill_tree
+from seatrial.workspace import (NONE, arm_files, check_revision, delta, manifest, mount, mount_files, new_run_directory,
+                                resolve, retained, skill_tree, tree_hash)
 
 STOP = ('usage_limit', 'auth_error')
 
@@ -133,15 +134,43 @@ def isolation_findings(host, trial, evidence):
     root = config.current().root
     if root not in Path(trial.directory).resolve().parents:
         path = re.compile(re.escape(str(root)) + r'(?![\w.-])')
-        named = [c for c in evidence['commands'] if path.search(c)]
-        if named:
-            found['outside_access'] = [c[:300] for c in named[:5]]
+        naming = [c for c in evidence['commands'] if path.search(c)]
+        if naming:
+            found['outside_access'] = [c[:300] for c in naming[:5]]
     return found
 
 
 def effective_trigger(trigger, no_plugin):
     """NONE trials send the request alone, whatever the case asks for."""
     return 'auto' if no_plugin else trigger
+
+
+def _exclude_pattern(rel):
+    """A .git/info/exclude line that matches exactly one path from the project root."""
+    # Git drops trailing spaces from a pattern unless they are escaped.
+    return '/' + ''.join('\\' + c if c in '*?[]\\!#' else c for c in rel.rstrip(' ')) + \
+        ''.join('\\ ' for _ in range(len(rel) - len(rel.rstrip(' '))))
+
+
+def place_files(arm, mounted, project):
+    """Copy an arm's instruction files into a built trial project at their relative paths.
+
+    The files stay out of `git status` through .git/info/exclude, as an untracked plugin copy
+    would not: the fixture's history and status look as the case built them."""
+    source, files = mounted
+    for rel in files:
+        target = project / rel
+        if os.path.lexists(target) or any(p.is_file() or p.is_symlink() for p in target.parents
+                                          if project in p.parents):  # A linked folder would write elsewhere.
+            raise ValueError(f'the case project already has {rel}, which arm {arm} mounts from files')
+    for rel in files:
+        (project / rel).parent.mkdir(parents=True, exist_ok=True)
+        (project / rel).write_bytes((source / rel).read_bytes())
+    info = project / '.git' / 'info'
+    if files and (project / '.git').is_dir():
+        info.mkdir(exist_ok=True)
+        with (info / 'exclude').open('a') as handle:
+            handle.write(''.join(_exclude_pattern(rel) + '\n' for rel in files))
 
 
 def build_prompt(host, skill, request, plugin, trigger):
@@ -160,11 +189,14 @@ def run_trial(job, context):
     timeout = trial_timeout(case, context)
     plugin = context['mounts'][arm]
     request = case.build(project)
+    mounted = context['files'].get(arm)
+    if mounted:
+        place_files(arm, mounted, project)
     trigger = effective_trigger(context['trigger'] or case.trigger, plugin is None)
     prompt = build_prompt(host, case.skill, request, plugin, trigger)
     trial = Trial(directory, project, plugin, prompt, context['arm_models'][arm][host.name],
                   effort, timeout, context['budget_usd'], mcp=case.stubs(),
-                  servers=context['servers'][arm])
+                  servers=context['servers'][arm], instructions=list(mounted[1]) if mounted else None)
     record = {'case_id': case.id, 'case_version': case.version, 'host': host.name, 'arm': arm,
               'trial_index': job['index'], 'revision': context['revisions'][arm], 'trigger': trigger,
               'cli_version': context['versions'][host.name], 'model': trial.model, 'effort': effort,
@@ -244,9 +276,16 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     arm_models = {arm: {h: m for h, m in named.models(setups[arm], run_models).items()
                         if arm_hosts is None or h in arm_hosts[arm]} for arm in arms}
     jobs = schedule(cases, hosts, arms, options['n'], arm_hosts=arm_hosts)
-    for revision in revisions.values():
+    for arm, revision in revisions.items():
         try:
             check_revision(revision)
+            if setups[arm].get('files') is not None:
+                listed = arm_files(revision, setups[arm]['files']) if setups[arm]['files'] else []
+                clashes = {case.id: named.fixture_conflicts(case, listed) for case in cases}
+                clashes = {k: v for k, v in clashes.items() if v}
+                if clashes:
+                    raise ValueError(f'arm {arm} mounts files that case fixtures also write: ' + '; '.join(
+                        f'{case_id}: {", ".join(paths)}' for case_id, paths in clashes.items()))
         except ValueError as error:
             raise SystemExit(str(error)) from None
     try:
@@ -258,14 +297,26 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     if unset:
         raise SystemExit(f'arm MCP servers read unset variables: {", ".join(unset)}')
     work = new_run_directory()
-    mounts, identities, servers = {}, {}, {}
+    mounts, identities, placed, servers = {}, {}, {}, {}
     for position, (arm, revision) in enumerate(revisions.items()):
-        mounts[arm] = None if revision == NONE else work / f'p{position}'
-        identities[arm] = mount(revision, mounts[arm])
+        setup = setups[arm]
+        mounts[arm] = work / f'p{position}' if named.mounts_skills(setup) else None
+        if mounts[arm] is not None or revision == NONE:
+            identities[arm] = mount(revision, mounts[arm])
+        else:  # skills = false: the revision supplies files only.
+            identities[arm] = {**resolve(revision), 'skills': False, 'tree': None}
+        if setup.get('files') is not None:  # An empty list still loads the host's project instructions.
+            try:  # A link that leaves the repository or reaches an input is found only while copying.
+                listed, digest = mount_files(revision, setup['files'], work / f'f{position}') if setup['files'] \
+                    else ([], 'files:' + tree_hash(work / f'f{position}'))
+            except (ValueError, OSError, subprocess.CalledProcessError) as error:
+                raise SystemExit(f'arm {arm}: cannot copy its instruction files: {error}') from None
+            placed[arm] = (work / f'f{position}', listed)
+            identities[arm]['instructions'] = digest
         servers[arm] = []
-        if setups[arm].get('mcp'):  # The servers run from their own copy, apart from the mounted skills.
+        if setup.get('mcp'):  # The servers run from their own copy, apart from the mounted skills.
             try:
-                attached = arm_mcp.mount(setups[arm], work / f'p{position}-mcp')
+                attached = arm_mcp.mount(setup, work / f'p{position}-mcp')
             except (ValueError, OSError, subprocess.CalledProcessError) as error:
                 raise SystemExit(f'arm {arm}: cannot copy the repository for its MCP servers: {error}') from None
             servers[arm], identities[arm]['mcp'] = attached['servers'], attached['identity']
@@ -274,8 +325,8 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     for arm in arms:
         files = manifest(mounts[arm]) if mounts[arm] is not None else {}  # Hash the mount once per arm.
         trees[arm] = {skill: skill_tree(mounts[arm], skill, files) for skill in skills}
-    context = {'work': work, 'adapters': adapters, 'versions': versions, 'mounts': mounts, 'servers': servers,
-               'revisions': identities, 'arm_models': arm_models, 'effort': options['effort'],
+    context = {'work': work, 'adapters': adapters, 'versions': versions, 'mounts': mounts, 'files': placed,
+               'servers': servers, 'revisions': identities, 'arm_models': arm_models, 'effort': options['effort'],
                'timeout': options['timeout'] or defaults()['timeout'], 'timeout_override': options['timeout'],
                'budget_usd': options['budget_usd'], 'trigger': options.get('trigger'), 'lock': threading.Lock()}
     cfg = config.current()

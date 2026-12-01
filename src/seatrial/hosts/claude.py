@@ -14,6 +14,12 @@ managed settings apply whatever the setting sources are; `foreign_skills` report
 from outside the plugin that a trial used. With ANTHROPIC_API_KEY set, each trial also gets
 its own CLAUDE_CONFIG_DIR; a subscription login lives in the user's config, so those
 trials keep it.
+Instruction files: with no setting sources, Claude Code loads no CLAUDE.md. A trial whose
+arm sets `files` runs with the project source instead, so the project's CLAUDE.md,
+.claude/CLAUDE.md, and .claude/rules load, and the fixture's .claude/settings.json with
+them; `claudeMdExcludes` keeps out the CLAUDE.md files of the folders above the trial.
+User memory (~/.claude/CLAUDE.md) stays out, because the user source never loads; managed
+memory applies whatever the sources are, and `doctor` warns when it exists.
 Delegated sessions stream into the same trace, marked with parent_tool_use_id, so
 `tools` holds parent and delegated calls in the order the trace shows them.
 """
@@ -45,11 +51,46 @@ def managed_skills_folder(platform=sys.platform):
     return Path(root) / '.claude' / 'skills' if root else None
 
 
+def managed_memory(platform=sys.platform):
+    """The managed CLAUDE.md for this platform, or None on a platform without one."""
+    root = MANAGED_SETTINGS.get('linux' if platform.startswith('linux') else platform)
+    return Path(root) / 'CLAUDE.md' if root else None
+
+
+# Memory files Claude Code reads in each folder from the working directory up to the root.
+FOLDER_MEMORY = ('CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', '.claude/rules/**')
+
+
+def ancestor_excludes(project):
+    """claudeMdExcludes patterns for every memory file in the folders above the project.
+
+    The folders are listed as given and with links resolved: Claude Code walks up from its real
+    working directory, which differs from the given path under a linked state folder."""
+    folders = dict.fromkeys([*Path(project).absolute().parents, *Path(project).resolve().parents])
+    return [f"{_glob_literal(str(folder).rstrip('/'))}/{name}" for folder in folders for name in FOLDER_MEMORY]
+
+
+def _glob_literal(text):
+    """text as a glob that matches only itself: a folder named `a[1]` must not become a class."""
+    return ''.join('\\' + c if c in '\\*?[]{}()!+@' else c for c in text)
+
+
+def ancestor_memory(folder):
+    """Memory files in folder and the folders above it, which a trial under folder would read."""
+    folder = Path(folder)
+    found = []
+    for parent in [folder, *folder.parents]:
+        for name in FOLDER_MEMORY:
+            found += user_files(parent, name.replace('/**', '/**/*')) if '*' in name else [parent / name]
+    return [f for f in found if f.is_file()]
+
+
 class Claude(HostAdapter):
     name = 'claude'
     default_model = 'claude-haiku-5-5'
     supports_no_plugin = True
     supports_mcp = True
+    instruction_files = ('CLAUDE.md', '.claude/rules/*.md')
     pass_env = ('ANTHROPIC_*', 'CLAUDE_CODE_*', 'CLAUDE_CONFIG_DIR', 'AWS_*', 'CLOUD_ML_REGION',
                 'GOOGLE_APPLICATION_CREDENTIALS', 'VERTEX_REGION_*')
 
@@ -82,8 +123,11 @@ class Claude(HostAdapter):
         settings = {'sandbox': {'enabled': True, 'allowUnsandboxedCommands': False,
                                 'network': {'allowedDomains': []},
                                 'filesystem': {'denyRead': [str(config.current().root)]}}}
+        if trial.instructions is not None:  # The arm mounts instruction files: load the project's own.
+            settings['claudeMdExcludes'] = ancestor_excludes(trial.project)
+        sources = 'project' if trial.instructions is not None else ''
         command = ['claude', '-p', *(['--plugin-dir', str(trial.plugin)] if trial.plugin else []),
-                   '--setting-sources', '', '--strict-mcp-config',
+                   '--setting-sources', sources, '--strict-mcp-config',
                    '--mcp-config', str(trial.directory / 'mcp.json'),
                    '--settings', json.dumps(settings), '--permission-mode', 'acceptEdits',
                    '--permission-prompts', 'none', '--tools', TOOLS, '--allowedTools', allowed,
@@ -121,6 +165,29 @@ class Claude(HostAdapter):
                                      f'{ui.count(len(skills), "managed skill")} in {managed} may load in Claude '
                                      'trials: managed settings apply whatever the setting sources are. '
                                      'foreign_skills in the records shows whether any ran'))
+        rows += self._memory_checks()
+        return rows
+
+    def _memory_checks(self):
+        """Instruction files outside the trial project: user memory, folders above the trials, managed memory."""
+        rows = []
+        home = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude')
+        user = [f for f in [home / 'CLAUDE.md', *user_files(home / 'rules', '**/*.md')] if f.is_file()]
+        if user:
+            rows.append(doctor_check('claude user memory', 'ok',
+                                     f'{ui.count(len(user), "user instruction file")} in {home} cannot load: trials '
+                                     'never load the user setting source'))
+        above = ancestor_memory(config.current().state)
+        if above:
+            rows.append(doctor_check('claude folder memory', 'ok',
+                                     f'{", ".join(str(f) for f in above[:3])}{" ..." if len(above) > 3 else ""} '
+                                     'above the trial folders: trials of arms with files exclude them with '
+                                     'claudeMdExcludes, and other trials load no CLAUDE.md'))
+        managed = managed_memory()
+        if managed and managed.is_file():
+            rows.append(doctor_check('claude managed memory', 'warn',
+                                     f'{managed} may load in Claude trials: managed memory applies whatever the '
+                                     'setting sources are, so it reaches both arms'))
         return rows
 
     def release(self, trial, lock):

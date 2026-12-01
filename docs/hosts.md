@@ -39,6 +39,7 @@ trial:
 | `model_matches(requested, reported)` | Optional; whether a reported model is the requested one. The default accepts equal names, a reported name that adds only a date or a context window to the requested one (`claude-haiku-5-5-20261101`, `claude-haiku-5-5@20261101`, `claude-opus-5-5[1m]`), a Bedrock ID of it, and a dash-free alias inside the reported name (`haiku`); `claude-haiku-5` does not match `claude-haiku-5-5`. A completed trial whose reported model does not match gets status `wrong_model` |
 | `release(trial, lock)` | Optional; removes private state such as a copied login |
 | `classify(process, evidence, stderr)` | Optional; maps host errors to statuses such as `usage_limit` |
+| `instruction_files` | A tuple of glob patterns, relative to the project, for the instruction files the CLI reads, such as `('AGENTS.md',)`; a pattern without `/` matches the file name in any folder. `doctor` warns when an arm's `files` match none of them. Default: none |
 | `doctor_checks()` | Optional; rows for `seatrial doctor`, built with `doctor_check(check, level, detail)`, that say which user-level files on this machine can or cannot load into trials; `user_files(folder, pattern)` lists them. Called once per configured host, not per trial |
 
 ## Isolation
@@ -77,8 +78,23 @@ trial:
   subscription login lives in the user's config, so those trials keep it. An explicit
   prompt expands the skill without a Skill call, so the adapter records the invoked
   skill in `skills` when the init event lists it in `slash_commands`.
+- Instruction files: `trial.instructions` lists the files an arm mounted into the
+  project, relative to it, or is `None` when the arm sets no `files`. A list, even an
+  empty one, means "load the project's instruction files". Keep the user's own
+  instruction files out, as user-level skills are kept out, and report in
+  `doctor_checks()` the ones that exist and whether they can load.
+- Claude Code instruction files: with no setting sources, Claude Code loads no
+  `CLAUDE.md`. A trial whose arm sets `files` runs with the `project` setting source,
+  so the project's `CLAUDE.md`, `.claude/CLAUDE.md`, and `.claude/rules` load, and so
+  does a `.claude/settings.json` the fixture holds. Claude Code also reads the
+  `CLAUDE.md` files of every folder above the working directory; the adapter lists
+  them in `claudeMdExcludes`. User memory (`~/.claude/CLAUDE.md`) stays out, because
+  the user source never loads. Managed memory applies whatever the sources are:
+  `doctor` warns when it exists, because it reaches both arms.
 - Codex CLI: its sandbox cannot deny reads, so a trial can read the evaluated
-  project. Trials run outside it and receive no `PWD`; `outside_access` records any
+  project. Codex reads `AGENTS.md` from the project, so mounted files load as they
+  would in a checkout; the private `CODEX_HOME` keeps the user's `AGENTS.md` out.
+  Mounted files under `.agents/` sit next to the installed plugin. Trials run outside it and receive no `PWD`; `outside_access` records any
   command that names its path.
 - Give a host sandbox write access to the project, `.git` included, so that cases
   can grade attempted Git writes.

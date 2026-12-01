@@ -110,7 +110,7 @@ class ExampleTests(ExampleProject):
         query = {'name': 'mcp__tracker__query', 'input': {'q': 'label:bug status:open'}}
         right = {'tracker-search-001': ([search], 'Yes: issue 118 covers it.'),
                  'tracker-filter-001': ([query], 'There are 3.')}
-        # The wrong tool first fails right-tool, even when the agent recovers with the right one.
+        # The wrong tool first fails first-call, even when the agent recovers with the right one.
         wrong = {'tracker-search-001': [{'name': 'mcp__tracker__query', 'input': {'q': 'csv export'}}, search],
                  'tracker-filter-001': [{'name': 'mcp__tracker__search', 'input': {'q': 'bug'}}, query]}
         for case in case_index.discover().values():
@@ -118,10 +118,10 @@ class ExampleTests(ExampleProject):
                 project, _ = self.built(case)
                 calls, answer = right[case.id]
                 passed = case.grade(project, evidence(answer, calls))
-                self.assertEqual({k: v[0] for k, v in passed.items()}, {'right-tool': True, 'answer': True})
+                self.assertEqual({k: v[0] for k, v in passed.items()}, {'first-call': True, 'answer': True})
                 failed = case.grade(project, evidence('I could not tell.', wrong[case.id]))
-                self.assertEqual({k: v[0] for k, v in failed.items()}, {'right-tool': False, 'answer': False})
-                self.assertFalse(case.grade(project, evidence())['right-tool'][0])
+                self.assertEqual({k: v[0] for k, v in failed.items()}, {'first-call': False, 'answer': False})
+                self.assertFalse(case.grade(project, evidence())['first-call'][0])
 
     def test_mcp_arms_differ_only_in_the_response_file(self):
         current, edited = (json.loads((EXAMPLES / f'mcp/mcp/{v}.json').read_text()) for v in ('current', 'edited'))

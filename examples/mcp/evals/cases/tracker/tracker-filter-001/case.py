@@ -18,6 +18,6 @@ def build(project):
 
 def grade(project, evidence):
     return {
-        'right-tool': first_call(evidence, 'query', {'q': r'(?i)(?=.*status:\s*open)(?=.*label:\s*bug\b)'}),
+        'first-call': first_call(evidence, 'query', {'q': r'(?i)(?=.*status:\s*open)(?=.*label:\s*bug\b)'}),
         'answer': report_matches(evidence, r'\b3\b'),
     }

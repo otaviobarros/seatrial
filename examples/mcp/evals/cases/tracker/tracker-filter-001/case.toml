@@ -5,9 +5,9 @@ suite = "capability"
 summary = "Counts issues by status and label with the filter tool, not by searching text."
 rules = []
 shared = ["../_shared/tracker.py"]
-primary = "right-tool"
+primary = "first-call"
 
 # rate: compared as a pass rate. zero: any failure is a regression.
 [assertions]
-right-tool = "rate"
+first-call = "rate"
 answer = "rate"

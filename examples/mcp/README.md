@@ -27,9 +27,14 @@ keep the example at its root or prefix the paths.
 
 ## Read the result
 
-- `right-tool` is the primary assertion: the agent's first call to the
-  tracker went to the tool the case needs, with fitting input. An `improved`
-  verdict means the new descriptions raised its pass rate beyond chance.
+- `first-call` is the primary assertion: the agent's first call to the
+  tracker went to the tool the case needs, with input that tool accepts, such
+  as `status:open label:bug` for `query`. A vague description can fail it
+  either way: the wrong tool, or the right tool in the wrong syntax. An
+  `improved` verdict means the new descriptions raised its pass rate beyond
+  chance.
+- The search case is the harder one to move: the name `search` alone often
+  tells the agent which tool reads free text.
 - `answer` checks that the reply names the right issue or count.
 - Each trial's evidence under the run directory holds `mcp_calls`: every
   call the agent made to the server, and whether a canned response fit it.

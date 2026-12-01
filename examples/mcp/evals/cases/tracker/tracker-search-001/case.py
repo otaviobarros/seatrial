@@ -20,6 +20,6 @@ def build(project):
 
 def grade(project, evidence):
     return {
-        'right-tool': first_call(evidence, 'search', {'q': r'(?i)csv|export|row'}),
+        'first-call': first_call(evidence, 'search', {'q': r'(?i)csv|export|row'}),
         'answer': report_matches(evidence, r'\b118\b'),
     }

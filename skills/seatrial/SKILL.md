@@ -1,12 +1,13 @@
 ---
 name: seatrial
-description: Evaluate agent skills with seatrial. Use to set up skill evals, write a case, run cases on Claude Code or Codex, compare two skill revisions, or read seatrial results.
+description: Evaluate agent setups with seatrial. Use to set up evals, write a case, run cases on Claude Code or Codex, compare two skill revisions, instruction files such as AGENTS.md, MCP servers, or models, or read seatrial results.
 ---
 
 # seatrial
 
-seatrial runs fixed cases against agent skills on agent CLIs (hosts), grades each
-trial with code, and compares two revisions of the skills. The CLI is the source
+seatrial runs fixed cases on agent CLIs (hosts), grades each trial with code,
+and compares two arms. An arm is one agent setup: skills at a Git revision,
+instruction files, MCP servers, and a model per host. The CLI is the source
 of truth: `seatrial COMMAND --help` for options, `seatrial schema --json` for the
 case, evidence, verdict, and exit-code contract.
 
@@ -56,6 +57,24 @@ A case checks one behavior of one skill in a fictional project.
    held-out case unread and unrun while you edit the skill.
 7. Check the case without model calls: `seatrial list --json` and
    `seatrial run --case ID --dry-run --json`, plus `--holdout` for a held-out case.
+
+## Choose the arms
+
+Compare two arms that differ only in the change the user names. Name arms in
+`seatrial.toml` under `[arms.NAME]` and pass the names to `--base` and `--head`.
+
+| The user changed | Arms |
+|---|---|
+| A skill | `--base main`; `--head` defaults to the uncommitted worktree |
+| Nothing yet, and asks whether a skill helps | `--base NONE` against the revision with the skill |
+| `AGENTS.md`, `CLAUDE.md`, or a rules folder | Two arms with the same `files = [...]`, `revision = "main"` and `revision = "WORKTREE"` |
+| An MCP server or its tool descriptions | Two arms with `mcp = "PATH"` at two revisions, or `mcp = false` against `mcp = "PATH"` |
+| The model | One revision, `--base-model HOST=A --head-model HOST=B` |
+
+Add `skills = false` to both arms when the user's change is not a skill. Read
+`seatrial doctor --json`: its `arms` check lists the configured arms, and a
+warning that a host reads none of an arm's files means that host ignores the
+change. Report `wrong_model` trials as invalid.
 
 ## Run and compare
 

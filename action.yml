@@ -1,0 +1,228 @@
+name: seatrial compare
+description: Prove a change to an agent skill helps. Compares revisions on agent CLIs and reports Fisher-tested verdicts.
+author: Otavio Barros
+branding:
+  icon: check-circle
+  color: blue
+
+# Composite action: install seatrial, run `seatrial compare`, write the job summary,
+# and fail the step on a regression. Installing the host CLIs and signing them in stay
+# the caller's own steps before this one; docs/ci.md shows them for each host.
+
+inputs:
+  seatrial-version:
+    description: seatrial version from PyPI; "latest" installs the newest release
+    default: 0.5.0 # x-release-please-version
+  seatrial-package:
+    description: pip requirement installed instead of the PyPI version, such as . or a Git URL
+    default: ""
+  python-version:
+    description: Python version for seatrial; empty uses the runner's python3
+    default: "3.12"
+  working-directory:
+    description: Folder with seatrial.toml, relative to the workspace
+    default: "."
+  base-ref:
+    description: Revision to compare against; empty uses origin/ plus the pull request base or the default branch
+    default: ""
+  changed:
+    description: Select only the cases that files changed since base-ref affect (--changed)
+    default: "true"
+  select:
+    description: Extra selectors, such as --skill my-skill or --suite smoke
+    default: ""
+  hosts:
+    description: Space-separated hosts, such as "claude codex"; empty uses each case's hosts
+    default: ""
+  models:
+    description: Space-separated HOST=MODEL pairs passed as --model
+    default: ""
+  n:
+    description: Trials per case, host, and revision; 0 uses run.n from seatrial.toml
+    default: "0"
+  sequential:
+    description: Run trials in batches and stop each case once its verdict is clear (--sequential)
+    default: "true"
+  correction:
+    description: Multiple-comparison correction, none, holm, or bh
+    default: holm
+  max-cost-usd:
+    description: Stop scheduling once host-reported cost reaches this total; empty sets no cap
+    default: ""
+  max-minutes:
+    description: Stop scheduling after this many minutes; 0 uses the configured limit
+    default: "0"
+  extra-args:
+    description: Further compare options, such as --effort low
+    default: ""
+  dry-run:
+    description: Print the trial plan to the job summary and make no native calls
+    default: "false"
+  fail-on-regression:
+    description: Fail the step when a case regressed (exit 4); errors fail the step either way
+    default: "true"
+
+outputs:
+  exit-code:
+    description: seatrial's exit code; 0 passed, 4 regressed, 5 no case was affected, 1 an error
+    value: ${{ steps.evaluate.outputs.exit-code }}
+  run-dir:
+    description: The run directory with summary.json, records.jsonl, and the trial folders; empty when no run started
+    value: ${{ steps.evaluate.outputs.run-dir }}
+  comment-file:
+    description: Path of the comment Markdown, for a later step that posts it; empty on a dry run
+    value: ${{ steps.evaluate.outputs.comment-file }}
+  verdicts:
+    description: 'Case verdict counts as JSON, such as {"improved": 1, "non-inferior": 3, "regressed": 0, "inconclusive": 0}'
+    value: ${{ steps.evaluate.outputs.verdicts }}
+  improved:
+    description: Number of case and host comparisons with the verdict improved
+    value: ${{ steps.evaluate.outputs.improved }}
+  non-inferior:
+    description: Number of case and host comparisons with the verdict non-inferior
+    value: ${{ steps.evaluate.outputs.non-inferior }}
+  regressed:
+    description: Number of case and host comparisons with the verdict regressed
+    value: ${{ steps.evaluate.outputs.regressed }}
+  inconclusive:
+    description: Number of case and host comparisons with the verdict inconclusive
+    value: ${{ steps.evaluate.outputs.inconclusive }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      if: inputs.python-version != ''
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+        update-environment: false
+      id: python
+
+    # A private virtual environment keeps seatrial off the caller's Python. Its bin folder
+    # goes on PATH, so later steps can run seatrial trend or seatrial report.
+    - name: Install seatrial
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+        VERSION: ${{ inputs.seatrial-version }}
+        PACKAGE: ${{ inputs.seatrial-package }}
+      run: |
+        set -euo pipefail
+        python=${PYTHON:-$(command -v python3 || command -v python)}
+        "$python" -m venv "$RUNNER_TEMP/seatrial-venv"
+        if [ -n "$PACKAGE" ]; then
+          requirement=$PACKAGE
+        elif [ -n "$VERSION" ] && [ "$VERSION" != latest ]; then
+          requirement="seatrial==$VERSION"
+        else
+          requirement=seatrial
+        fi
+        bin="$RUNNER_TEMP/seatrial-venv/bin"
+        [ -d "$bin" ] || bin="$RUNNER_TEMP/seatrial-venv/Scripts"  # Windows
+        "$bin/python" -m pip install --quiet --disable-pip-version-check "$requirement"
+        echo "$bin" >> "$GITHUB_PATH"
+        # Keep a state folder the caller already chose, such as one a cache step restored.
+        echo "SEATRIAL_STATE=${SEATRIAL_STATE:-$RUNNER_TEMP/seatrial-state}" >> "$GITHUB_ENV"
+        # A file of its own for each use, so a second use in one job keeps the first one's comment.
+        echo "SEATRIAL_COMMENT=$(mktemp "$RUNNER_TEMP/seatrial-comment-XXXXXX")" >> "$GITHUB_ENV"
+
+    # Never fails, so the outputs are always set; the last step decides the outcome.
+    - name: Evaluate
+      id: evaluate
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        # A schedule event's payload has no repository; its ref is the default branch.
+        BASE_REF: ${{ inputs.base-ref || format('origin/{0}', github.base_ref || github.event.repository.default_branch || github.ref_name) }}
+        CHANGED: ${{ inputs.changed }}
+        SELECT: ${{ inputs.select }}
+        HOSTS: ${{ inputs.hosts }}
+        MODELS: ${{ inputs.models }}
+        TRIALS: ${{ inputs.n }}
+        SEQUENTIAL: ${{ inputs.sequential }}
+        CORRECTION: ${{ inputs.correction }}
+        MAX_COST_USD: ${{ inputs.max-cost-usd }}
+        MAX_MINUTES: ${{ inputs.max-minutes }}
+        EXTRA_ARGS: ${{ inputs.extra-args }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        set +e -o pipefail
+        # Word-split the list inputs on purpose, across lines too: each word becomes one argument.
+        read -ra select_args -d '' <<< "$SELECT"
+        read -ra extra_args -d '' <<< "$EXTRA_ARGS"
+        args=(compare --base "$BASE_REF" --correction "$CORRECTION" "${select_args[@]}" "${extra_args[@]}")
+        [ "$CHANGED" = true ] && args+=(--changed "$BASE_REF")
+        for host in $HOSTS; do args+=(--host "$host"); done
+        for model in $MODELS; do args+=(--model "$model"); done
+        [ "$TRIALS" != 0 ] && args+=(--n "$TRIALS")
+        [ "$SEQUENTIAL" = true ] && args+=(--sequential)
+        [ -n "$MAX_COST_USD" ] && args+=(--max-cost-usd "$MAX_COST_USD")
+        [ "$MAX_MINUTES" != 0 ] && args+=(--max-minutes "$MAX_MINUTES")
+        echo "seatrial ${args[*]}"
+
+        # A run directory holds run.json from its start, before any trial record, so a run
+        # that stopped early is found too. run.state_dir in seatrial.toml can move them.
+        state=$(python -c 'from seatrial import config; p = config.find(); print(config.load(p).state if p else "")' 2> /dev/null)
+        state=${state:-$SEATRIAL_STATE}
+        runs() { ls -d "$state"/*/run.json 2> /dev/null | sort; }
+        before=$(runs)
+        comment=
+        if [ "$DRY_RUN" = true ]; then
+          seatrial "${args[@]}" --dry-run > "$RUNNER_TEMP/plan.txt"
+          status=$?
+          { echo '### seatrial plan'; echo; echo '```text'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        else
+          seatrial "${args[@]}" --format comment --summary-file "$GITHUB_STEP_SUMMARY" \
+            --fail-on-regression > "$SEATRIAL_COMMENT"
+          status=$?
+          comment=$SEATRIAL_COMMENT
+        fi
+        if [ "$status" = 5 ]; then
+          echo "::notice::No case is affected by the changes since $BASE_REF."
+          echo "No seatrial case is affected by the changes since \`$BASE_REF\`." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+        run_dir=$(comm -13 <(echo "$before") <(runs) | tail -n 1)
+        run_dir=${run_dir%/run.json}
+        verdicts=$(RUN_DIR="$run_dir" python - << 'EOF'
+        import json, os, pathlib
+        counts = dict.fromkeys(('improved', 'non-inferior', 'regressed', 'inconclusive'), 0)
+        summary = pathlib.Path(os.environ['RUN_DIR'] or '.', 'summary.json')
+        if os.environ['RUN_DIR'] and summary.is_file():
+            for case in json.loads(summary.read_text()).get('cases', {}).values():
+                for result in case.get('hosts', {}).values():
+                    verdict = (result.get('decision') or {}).get('verdict')
+                    if verdict in counts:
+                        counts[verdict] += 1
+        print(json.dumps(counts))
+        EOF
+        )
+        {
+          echo "exit-code=$status"
+          echo "run-dir=$run_dir"
+          echo "comment-file=$comment"
+          echo "verdicts=$verdicts"
+          python -c 'import json, sys; [print(f"{k}={v}") for k, v in json.loads(sys.argv[1]).items()]' "$verdicts"
+        } >> "$GITHUB_OUTPUT"
+        # Later steps read these even when this action fails the job.
+        {
+          echo "SEATRIAL_EXIT_CODE=$status"
+          echo "SEATRIAL_RUN_DIR=$run_dir"
+        } >> "$GITHUB_ENV"
+        exit 0
+
+    - name: Fail on regression or error
+      shell: bash
+      env:
+        STATUS: ${{ steps.evaluate.outputs.exit-code }}
+        FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+      run: |
+        case "$STATUS" in
+          0|5) exit 0 ;;
+          4) if [ "$FAIL_ON_REGRESSION" = true ]; then echo "::error::seatrial found a regression."; exit 4; fi
+             echo "::warning::seatrial found a regression."; exit 0 ;;
+          1) echo "::error::seatrial stopped early or could not start, such as on a missing host CLI. Read the Evaluate step's log."; exit 1 ;;
+          *) echo "::error::seatrial exited ${STATUS:-without a code}; read the Evaluate step's log."; exit 1 ;;
+        esac

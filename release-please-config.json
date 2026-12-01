@@ -10,7 +10,8 @@
       "include-component-in-tag": false,
       "extra-files": [
         {"type": "generic", "path": "src/seatrial/__init__.py"},
-        {"type": "generic", "path": "docs/ci.md"}
+        {"type": "generic", "path": "docs/ci.md"},
+        {"type": "generic", "path": "action.yml"}
       ]
     }
   }

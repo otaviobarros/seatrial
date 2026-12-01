@@ -306,7 +306,7 @@ def command_new_case(parser, args):
 
 def parse_models(parser, values, hosts, lists=False, flag='--model'):
     """{host: [model, ...]} from HOST=MODEL values over the configured models; lists allows HOST=A,B."""
-    models = {h: [registry.model(h)] for h in hosts}
+    models, given = {h: [registry.model(h)] for h in hosts}, set()
     for value in values:
         host, _, text = value.partition('=')
         names = [name.strip() for name in text.split(',')]
@@ -315,7 +315,10 @@ def parse_models(parser, values, hosts, lists=False, flag='--model'):
         if len(names) > 1 and not lists:
             parser.error(f'{flag} {value!r}: compare takes one model per host on each arm; set the arms\' models '
                          'with --base-model and --head-model, or a model table under [arms.<name>]')
-        models[host] = list(dict.fromkeys(names))
+        # On run, repeating a host adds its models; elsewhere the last value wins, as before.
+        earlier = models[host] if lists and host in given else []
+        models[host] = list(dict.fromkeys(earlier + names))
+        given.add(host)
     return models
 
 
@@ -462,6 +465,11 @@ def command_trials(parser, args, values):
                  for role in ('base', 'head')}
     setups = resolve_arms(parser, values, overrides)
     chosen, hosts, setups, models, arm_hosts, jobs, values = plan(parser, args, setups)
+    for role, found in overrides.items():  # A flag for a host the run leaves out would be silently ignored.
+        unused = sorted(set(found) - set(hosts))
+        if unused:
+            parser.error(f'--{role}-model names {", ".join(unused)}, which this run does not use '
+                         f'(hosts: {", ".join(hosts)})')
     revisions = {key: setup['revision'] for key, setup in setups.items()}
     # Read the A/A runs before any trial, so a wrong --noise-floor fails fast.
     args.noise_reference = noise_reference(parser, args.noise_floor) if getattr(args, 'noise_floor', None) else None

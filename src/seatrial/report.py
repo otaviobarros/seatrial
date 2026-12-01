@@ -403,6 +403,13 @@ def head_models(summary):
     return found.get(pair[1]) if pair and pair[1] in found else summary.get('models')
 
 
+def run_models(summary):
+    """[{host: model}] of every arm of the run: each arm's own models, or the run's models."""
+    found = summary.get('arm_models') or {}
+    return [found[arm] if arm in found else summary.get('models') or {} for arm in summary.get('arms') or ()] \
+        or [summary.get('models') or {}]
+
+
 def label(summary):
     """'a/a' when both arms ran the same skills on the same models, 'a/b' when they differ, None for one arm."""
     same = same_skills(summary)
@@ -470,7 +477,8 @@ def noise_reference(runs):
     for name, summary in runs:
         kind = label(summary)
         if kind != 'a/a':
-            why = 'its arms ran different skills' if kind == 'a/b' else 'it ran one revision'
+            why = ('it is not a compare of two arms' if kind != 'a/b' else 'its arms ran different skills'
+                   if not same_skills(summary) else 'its arms ran different models')
             raise ValueError(f'{name} is not an A/A run: {why}; '
                              'measure the noise floor with `seatrial compare --base REV --head REV`')
         sizes.append(summary.get('n'))
@@ -568,8 +576,8 @@ def floor_note(summary):
                if sizes and sizes != [summary.get('n')] else None,
                'measured on other models' if any(m.get(host) != model  # Only hosts both runs used.
                                                  for m in reference.get('models') or () if m
-                                                 for host, model in (head_models(summary) or {}).items()
-                                                 if host in m) else None]
+                                                 for ran in run_models(summary)
+                                                 for host, model in ran.items() if host in m) else None]
     caveats = [c for c in caveats if c]
     return (f"read against the noise floor of {runs} A/A run{'s' if runs != 1 else ''}: "
             f"{sum(f['within'] for f in floors)} of {len(floors)} primary changes within it"
@@ -628,8 +636,10 @@ def stop_text(decision):
 def arm_label(summary, arm):
     """The arm as reports show it: `none` for an unnamed NONE arm, else the arm key."""
     revision = (summary.get('revisions') or {}).get(arm) or {}
-    named = ((summary.get('setups') or {}).get(arm) or {}).get('name')
-    return 'none' if revision.get('name') == NONE and not named else arm
+    setup = (summary.get('setups') or {}).get(arm) or {}
+    # Only an arm keyed by its role is shown as `none`; a named arm or one model of a run over several keeps its key.
+    by_role = not setup or (not setup.get('name') and setup.get('role') == arm)
+    return 'none' if revision.get('name') == NONE and by_role else arm
 
 
 def markdown(summary, notes=True):

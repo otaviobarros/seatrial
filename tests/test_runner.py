@@ -1136,6 +1136,9 @@ class ModelArmTests(FakeProject, unittest.TestCase):
         self.assertEqual(data['count'], 2 * single['count'])
         self.assertEqual(data['arms'], ['fake-a', 'fake-b'])
         self.assertEqual(data['per_model'], {'fake:fake-a': 2, 'fake:fake-b': 2})
+        repeated = json.loads(self.cli(*argv, '--model', 'fake=fake-a', '--model', 'fake=fake-b', '--dry-run',
+                                       '--json')[1])
+        self.assertEqual(repeated['per_model'], data['per_model'])  # Repeating a host adds its models.
         text = self.cli(*argv, '--model', 'fake=fake-a,fake-b', '--dry-run')[1]
         self.assertIn('fake:fake-a: 2 trials', text)
         self.assertIn('fake:fake-b: 2 trials', text)
@@ -1203,7 +1206,10 @@ class ModelMatchTests(unittest.TestCase):
                                              ('claude-opus-5-5', 'claude-opus-5-5[1m]', True),
                                              ('haiku', 'claude-haiku-5-5', True),
                                              ('claude-sonnet-5-5', 'claude-haiku-5-5', False),
-                                             ('claude-haiku-5', 'claude-haiku-5-5', True),
+                                             ('claude-haiku-5', 'claude-haiku-5-5', False),
+                                             ('claude-sonnet-4', 'claude-sonnet-4-5-20250929', False),
+                                             ('claude-haiku-5-5', 'claude-haiku-5-5@20261101', True),
+                                             ('claude-haiku-5-5', 'us.anthropic.claude-haiku-5-5-20261101-v1:0', True),
                                              ('sonnet', 'claude-haiku-5-5', False)):
             with self.subTest(requested=requested, reported=reported):
                 self.assertEqual(adapter.model_matches(requested, reported), matches)

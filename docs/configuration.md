@@ -135,9 +135,10 @@ is the only difference.
 Each trial record keeps the model it asked for (`model`) and, when the host
 reports one, the session model it ran (`reported_model`). A trial whose reported
 model does not match the requested one gets status `wrong_model` and is left out
-of pass rates and verdicts, as a contaminated trial is. A dated or extended name
-matches its prefix (`claude-haiku-5-5-20261101` matches `claude-haiku-5-5`), and an
-alias such as `haiku` matches a full name that contains it. Hosts that do not
+of pass rates and verdicts, as a contaminated trial is. A dated name matches
+(`claude-haiku-5-5-20261101` and `claude-haiku-5-5@20261101` match `claude-haiku-5-5`),
+and an alias such as `haiku` matches a full name that contains it; another version
+does not (`claude-haiku-5` does not match `claude-haiku-5-5`). Hosts that do not
 report a model are not checked.
 
 ### Measure several models in one run

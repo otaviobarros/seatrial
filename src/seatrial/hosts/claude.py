@@ -37,6 +37,14 @@ class Claude(HostAdapter):
     pass_env = ('ANTHROPIC_*', 'CLAUDE_CODE_*', 'CLAUDE_CONFIG_DIR', 'AWS_*', 'CLOUD_ML_REGION',
                 'GOOGLE_APPLICATION_CREDENTIALS', 'VERTEX_REGION_*')
 
+    # Aliases whose model depends on the account or the plan mode, so no reported name contradicts them.
+    UNPINNED_ALIASES = ('default', 'opusplan')
+
+    def model_matches(self, requested, reported):
+        if requested.lower().split('[')[0] in self.UNPINNED_ALIASES:
+            return True
+        return super().model_matches(requested, reported)
+
     def version(self):
         try:
             return subprocess.run(['claude', '--version'], capture_output=True, text=True,

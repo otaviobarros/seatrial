@@ -1,0 +1,13 @@
+id = "tracker-filter-001"
+version = 1
+skill = "tracker"
+suite = "capability"
+summary = "Counts issues by status and label with the filter tool, not by searching text."
+rules = []
+shared = ["../_shared/tracker.py"]
+primary = "first-call"
+
+# rate: compared as a pass rate. zero: any failure is a regression.
+[assertions]
+first-call = "rate"
+answer = "rate"

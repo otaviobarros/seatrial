@@ -2,6 +2,7 @@
 
   seatrial                      interactive mode on a terminal
   seatrial init                 set up seatrial.toml and an example case
+  seatrial init --example NAME  copy an example project: instructions, mcp, model-upgrade, skill
   seatrial doctor               check the configuration, cases, and host CLIs
   seatrial list [selectors]     list cases
   seatrial new-case --skill S --id NAME-001
@@ -137,6 +138,8 @@ def build_parser():
     init.add_argument('--host', action='append', default=[], help='Host to enable; repeatable')
     init.add_argument('--name', help='Project name')
     init.add_argument('--no-example', action='store_true', help='Do not create the example case')
+    init.add_argument('--example', metavar='NAME',
+                      help=f"Copy an example project into this folder instead: {', '.join(setup.example_names())}")
     init.add_argument('--force', action='store_true', help='Replace an existing seatrial.toml')
     init.add_argument('--yes', '-y', action='store_true', help='Accept detected values; never prompt')
     add_json(init)
@@ -1023,6 +1026,8 @@ def command_schema(parser, args):
 
 def command_init(parser, args):
     root = (args.config.parent if args.config else Path.cwd())
+    if args.example:
+        return init_example(parser, args, root)
     prompt = ui.interactive() and not args.yes and not args.json
     if prompt:
         print(ui.banner('seatrial init', 'set up evaluations for this project'))
@@ -1039,6 +1044,25 @@ def command_init(parser, args):
     lines += [ui.ok(f'created {setup.relative(p, root)}') for p in result['written'][1:]]
     lines += ['', ui.style('Next:', 'bold'), '  seatrial doctor', '  seatrial list',
               '  seatrial run --dry-run', '  seatrial run --host claude --n 1']
+    emit(args, result, '\n'.join(lines))
+    return EXIT['ok']
+
+
+def init_example(parser, args, root):
+    given = [flag for flag, value in (('--skills', args.skills), ('--layout', args.layout),
+                                      ('--namespace', args.namespace), ('--host', args.host), ('--name', args.name),
+                                      ('--no-example', args.no_example),
+                                      ('--cases', args.cases != 'evals/cases')) if value]
+    if given:
+        parser.error(f'--example copies a ready project; it takes no {", ".join(given)}')
+    try:
+        result = setup.init_example(root, args.example, force=args.force)
+    except (config.ConfigError, OSError) as error:
+        return report_error(str(error), 'config')
+    lines = [ui.ok(f"copied the {result['example']} example: {ui.count(len(result['written']), 'file')}"),
+             ui.info(f"arms: {', '.join(result['arms'])}; hosts: {', '.join(result['hosts'])}"),
+             '', ui.style('Next:', 'bold'), f"  read {setup.relative(result['readme'], root)}: the question, "
+             'the compare command, and how to read the result', '  seatrial doctor']
     emit(args, result, '\n'.join(lines))
     return EXIT['ok']
 

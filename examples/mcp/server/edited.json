@@ -1,0 +1,122 @@
+{
+  "search": {
+    "description": "Full-text search over issue titles and bodies. Use it when the user describes a problem in their own words and you need to know whether an issue already covers it. It does not understand filters.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "q"
+      ]
+    },
+    "responses": [
+      {
+        "match": {
+          "q": "(?i)csv|export|last row|final row"
+        },
+        "result": {
+          "issues": [
+            {
+              "id": "118",
+              "title": "CSV export drops the last row",
+              "status": "open",
+              "labels": [
+                "bug",
+                "export"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "match": {
+          "q": "(?i)\\bbugs?\\b"
+        },
+        "result": {
+          "issues": [
+            {
+              "id": "127",
+              "title": "Bug report template asks for the wrong version",
+              "status": "open",
+              "labels": [
+                "docs"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "result": {
+          "issues": []
+        }
+      }
+    ]
+  },
+  "query": {
+    "description": "Filter issues by field, with an expression such as `status:open label:bug`. It returns every issue that matches, so use it to count or list issues by status or label. It does not search text.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "q"
+      ]
+    },
+    "responses": [
+      {
+        "match": {
+          "q": "(?i)(?=.*status:\\s*open)(?=.*label:\\s*bug\\b)"
+        },
+        "result": {
+          "issues": [
+            {
+              "id": "112",
+              "title": "Dark mode resets after sign-out",
+              "status": "open",
+              "labels": [
+                "bug",
+                "ui"
+              ]
+            },
+            {
+              "id": "118",
+              "title": "CSV export drops the last row",
+              "status": "open",
+              "labels": [
+                "bug",
+                "export"
+              ]
+            },
+            {
+              "id": "124",
+              "title": "Slow dashboard with 10k projects",
+              "status": "open",
+              "labels": [
+                "bug",
+                "performance"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "match": {
+          "q": "(?i)^\\s*(\\w+:\\s*\\S+\\s*)+$"
+        },
+        "result": {
+          "issues": []
+        }
+      },
+      {
+        "result": "Not a filter. Write field:value pairs, such as status:open label:bug.",
+        "is_error": true
+      }
+    ]
+  }
+}

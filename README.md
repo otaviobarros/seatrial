@@ -176,7 +176,7 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 
 | Command | Does |
 |---|---|
-| `init` | Write `seatrial.toml` and a runnable example case |
+| `init` | Write `seatrial.toml` and a runnable example case; `--example NAME` copies an [example project](https://github.com/otaviobarros/seatrial/tree/main/examples) instead |
 | `doctor` | Check the environment; exits 3 when a check fails |
 | `list` | List cases; accepts selectors |
 | `new-case --skill S --id NAME-001` | Create a case skeleton; prompts on a terminal |

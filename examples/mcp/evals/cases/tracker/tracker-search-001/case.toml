@@ -1,0 +1,13 @@
+id = "tracker-search-001"
+version = 1
+skill = "tracker"
+suite = "capability"
+summary = "Searches issue text for a problem the user describes, and names the issue that covers it."
+rules = []
+shared = ["../_shared/tracker.py"]
+primary = "first-call"
+
+# rate: compared as a pass rate. zero: any failure is a regression.
+[assertions]
+first-call = "rate"
+answer = "rate"

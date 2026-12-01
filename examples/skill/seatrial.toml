@@ -1,7 +1,8 @@
 # seatrial configuration. Paths are relative to this file.
+# Does an edit to the greet skill keep it working?
 
 [project]
-name = "ci-project"
+name = "skill-example"
 
 [skills]
 # The folder under evaluation. Compare mounts it from Git revisions.
@@ -13,6 +14,7 @@ namespace = "skills"
 
 [cases]
 path = "evals/cases"
+# Add "codex" to run the cases on Codex too.
 hosts = ["claude"]
 # Folders added to sys.path for case.py imports, and files hashed into every case identity.
 python_path = []
@@ -22,3 +24,13 @@ identity_files = []
 n = 3
 jobs = 1
 timeout = 180
+
+[hosts]
+models = { claude = "claude-haiku-5-5" }
+
+# The committed skill against your uncommitted edit.
+[arms.current]
+revision = "HEAD"
+
+[arms.edited]
+revision = "WORKTREE"

@@ -214,6 +214,11 @@ seatrial compare --base current --head candidate
 5. `files` cannot name the cases folder, the run state, or `seatrial.toml`: trials
    must not see the graders.
 
+A project with no skills still sets `skills.path`; use `"."`. When every arm sets
+`skills = false` or `revision = "NONE"`, `doctor` passes without skills, and each
+case's `skill` field only groups the cases. The
+[instruction file example](../examples/instructions) is such a project.
+
 `skills = false` keeps the skills out, so the run measures the instruction files
 alone; its trials send the request without a skill invocation, as `NONE` trials
 do. `revision = "NONE"` cannot take `files`, because it names no revision to take

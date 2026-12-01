@@ -24,7 +24,7 @@ import json
 from pathlib import Path
 import sys
 
-from seatrial import __version__, config, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arms, config, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS
@@ -149,11 +149,14 @@ def build_parser():
     new.add_argument('--summary')
     add_json(new)
     single = commands.add_parser('run', help='Run cases against one skill revision')
-    single.add_argument('--rev', default=WORKTREE, help='Skill revision, or NONE for no skill (default: WORKTREE)')
+    single.add_argument('--rev', default=WORKTREE,
+                        help='Arm name from seatrial.toml, or a skill revision, or NONE for no skill (default: WORKTREE)')
     add_run_options(single)
-    pair = commands.add_parser('compare', help='Compare two skill revisions')
-    pair.add_argument('--base', required=True, help='Revision before the change, for example main, or NONE for no skill')
-    pair.add_argument('--head', default=WORKTREE, help='Revision after the change (default: WORKTREE)')
+    pair = commands.add_parser('compare', help='Compare two arms: named setups or skill revisions')
+    pair.add_argument('--base', required=True,
+                      help='Arm before the change: an arm name from seatrial.toml, a revision such as main, '
+                           'or NONE for no skill')
+    pair.add_argument('--head', default=WORKTREE, help='Arm after the change: an arm name or a revision (default: WORKTREE)')
     pair.add_argument('--sequential', action='store_true',
                       help='Run trials in batches and stop each case once its verdict is clear')
     pair.add_argument('--looks', default=None, metavar='N,N,...',
@@ -176,7 +179,8 @@ def build_parser():
     trend.add_argument('--case', action='append', default=[], help='Case ID; repeatable')
     trend.add_argument('--skill', action='append', default=[], help='Skill name; repeatable')
     trend.add_argument('--host', action='append', default=[], help='Host adapter; repeatable')
-    trend.add_argument('--arm', action='append', default=[], help='Arm: run, base, or head; repeatable')
+    trend.add_argument('--arm', action='append', default=[],
+                       help='Arm: a named arm, or run, base, or head for an unnamed one; repeatable')
     trend.add_argument('--since', metavar='DATE', help='Only rows from DATE on, such as 2026-11-01 (UTC unless given)')
     trend.add_argument('--last', type=int, default=None, metavar='N', help='Only the last N rows of each series')
     trend.add_argument('--format', choices=history.FORMATS, default='table',
@@ -347,11 +351,6 @@ def plan(parser, args, revisions):
     """Validate a run request and return (cases, hosts, models, jobs, values)."""
     values = resolve_options(parser, args)
     values['looks'] = parse_looks(parser, args, values)
-    for revision in revisions.values():
-        try:
-            workspace.check_revision(revision)
-        except ValueError as error:
-            parser.error(str(error))
     args.effort = args.effort or config.current().defaults['effort']
     chosen = selected(parser, args, args.holdout)
     broken = [error for error in (case.load_error() for case in chosen) if error]
@@ -390,7 +389,17 @@ def plan_view(jobs, models, revisions, trigger=None):
             for j in jobs]
 
 
-def command_trials(parser, args, revisions):
+def resolve_arms(parser, values):
+    """Resolve (role, value) pairs to arms; return ({key: revision}, {key: setup}), or exit before any trial."""
+    try:
+        setups = arms.keyed([arms.resolve(value, role) for role, value in values])
+    except ValueError as error:
+        parser.error(str(error))
+    return {key: setup['revision'] for key, setup in setups.items()}, setups
+
+
+def command_trials(parser, args, values):
+    revisions, setups = resolve_arms(parser, values)
     chosen, hosts, models, jobs, values = plan(parser, args, revisions)
     # Read the A/A runs before any trial, so a wrong --noise-floor fails fast.
     args.noise_reference = noise_reference(parser, args.noise_floor) if getattr(args, 'noise_floor', None) else None
@@ -398,7 +407,8 @@ def command_trials(parser, args, revisions):
         trials = plan_view(jobs, models, revisions, args.trigger)
         lines = [f"{t['case']} {t['host']}:{t['model']} {t['arm']}={t['revision']} #{t['index']}"
                  + (' trigger=auto' if t['trigger'] == 'auto' else '') for t in trials]
-        data = {'dry_run': True, 'trials': trials, 'count': len(trials)}
+        lines = [f'arm {key}: {arms.describe(setup)}' for key, setup in setups.items()] + lines
+        data = {'dry_run': True, 'arms': setups, 'trials': trials, 'count': len(trials)}
         if args.because is not None:
             data['selected_because'] = {c.id: args.because[c.id] for c in chosen}
             lines = [ui.info(f"{c.id}: {'; '.join(args.because[c.id])}") for c in chosen] + lines
@@ -413,7 +423,7 @@ def command_trials(parser, args, revisions):
         print(ui.banner('seatrial', f'{len(jobs)} trials' + (' at most' if values['looks'] else '') +
                         f' on {", ".join(hosts)}'), file=chatter(args))
     try:
-        meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args))
+        meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args), setups=setups)
     except SystemExit as error:
         return report_error(str(error), 'failed')
     return publish(args, meta, records, chosen, work, command=args.command)
@@ -585,7 +595,8 @@ def command_schema(parser, args):
     from seatrial.ports import HostAdapter
     data = {
         'config_file': config.FILENAME,
-        'config_sections': {k: sorted(v) for k, v in config.SECTIONS.items()},
+        'config_sections': {**{k: sorted(v) for k, v in config.SECTIONS.items()},
+                            'arms.<name>': list(arms.FIELDS)},
         'case_layout': '<cases>/<skill>/<case-id>/{case.toml, case.py, fixture/}',
         'case_toml': {'required': list(case_index.REQUIRED),
                       'optional': sorted(set(case_index.Case.__dataclass_fields__) - set(case_index.REQUIRED)
@@ -618,6 +629,13 @@ def command_schema(parser, args):
         'revisions': {'<git revision>': 'the skills folder at that commit',
                       WORKTREE: 'the skills folder in the checkout, uncommitted changes included',
                       NONE: 'no plugin and no skill invocation; the prompt is the request from build()'},
+        'arms': {'[arms.<name>]': 'a named setup in seatrial.toml; --base, --head, and --rev take its name, '
+                                  'which wins over a Git ref of the same name',
+                 'fields': {'revision': 'a Git revision, WORKTREE, or NONE (required)'},
+                 'keys': 'records, summaries, and trend rows key an arm on its name, or on its role (run, base, '
+                         'head) when it is a bare revision or both sides name the same arm',
+                 'unknown': 'a value that is neither a configured arm nor a revision is a usage error before '
+                            'any trial; the message lists the known arms'},
         'triggers': {'explicit': 'the prompt starts with the host skill invocation (default)',
                      'auto': 'the prompt is the request alone; the plugin stays mounted'},
         'built_in_assertions': {'skill_triggered': 'the trace shows the case skill; declare it under assertions to use it'},
@@ -632,6 +650,9 @@ def command_schema(parser, args):
                          'futility': 'the remaining trials could not reach a significant result',
                          'max_n': 'the last look was reached'},
         'summary_fields': {
+            'arms': '[str]: the arm keys, base first and head second in a compare; ["run"] or [<name>] for a run',
+            'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str}}: each arm\'s resolved '
+                      'setup; name is null for a bare revision',
             'skill_trees': '{arm: {skill: str|None}}: the skill_tree hash of each selected skill as mounted',
             'label': "'a/a' when both arms mounted the same skills (a noise-floor run), 'a/b' for two "
                      'different revisions, null for one revision',
@@ -740,7 +761,10 @@ def command_schema(parser, args):
             'project': 'str', 'command': 'run | compare', 'run_dir': 'str', 'stopped_early': 'bool',
             'case_id': 'str', 'skill': 'str', 'case_version': 'int', 'grader_sha256': 'str',
             'fixture_sha256': 'str|None: hash of the case fixture and shared folders', 'host': 'str',
-            'arm': 'run | base | head', 'revision': '{name: str, sha: str|None, dirty: bool (WORKTREE only)}',
+            'arm': 'str: the arm name, or run | base | head for an unnamed arm',
+            'arm_name': 'str|None: the configured arm name; None for a bare revision',
+            'setup': '{revision: str}|None: the arm\'s resolved setup; None in rows written before named arms',
+            'revision': '{name: str, sha: str|None, dirty: bool (WORKTREE only)}',
             'skill_tree': 'str|None: SHA-256 of the mounted skill folder and shared plugin files, other skills '
                           'left out; None for NONE',
             'model': 'str', 'cli_version': 'str', 'effort': 'str|None', 'trigger': 'explicit | auto',
@@ -749,8 +773,9 @@ def command_schema(parser, args):
             'cost_usd_total': 'float|None', 'cost_usd_median': 'float|None',
             'verdict': 'str|None: the comparison verdict, on the head row of a compare',
             'label': "'a/a' | 'a/b' | None: the summary label; an a/a verdict measures noise, not a change",
-            'changes': 'trend --json only: [{field, label, from, to}] for skill_tree, grader_sha256, '
-                       'fixture_sha256, model, and cli_version values that differ from the previous row of the series'},
+            'changes': 'trend --json only: [{field, label, from, to}] for setup, skill_tree, grader_sha256, '
+                       'fixture_sha256, model, and cli_version values that differ from the previous row of the series; '
+                       'a setup first recorded after an older row is not a change'},
         'host_adapter_methods': [m for m in ('version', 'invocation', 'prepare', 'command', 'environment',
                                              'collect', 'release', 'classify') if hasattr(HostAdapter, m)],
         'exit_codes': EXIT,
@@ -833,8 +858,8 @@ def main(argv=None):
     if args.command in handlers:
         return handlers[args.command](parser, args)
     if args.command == 'run':
-        return command_trials(parser, args, {'run': args.rev})
-    return command_trials(parser, args, {'base': args.base, 'head': args.head})
+        return command_trials(parser, args, [('run', args.rev)])
+    return command_trials(parser, args, [('base', args.base), ('head', args.head)])
 
 
 def entry():

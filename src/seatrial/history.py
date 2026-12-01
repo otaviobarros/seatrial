@@ -9,14 +9,16 @@ import datetime
 import json
 from pathlib import Path
 
-from seatrial import config, stats
+from seatrial import arms as named, config, stats
 
 FILENAME = 'history.jsonl'
 SCHEMA = 1
 # Identity fields whose change `trend` marks, in the order the markers print.
-MARKED = (('skill_tree', 'skill'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
+MARKED = (('setup', 'arm'), ('skill_tree', 'skill'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
           ('cli_version', 'cli'))
 FORMATS = ('table', 'markdown')
+# Marked fields older rows lack; a row that first carries one is not a change.
+ADDED = ('setup',)
 # Fields trend needs; a row without them is counted as unreadable.
 REQUIRED = ('date', 'root', 'case_id', 'host', 'arm', 'valid', 'primary_passes', 'all_pass')
 
@@ -36,6 +38,8 @@ def rows(summary, records, work, command, date=None):
     """The history rows of one finished run: one per case, host, and arm in its summary."""
     date = date or datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
     trees = summary.get('skill_trees') or {}
+    setups = summary.get('setups') or {}
+    head = (named.pair(summary) or (None, None))[1]
     found = []
     for case_id, entry in summary['cases'].items():
         for host, result in entry['hosts'].items():
@@ -47,7 +51,8 @@ def rows(summary, records, work, command, date=None):
                 found.append({
                     'schema': SCHEMA, 'date': date, 'root': summary.get('root'), 'project': summary.get('project'),
                     'command': command, 'run_dir': str(work), 'stopped_early': bool(summary.get('stopped_early')),
-                    'case_id': case_id, 'skill': entry['skill'], 'case_version': entry['identity']['version'],
+                    'case_id': case_id, 'arm_name': (setups.get(arm) or {}).get('name'),
+                    'setup': named.fields(setups[arm]) if arm in setups else None, 'skill': entry['skill'], 'case_version': entry['identity']['version'],
                     'grader_sha256': entry['identity']['grader_sha256'],
                     'fixture_sha256': entry['identity'].get('fixture_sha256'), 'host': host, 'arm': arm,
                     'revision': {k: revision.get(k) for k in ('name', 'sha', 'dirty') if k in revision},
@@ -60,7 +65,7 @@ def rows(summary, records, work, command, date=None):
                     'assertion_passes': s['assertion_passes'], 'all_pass': s['all_pass'],
                     'cost_usd_total': s.get('cost_usd_total'), 'cost_usd_median': s.get('cost_usd_median'),
                     'label': summary.get('label'),  # 'a/a' marks a noise-floor run: its verdict measures noise.
-                    'verdict': verdict if arm == 'head' else None})  # The verdict judges head against base.
+                    'verdict': verdict if arm == head else None})  # The verdict judges head against base.
     return found
 
 
@@ -121,7 +126,8 @@ def series(found):
         for row in group:
             row['changes'] = [] if previous is None else [
                 {'field': key, 'label': label, 'from': previous.get(key), 'to': row.get(key)}
-                for key, label in MARKED if previous.get(key) != row.get(key)]
+                for key, label in MARKED if previous.get(key) != row.get(key)
+                and not (key in ADDED and previous.get(key) is None)]
             previous = row
     return grouped
 
@@ -129,6 +135,8 @@ def series(found):
 def _short(value, key):
     if value is None:
         return 'none'
+    if isinstance(value, dict):
+        return ','.join(f'{k}={v}' for k, v in value.items() if v is not None) or 'none'
     return value[:8] if key in ('skill_tree', 'grader_sha256', 'fixture_sha256') else str(value)
 
 

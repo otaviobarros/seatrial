@@ -42,6 +42,21 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(config.ConfigError, reason):
                 config.from_dict(data, '.')
 
+    def test_named_arms_are_validated(self):
+        skills = {'path': '.'}
+        for arms, reason in (({'base': {'revision': 'main'}}, "arm name 'base'"),
+                             ({'NONE': {'revision': 'main'}}, "arm name 'NONE'"),
+                             ({'has space': {'revision': 'main'}}, 'arm name'),
+                             ({'candidate': 'main'}, 'arms.candidate must be a table'),
+                             ({'candidate': {}}, 'arms.candidate.revision is required'),
+                             ({'candidate': {'revision': ''}}, 'arms.candidate.revision must be a non-empty string'),
+                             ({'candidate': {'revision': 'main', 'colour': 'x'}}, 'arms.candidate.colour')):
+            with self.subTest(reason=reason), self.assertRaisesRegex(config.ConfigError, reason):
+                config.from_dict({'skills': skills, 'arms': arms}, '.')
+        cfg = config.from_dict({'skills': skills, 'arms': {'current': {'revision': 'main'}}}, '.')
+        self.assertEqual(cfg.arms, {'current': {'revision': 'main'}})
+        self.assertEqual(cfg.as_dict()['arms'], cfg.arms)
+
     def test_find_walks_up_and_paths_resolve_against_the_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve() / 'p'

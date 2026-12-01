@@ -32,6 +32,14 @@ the exit code it names.
 The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `stopped_early`, `regressed` and `underpowered` (lists of `"<case> <host>"`), and
 `summary`, whose `revisions` maps each arm to the revision it ran.
+`summary.arms` lists the arm keys, base first in a compare, and
+`summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a
+bare revision), `role` (`base`, `head`, or `run`), and `revision`. An arm named
+in `seatrial.toml` is keyed by its name in records, `revisions`, `skill_trees`,
+`cases.<id>.hosts.<host>.arms`, and the trend; a bare revision keeps its role as
+its key. Fields that compare the two arms, such as `efficiency` and
+`interpretation.primary`, still say `base` and `head`.
+`compare --dry-run --json` adds `arms`, the resolved setups.
 `seatrial schema --json` prints the case, evidence, status, verdict,
 interpretation, and exit-code contract.
 
@@ -122,8 +130,8 @@ keeps them too: with `--fail-on-regression`, a noisy `regressed` case exits 4.
 
 `seatrial trend --json` prints a list of rows, oldest first within each series
 of case, host, and arm. Each row summarizes one arm of one finished run: the
-identity fields (`skill_tree`, `grader_sha256`, `fixture_sha256`, `model`, `cli_version`,
-`revision`), the counts (`trials`, `valid`, `primary_passes`, `primary_ci`,
+identity fields (`setup`, `skill_tree`, `grader_sha256`, `fixture_sha256`, `model`, `cli_version`,
+`revision`), `arm` and `arm_name`, the counts (`trials`, `valid`, `primary_passes`, `primary_ci`,
 `all_pass`), `cost_usd_median`, `verdict`, `label` (`a/a` for a noise-floor
 run, whose verdict measures noise, not a change), and `run_dir`. `changes` lists each
 identity field that differs from the previous row of the series as
@@ -144,6 +152,9 @@ do not reset `changes`: a row's marker still compares it with the run before it.
    To select the cases a change affects, add `--changed REF`, for example
    `--changed origin/main`; each case then has `selected_because`. Exit 5
    means no case is affected: report that and run nothing.
+   When `seatrial.toml` defines arms (`doctor --json` lists them in its `arms`
+   check), pass their names to `--base` and `--head`; an unknown name exits 2
+   and lists the known arms.
    To measure whether a skill helps at all, compare with `--base NONE`. Text
    reports label that arm `none`; JSON keeps `base` and sets
    `summary.revisions.base.name` to `"NONE"`. To measure whether the agent picks

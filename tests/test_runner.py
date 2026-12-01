@@ -900,6 +900,140 @@ class TrendTests(FakeProject, unittest.TestCase):
         self.assertEqual(self.trend(), [])
 
 
+ARMS = """
+[arms.current]
+revision = "HEAD"
+
+[arms.candidate]
+revision = "WORKTREE"
+"""
+# Top-level summary.json keys of a bare-revision compare before named arms, plus `setups`.
+SUMMARY_KEYS = {'created_at', 'project', 'root', 'arms', 'setups', 'revisions', 'skill_trees', 'hosts', 'cli_versions',
+                'models', 'effort_override', 'trigger_override', 'n', 'jobs', 'max_minutes', 'max_cost_usd',
+                'budget_usd', 'scheduled', 'correction', 'looks', 'finished', 'stopped_early', 'cases',
+                'cost_usd_total', 'multiple_comparisons', 'label', 'aa', 'skills'}
+
+
+class NamedArmTests(FakeProject, unittest.TestCase):
+    """Arms named in seatrial.toml, and bare revisions keeping the keys they always had."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg.file.write_text(self.cfg.file.read_text() + ARMS)
+
+    def run_dir(self, out):
+        return Path(out.split('run directory (local only): ')[1].strip())
+
+    def test_compare_with_two_named_arms_reports_both_by_name(self):
+        ok, out = self.cli('compare', '--base', 'current', '--head', 'candidate', '--skill', 'demo', '--host', 'fake',
+                           '--n', '1')
+        self.assertTrue(ok, out)
+        work = self.run_dir(out)
+        records = [json.loads(line) for line in (work / 'records.jsonl').read_text().splitlines()]
+        self.assertEqual({r['arm'] for r in records}, {'current', 'candidate'})
+        summary = json.loads((work / 'summary.json').read_text())
+        self.assertEqual(summary['arms'], ['current', 'candidate'])
+        self.assertEqual(summary['setups']['candidate'], {'name': 'candidate', 'role': 'head', 'revision': 'WORKTREE'})
+        self.assertEqual(summary['setups']['current'], {'name': 'current', 'role': 'base', 'revision': 'HEAD'})
+        self.assertEqual(set(summary['revisions']), {'current', 'candidate'})
+        result = summary['cases']['demo-001']['hosts']['fake']
+        self.assertEqual(set(result['arms']), {'current', 'candidate'})
+        self.assertEqual(result['decision']['verdict'], 'non-inferior')
+        self.assertEqual(summary['label'], 'a/a')  # HEAD and a clean worktree mount the same files.
+        self.assertIn('demo', summary['skills'])
+        self.assertIn('| demo-001 | fake | candidate |', self.cli('report', str(work), '--format', 'markdown')[1])
+        rows = json.loads(self.cli('trend', '--json')[1])
+        self.assertEqual(sorted((r['case_id'], r['arm'], r['arm_name']) for r in rows),
+                         [('demo-001', 'candidate', 'candidate'), ('demo-001', 'current', 'current'),
+                          ('demo-002', 'candidate', 'candidate'), ('demo-002', 'current', 'current')])
+        self.assertEqual({r['arm']: r['verdict'] for r in rows if r['case_id'] == 'demo-001'},
+                         {'current': None, 'candidate': 'non-inferior'})
+
+    def test_bare_revisions_keep_the_summary_shape(self):
+        ok, out = self.cli('compare', '--base', 'HEAD', '--skill', 'demo', '--host', 'fake', '--n', '1')
+        self.assertTrue(ok, out)
+        summary = json.loads((self.run_dir(out) / 'summary.json').read_text())
+        self.assertEqual(set(summary), SUMMARY_KEYS)
+        self.assertEqual(summary['arms'], ['base', 'head'])
+        for key in ('revisions', 'skill_trees', 'setups'):
+            self.assertEqual(list(summary[key]), ['base', 'head'], key)
+        self.assertEqual(summary['setups']['base'], {'name': None, 'role': 'base', 'revision': 'HEAD'})
+        result = summary['cases']['demo-001']['hosts']['fake']
+        self.assertEqual(list(result['arms']), ['base', 'head'])
+        self.assertEqual(set(result['efficiency']['cost_usd']), {'base_median', 'head_median', 'shift', 'p_value'})
+        self.assertIn('verdict', result['decision'])
+
+    def test_one_arm_on_both_sides_keeps_the_role_keys(self):
+        ok, out = self.cli('compare', '--base', 'candidate', '--head', 'candidate', '--case', 'demo-001',
+                           '--host', 'fake', '--n', '1')
+        self.assertTrue(ok, out)
+        summary = json.loads((self.run_dir(out) / 'summary.json').read_text())
+        self.assertEqual(summary['arms'], ['base', 'head'])
+        self.assertEqual({s['name'] for s in summary['setups'].values()}, {'candidate'})
+        self.assertEqual(summary['label'], 'a/a')
+
+    def test_a_mixed_compare_names_one_arm_and_keeps_the_other_role(self):
+        ok, out = self.cli('compare', '--base', 'HEAD', '--head', 'candidate', '--case', 'demo-001', '--host', 'fake',
+                           '--n', '1', '--dry-run', '--json')
+        self.assertTrue(ok, out)
+        data = json.loads(out)
+        self.assertEqual(list(data['arms']), ['base', 'candidate'])
+        self.assertEqual({t['arm'] for t in data['trials']}, {'base', 'candidate'})
+
+    def test_dry_run_prints_each_arm_setup(self):
+        ok, out = self.cli('compare', '--base', 'current', '--head', 'candidate', '--case', 'demo-001',
+                           '--host', 'fake', '--n', '1', '--dry-run')
+        self.assertTrue(ok, out)
+        self.assertIn('arm current: revision=HEAD', out)
+        self.assertIn('arm candidate: revision=WORKTREE', out)
+        self.assertIn('demo-001 fake:fake-model candidate=WORKTREE #0', out)
+
+    def test_an_unknown_arm_fails_before_any_trial_and_lists_the_known_arms(self):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as raised:
+            cli.main(['--no-color', '--config', str(self.cfg.file), 'compare', '--base', 'nope', '--head', 'candidate',
+                      '--case', 'demo-001', '--host', 'fake'])
+        self.assertEqual(raised.exception.code, cli.EXIT['usage'])
+        self.assertIn('known arms: candidate, current', err.getvalue())
+        self.assertFalse(self.cfg.state.exists())
+
+    def test_an_arm_with_a_bad_revision_names_the_arm(self):
+        self.cfg.file.write_text(self.cfg.file.read_text() + '\n[arms.broken]\nrevision = "no-such-ref"\n')
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit):
+            cli.main(['--no-color', '--config', str(self.cfg.file), 'run', '--rev', 'broken', '--dry-run'])
+        self.assertIn("arm 'broken': revision 'no-such-ref'", err.getvalue())
+
+    def test_trend_marks_a_change_to_an_arm_setup(self):
+        argv = ('run', '--rev', 'candidate', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+        self.assertTrue(self.cli(*argv)[0])
+        self.assertTrue(self.cli(*argv)[0])
+        self.cfg.file.write_text(self.cfg.file.read_text().replace(
+            '[arms.candidate]\nrevision = "WORKTREE"', '[arms.candidate]\nrevision = "HEAD"'))
+        self.assertTrue(self.cli(*argv)[0])
+        rows = json.loads(self.cli('trend', '--json', '--arm', 'candidate')[1])
+        self.assertEqual([r['arm'] for r in rows], ['candidate'] * 3)
+        # HEAD and the clean worktree hold the same skill files: only the arm's setup changed.
+        self.assertEqual([[c['field'] for c in r['changes']] for r in rows], [[], [], ['setup']])
+        self.assertEqual(rows[2]['changes'][0]['to'], {'revision': 'HEAD'})
+        self.assertIn('arm revision=WORKTREE→revision=HEAD', self.cli('trend', '--format', 'markdown')[1])
+
+    def test_doctor_lists_the_arms_and_warns_about_a_broken_one(self):
+        out = self.cli('doctor', '--no-probe')[1]
+        self.assertIn('current (revision=HEAD)', out)
+        self.cfg.file.write_text(self.cfg.file.read_text() + '\n[arms.broken]\nrevision = "no-such-ref"\n')
+        self.assertIn("broken: revision 'no-such-ref'", self.cli('doctor', '--no-probe')[1])
+
+    def test_sequential_compare_reads_named_arms(self):
+        ok, out = self.cli('compare', '--base', 'current', '--head', 'candidate', '--case', 'demo-001',
+                           '--host', 'fake', '--sequential', '--looks', '1,2', '--correction', 'none')
+        self.assertTrue(ok, out)
+        summary = json.loads((self.run_dir(out) / 'summary.json').read_text())
+        self.assertEqual(summary['sequential']['cases']['demo-001']['fake']['looks'][0]['n'], 1)
+
+
 class GitManifestTests(unittest.TestCase):
     """Read-only Git commands rewrite the index; only staging should count as a Git change."""
 

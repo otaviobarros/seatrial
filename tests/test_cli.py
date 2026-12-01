@@ -484,7 +484,7 @@ class InitWithoutSkillsTests(unittest.TestCase):
         self.assertEqual(cfg.arms, {'current': {'revision': 'HEAD', 'skills': False, 'files': ['AGENTS.md']},
                                     'edited': {'revision': 'WORKTREE', 'skills': False, 'files': ['AGENTS.md']}})
         self.assertEqual(cfg.skills, root)
-        self.assertIn('claude reads none of AGENTS.md', result['note'])  # Claude Code reads CLAUDE.md.
+        self.assertIsNone(result['note'])  # Claude Code and Codex both read AGENTS.md.
         checks = self.doctor(root)
         self.assertEqual(checks['skills']['level'], 'ok')
         case = (root / 'evals/cases/agent/agent-smoke-001/case.py').read_text()

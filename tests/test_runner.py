@@ -1362,7 +1362,11 @@ class InstructionFileTests(FakeProject, unittest.TestCase):
 
     def test_doctor_warns_when_no_selected_host_reads_the_files(self):
         checks = {c['check']: c for c in json.loads(self.cli('doctor', '--no-probe', '--json')[1])['checks']}
-        self.assertIn('arm current on claude', checks)  # Claude reads CLAUDE.md, not AGENTS.md.
+        self.assertNotIn('arm current on claude', checks)  # Claude Code reads AGENTS.md too.
+        claude = type(hosts.get('claude'))
+        with mock.patch.object(claude, 'instruction_files', ('CLAUDE.md',)):
+            checks = {c['check']: c for c in json.loads(self.cli('doctor', '--no-probe', '--json')[1])['checks']}
+        self.assertIn('arm current on claude', checks)
         self.assertIn('claude reads none of the files arm current mounts', checks['arm current on claude']['detail'])
         self.assertNotIn('arm current on codex', checks)
         self.assertEqual(checks['arms']['level'], 'ok')

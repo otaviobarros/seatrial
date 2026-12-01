@@ -266,7 +266,8 @@ class InstructionFileTests(ProjectCase, unittest.TestCase):
         from seatrial.ports import reads_instructions
         claude, codex_host = hosts.get('claude'), hosts.get('codex')
         for path, readers in (('CLAUDE.md', {'claude'}), ('.claude/CLAUDE.md', {'claude'}),
-                              ('.claude/rules/style.md', {'claude'}), ('src/AGENTS.md', {'codex'}),
+                              ('.claude/rules/style.md', {'claude'}), ('AGENTS.md', {'claude', 'codex'}),
+                              ('src/AGENTS.md', {'claude', 'codex'}),
                               ('AGENTS.override.md', {'codex'}), ('docs/notes.md', set())):
             with self.subTest(path=path):
                 self.assertEqual({a.name for a in (claude, codex_host) if reads_instructions(a, path)}, readers)
@@ -284,6 +285,7 @@ class InstructionFileTests(ProjectCase, unittest.TestCase):
             excludes = json.loads(command[command.index('--settings') + 1])['claudeMdExcludes']
             self.assertIn(f'{Path(tmp) / "trials" / "x"}/CLAUDE.md', excludes)
             self.assertIn(f'{Path(tmp)}/.claude/rules/**', excludes)
+            self.assertIn(f'{Path(tmp)}/AGENTS.md', excludes)
             self.assertFalse(any(e.startswith(f'{t.project}/') for e in excludes))  # The project's own files load.
 
     def test_codex_installs_the_plugin_next_to_mounted_agents_files(self):

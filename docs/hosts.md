@@ -85,9 +85,9 @@ trial:
   `doctor_checks()` the ones that exist and whether they can load.
 - Claude Code instruction files: with no setting sources, Claude Code loads no
   `CLAUDE.md`. A trial whose arm sets `files` runs with the `project` setting source,
-  so the project's `CLAUDE.md`, `.claude/CLAUDE.md`, and `.claude/rules` load, and so
+  so the project's `CLAUDE.md`, `AGENTS.md`, `.claude/CLAUDE.md`, and `.claude/rules` load, and so
   does a `.claude/settings.json` the fixture holds. Claude Code also reads the
-  `CLAUDE.md` files of every folder above the working directory; the adapter lists
+  `CLAUDE.md` and `AGENTS.md` files of every folder above the working directory; the adapter lists
   them in `claudeMdExcludes`. User memory (`~/.claude/CLAUDE.md`) stays out, because
   the user source never loads. Managed memory applies whatever the sources are:
   `doctor` warns when it exists, because it reaches both arms.

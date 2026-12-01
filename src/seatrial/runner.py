@@ -280,8 +280,11 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
         else:  # skills = false: the revision supplies files only.
             identities[arm] = {**resolve(revision), 'skills': False, 'tree': None}
         if setup.get('files') is not None:  # An empty list still loads the host's project instructions.
-            listed, digest = mount_files(revision, setup['files'], work / f'f{position}') if setup['files'] else \
-                ([], 'files:' + tree_hash(work / f'f{position}'))
+            try:  # A link that leaves the repository or reaches an input is found only while copying.
+                listed, digest = mount_files(revision, setup['files'], work / f'f{position}') if setup['files'] \
+                    else ([], 'files:' + tree_hash(work / f'f{position}'))
+            except ValueError as error:
+                raise SystemExit(f'arm {arm}: {error}') from None
             placed[arm] = (work / f'f{position}', listed)
             identities[arm]['instructions'] = digest
     skills = sorted({case.skill for case in cases})

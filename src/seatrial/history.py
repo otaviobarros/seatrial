@@ -18,7 +18,10 @@ MARKED = (('setup', 'arm'), ('skill_tree', 'skill'), ('files_sha256', 'files'), 
           ('cli_version', 'cli'))
 FORMATS = ('table', 'markdown')
 # Marked fields older rows lack; a row that first carries one is not a change.
-ADDED = ('setup', 'files_sha256')
+ADDED = ('setup',)
+# Marked fields that every newer row carries, None when unset: only a row without the key is older,
+# so a change from None, such as an arm that starts mounting files, is marked.
+ADDED_KEYS = ('files_sha256',)
 # Marked only in the series of a named arm: an unnamed arm's setup is its revision, already in the row.
 NAMED_ONLY = ('setup',)
 # Fields trend needs; a row without them is counted as unreadable.
@@ -131,6 +134,7 @@ def series(found):
                 {'field': key, 'label': label, 'from': previous.get(key), 'to': row.get(key)}
                 for key, label in MARKED if previous.get(key) != row.get(key)
                 and not (key in ADDED and previous.get(key) is None)
+                and not (key in ADDED_KEYS and key not in previous)
                 and not (key in NAMED_ONLY and not row.get('arm_name'))]
             previous = row
     return grouped

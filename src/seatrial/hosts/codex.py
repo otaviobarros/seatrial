@@ -57,7 +57,13 @@ class Codex(HostAdapter):
         installed = None
         if trial.plugin is not None:
             installed = trial.project / '.agents'
-            # An arm's instruction files may already sit under .agents, such as .agents/rules.
+            # An arm's instruction files may already sit under .agents, such as .agents/rules;
+            # the plugin must not overwrite one of them.
+            clashes = [rel for rel in trial.instructions or () if Path(rel).parts[:1] == ('.agents',)
+                       and os.path.lexists(trial.plugin / Path(rel).relative_to('.agents'))]
+            if clashes:
+                raise ValueError(f'the plugin installed at .agents also holds {", ".join(clashes)}, '
+                                 'which the arm mounts from files')
             shutil.copytree(trial.plugin, installed, dirs_exist_ok=True)
         home = homes() / secrets.token_hex(6)
         (home / 'codex').mkdir(parents=True, mode=0o700)

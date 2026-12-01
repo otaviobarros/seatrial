@@ -136,8 +136,9 @@ def fields(setup):
     """The resolved setup without its name and role: what the arm runs. Trend compares this.
 
     Optional fields appear only when the arm sets them, so an arm that sets none keeps the
-    setup it had before those fields existed."""
-    return {'revision': setup.get('revision'), **{key: setup[key] for key in FIELDS[1:] if key in setup}}
+    setup it had before those fields existed; `skills = true` is the default, so it is left out too."""
+    return {'revision': setup.get('revision'),
+            **{key: setup[key] for key in FIELDS[1:] if key in setup and not (key == 'skills' and setup[key] is True)}}
 
 
 def _text(value):

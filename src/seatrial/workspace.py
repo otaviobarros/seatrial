@@ -303,13 +303,17 @@ def _files_repository():
 
 
 def _check_inputs(paths):
-    """Refuse a path that is, holds, or lies inside an evaluation input: the cases, the run state, or the config."""
+    """Refuse a path that is, holds, or lies inside an evaluation input: the cases, the run state, the
+    config, identity_files, or python_path. A python_path that holds the project root is not an input
+    here, as in protected_paths(): it would refuse every path."""
     cfg = config.current()
-    inputs = [Path(os.path.realpath(p)) for p in (cfg.cases, cfg.state, cfg.file) if p is not None]
+    root = Path(os.path.realpath(cfg.root))
+    inputs = [Path(os.path.realpath(p)) for p in _input_paths(cfg)]
+    inputs = [r for r in inputs if r != root and r not in root.parents]
     for rel in paths:
         if _overlaps(cfg.root / rel, inputs):
-            raise ValueError(f'files path {rel!r} would mount evaluation inputs (cases, run state, or '
-                             f'{config.FILENAME}) into trials')
+            raise ValueError(f'files path {rel!r} would mount evaluation inputs (cases, run state, '
+                             f'{config.FILENAME}, identity_files, or python_path) into trials')
 
 
 def arm_files(revision, paths):
@@ -337,35 +341,72 @@ def arm_files(revision, paths):
         return sorted(found)
     top, prefix = _files_repository()
     sha = check_revision(revision)['sha']
-    listed = git('ls-tree', '-r', '-z', '--name-only', sha, '--', *[(prefix / rel).as_posix() for rel in paths],
-                 cwd=top, strip=False)
-    names = [Path(n).relative_to(prefix).as_posix() for n in listed.split('\0') if n]
+    found = []
     for rel in paths:
+        names = [Path(n).relative_to(prefix).as_posix() for n in _tree_files(top, sha, prefix / rel, prefix)]
         if not any(n == rel or Path(n).is_relative_to(rel) for n in names):
             raise ValueError(f'files path {rel!r} is not in revision {revision!r}')
-    return sorted(n for n in names if not _skipped(Path(n)))
+        kept = [n for n in names if n == rel or not _skipped(Path(n).relative_to(rel))]  # As in WORKTREE.
+        if not kept:
+            raise ValueError(f'files path {rel!r} is an empty folder')
+        found += kept
+    return sorted(set(found))
+
+
+def _entry(top, sha, path):
+    """(mode, kind, object) of one path at a commit, or None when the commit has no such path."""
+    entry = git('ls-tree', '-z', sha, '--', Path(path).as_posix(), cwd=top, strip=False).split('\0')[0]
+    return tuple(entry.split('\t')[0].split()) if entry else None
+
+
+def _link_target(top, path, obj, prefix):
+    """Where a link at path points, relative to the repository top; refuse one that leaves it or reaches an input."""
+    data = subprocess.run(['git', '-C', str(top), 'cat-file', 'blob', obj], check=True, capture_output=True).stdout
+    target = Path(os.path.normpath(Path(path).parent / data.decode()))
+    if target.is_absolute() or target.parts[:1] == ('..',):
+        raise ValueError(f'{Path(path).as_posix()} links outside the repository')
+    if target.is_relative_to(prefix):
+        _check_inputs([target.relative_to(prefix).as_posix()])
+    return target
+
+
+def _tree_files(top, sha, path, prefix, depth=0):
+    """Files under path at a commit, relative to the repository top. A link to a folder stands for
+    the files under that folder, placed under the link, as a worktree folder link does."""
+    listed = git('ls-tree', '-r', '-z', sha, '--', Path(path).as_posix(), cwd=top, strip=False)
+    found = []
+    for entry in (e for e in listed.split('\0') if e):
+        meta, name = entry.split('\t', 1)
+        mode, _, obj = meta.split()
+        if mode == '120000' and depth < 8:
+            target = _link_target(top, name, obj, prefix)
+            if (_entry(top, sha, target) or (None, None))[1] == 'tree':
+                found += [(Path(name) / Path(n).relative_to(target)).as_posix()
+                          for n in _tree_files(top, sha, target, prefix, depth + 1)]
+                continue
+        found.append(name)
+    return found
 
 
 def _blob(top, sha, path, prefix, depth=0):
     """The bytes of a file at a commit, following symbolic links inside the repository.
 
-    A link that leads to an evaluation input is refused like a listed one."""
-    entry = git('ls-tree', '-z', sha, '--', path.as_posix(), cwd=top, strip=False).split('\0')[0]
-    if not entry:
+    A link that leads to an evaluation input is refused like a listed one, and a path through a
+    linked folder reads the file in the folder the link names."""
+    entry = _entry(top, sha, path)
+    if entry is None:
+        for parent in reversed(path.parents[:-1]):  # The outermost linked folder on the way, if any.
+            found = _entry(top, sha, parent)
+            if found and found[0] == '120000' and depth < 8:
+                target = _link_target(top, parent, found[2], prefix)
+                return _blob(top, sha, target / path.relative_to(parent), prefix, depth + 1)
         raise ValueError(f'{path.as_posix()} is not a file at {sha[:12]}')
-    mode, kind, obj = entry.split('\t')[0].split()
-    data = subprocess.run(['git', '-C', str(top), 'cat-file', 'blob', obj], check=True, capture_output=True).stdout \
-        if kind == 'blob' else None
+    mode, kind, obj = entry
     if mode == '120000' and depth < 8:
-        target = Path(os.path.normpath(path.parent / data.decode()))
-        if target.is_absolute() or target.parts[:1] == ('..',):
-            raise ValueError(f'{path.as_posix()} links outside the repository')
-        if target.is_relative_to(prefix):
-            _check_inputs([target.relative_to(prefix).as_posix()])
-        return _blob(top, sha, target, prefix, depth + 1)
+        return _blob(top, sha, _link_target(top, path, obj, prefix), prefix, depth + 1)
     if kind != 'blob' or mode == '120000':
         raise ValueError(f'{path.as_posix()} at {sha[:12]} is not a file')
-    return data
+    return subprocess.run(['git', '-C', str(top), 'cat-file', 'blob', obj], check=True, capture_output=True).stdout
 
 
 def mount_files(revision, paths, dest):

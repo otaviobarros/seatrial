@@ -62,8 +62,12 @@ FOLDER_MEMORY = ('CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', '.claude/r
 
 
 def ancestor_excludes(project):
-    """claudeMdExcludes patterns for every memory file in the folders above the project."""
-    return [f'{folder}/{name}' for folder in Path(project).parents for name in FOLDER_MEMORY]
+    """claudeMdExcludes patterns for every memory file in the folders above the project.
+
+    The folders are listed as given and with links resolved: Claude Code walks up from its real
+    working directory, which differs from the given path under a linked state folder."""
+    folders = dict.fromkeys([*Path(project).absolute().parents, *Path(project).resolve().parents])
+    return [f"{str(folder).rstrip('/')}/{name}" for folder in folders for name in FOLDER_MEMORY]
 
 
 def ancestor_memory(folder):

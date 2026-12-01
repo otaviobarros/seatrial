@@ -689,8 +689,11 @@ def write_tables(grouped):
     """Write the per-run tables to trend.md in the newest run directory, so a CI artifact keeps them.
 
     Return the path, or None when the newest row's run directory no longer exists."""
-    newest = max((row for group in grouped.values() for row in group), key=lambda r: history.parse_since(r['date']),
-                 default=None)
+    # Dates have one-second resolution; on a tie the row appended last is the newest run.
+    newest = None
+    for row in (row for group in grouped.values() for row in group):
+        if newest is None or history.parse_since(row['date']) >= history.parse_since(newest['date']):
+            newest = row
     work = Path(newest['run_dir']) if newest and newest.get('run_dir') else None
     if not work or not work.is_dir():
         return None

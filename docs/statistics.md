@@ -511,7 +511,7 @@ same series:
 The baseline uses the full series: `--since` and `--last` narrow what prints,
 not what the test reads.
 
-### The test
+### The drift test
 
 Pooling makes a 2×2 table: baseline passes and failures summed over the
 baseline runs, against the latest run's passes and failures.

@@ -235,7 +235,7 @@ def doctor(cfg=None, probe_hosts=True, path=None):
             rows = list(adapters[host].doctor_checks())
         except Exception as error:
             add(f'host {host} checks', 'fail', f'doctor_checks() failed: {error!r}')
-            continue
+            rows = []  # The arm file checks below must still run.
         for row in rows:  # One bad row must not hide the adapter's other rows.
             try:
                 results.append(doctor_check(row['check'], row['level'], row['detail']))

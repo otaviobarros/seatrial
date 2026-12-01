@@ -57,6 +57,8 @@ class Codex(HostAdapter):
         installed = None
         if trial.plugin is not None:
             installed = trial.project / '.agents'
+            if installed.is_symlink():  # Merging into it would write the plugin wherever the link points.
+                raise ValueError('the case project already has .agents, where the plugin installs')
             # An arm's instruction files may already sit under .agents, such as .agents/rules;
             # the plugin must not overwrite one of them.
             clashes = [rel for rel in trial.instructions or () if Path(rel).parts[:1] == ('.agents',)

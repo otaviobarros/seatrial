@@ -360,7 +360,9 @@ def arm_files(revision, paths):
     sha = check_revision(revision)['sha']
     found = []
     for rel in paths:
-        names = [Path(n).relative_to(prefix).as_posix() for n in _tree_files(top, sha, prefix / rel, prefix)]
+        real = _real_path(top, sha, prefix / rel, prefix)  # A path through a linked folder, as in WORKTREE.
+        names = [(prefix / rel / Path(n).relative_to(real)).relative_to(prefix).as_posix()
+                 for n in _tree_files(top, sha, real, prefix)]
         if not any(n == rel or Path(n).is_relative_to(rel) for n in names):
             raise ValueError(f'files path {rel!r} is not in revision {revision!r}')
         kept = [n for n in names if n == rel or not _skipped(Path(n).relative_to(rel))]  # As in WORKTREE.
@@ -387,10 +389,24 @@ def _link_target(top, path, obj, prefix):
     return target
 
 
-def _tree_files(top, sha, path, prefix, depth=0):
+def _real_path(top, sha, path, prefix, depth=0):
+    """path at a commit, with the outermost linked folder on the way replaced by the folder it names."""
+    if depth >= 8 or _entry(top, sha, path) is not None:
+        return path
+    for parent in reversed(path.parents[:-1]):
+        found = _entry(top, sha, parent)
+        if found and found[0] == '120000':
+            target = _link_target(top, parent, found[2], prefix)
+            return _real_path(top, sha, target / path.relative_to(parent), prefix, depth + 1)
+    return path
+
+
+def _tree_files(top, sha, path, prefix, depth=0, on_way=frozenset()):
     """Files under path at a commit, relative to the repository top. A link to a folder stands for
-    the files under that folder, placed under the link, as a worktree folder link does."""
-    listed = git('ls-tree', '-r', '-z', sha, '--', Path(path).as_posix(), cwd=top, strip=False)
+    the files under that folder, placed under the link, as a worktree folder link does; a link back
+    to a folder already on the way is not followed again, as in WORKTREE."""
+    path = Path(path)
+    listed = git('ls-tree', '-r', '-z', sha, '--', path.as_posix(), cwd=top, strip=False)
     found = []
     for entry in (e for e in listed.split('\0') if e):
         meta, name = entry.split('\t', 1)
@@ -398,8 +414,11 @@ def _tree_files(top, sha, path, prefix, depth=0):
         if mode == '120000' and depth < 8:
             target = _link_target(top, name, obj, prefix)
             if (_entry(top, sha, target) or (None, None))[1] == 'tree':
+                ancestors = on_way | {p for p in Path(name).parents if p.is_relative_to(path)}
+                if target in ancestors:
+                    continue
                 found += [(Path(name) / Path(n).relative_to(target)).as_posix()
-                          for n in _tree_files(top, sha, target, prefix, depth + 1)]
+                          for n in _tree_files(top, sha, target, prefix, depth + 1, ancestors)]
                 continue
         found.append(name)
     return found

@@ -103,7 +103,8 @@ def fixture_conflicts(case, files):
     found = []
     for rel in files:
         target = fixture / rel
-        if target.exists() or target.is_symlink() or any(p.is_file() for p in target.parents
+        # A linked folder on the way blocks the path too: place_files would write through it.
+        if target.exists() or target.is_symlink() or any(p.is_file() or p.is_symlink() for p in target.parents
                                                         if p != fixture and fixture in p.parents):
             found.append(rel)
     return found

@@ -180,8 +180,8 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 | `doctor` | Check the environment; exits 3 when a check fails |
 | `list` | List cases; accepts selectors |
 | `new-case --skill S --id NAME-001` | Create a case skeleton; prompts on a terminal |
-| `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision |
-| `compare --base ARM [--head ARM]` | Run both arms (named setups or revisions), interleaved, and give a verdict per case and host; the same arm twice measures the noise floor |
+| `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision; `--model HOST=A,B` reports each model without a verdict |
+| `compare --base ARM [--head ARM]` | Run both arms (named setups or revisions), interleaved, and give a verdict per case and host; the same arm twice measures the noise floor; `--base-model` and `--head-model` compare two models |
 | `runs` | List retained run directories, newest first |
 | `report [RUN_DIR\|latest]` | Print a run summary; `--format markdown` for a Markdown table, `--format comment` for a pull request comment or job summary, `--correction` to re-apply a method, `--noise-floor` to read it against an A/A run |
 | `regrade [RUN_DIR\|latest]` | Grade retained trials again with the current case code; no host calls; `--correction` to change the run's method |
@@ -251,6 +251,20 @@ that `mcpServers` file, at the arm's revision, into each of its trials, and
 `mcp = false` loads none. Compare the two to measure what a server, or a change to
 its tool descriptions, does for the agent. See
 [MCP servers per arm](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md#mcp-servers-per-arm).
+
+An arm can also set a model per host, so two arms on one revision compare two
+models, such as a new release against the current one or a cheaper model
+against the one you use. The same works from the command line:
+
+```sh
+seatrial compare --base main --head main \
+  --base-model claude=claude-sonnet-5-5 --head-model claude=claude-haiku-5-5
+```
+
+Each case and host gets a verdict, and the report says the arms differ only in
+model. A trial whose host reports a different model than the one requested is
+marked `wrong_model` and left out. See
+[compare two models](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md#compare-two-models).
 
 Selectors combine and repeat: `--case ID`, `--skill NAME`, `--rule ID`,
 `--suite capability|regression`, `--host NAME`, `--changed REF`. Cases marked `holdout = true` run

@@ -3,8 +3,10 @@
 An arm is a named setup from `[arms.<name>]` in seatrial.toml, or an unnamed one built
 from a bare revision given on the command line. A setup holds a `revision` and, optionally,
 `mcp`: a configuration file of MCP servers the arm's trials get (see arm_mcp.py), or false
-for none. Every field the arm leaves unset inherits the run's defaults, so two arms differ
-only where the user says. Records, summaries, and the trend history key on the arm's key: its name, or
+for none. A `model` table, {host: model}, overrides the run's model for those hosts only,
+so two arms on one revision with different models compare the models. Every field the arm
+leaves unset inherits the run's defaults, so two arms differ only where the user says.
+Records, summaries, and the trend history key on the arm's key: its name, or
 its role (`base`, `head`, or `run`) when it has none, so a run with bare revisions keeps
 the keys it always had.
 """
@@ -14,8 +16,10 @@ from seatrial import config
 from seatrial.workspace import NONE, WORKTREE, check_revision
 
 # Fields of a setup, in the order --dry-run prints them. Every field feeds the trend markers.
-FIELDS = ('revision', 'mcp')
+FIELDS = ('revision', 'mcp', 'model')
 REQUIRED = ('revision',)
+# Fields whose value is a table of host names to strings, such as model = { claude = "..." }.
+HOST_TABLES = ('model',)
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 # Names an arm cannot take: the role keys, the revision words a bare value means, and HEAD,
 # which every checkout has and `compare --base HEAD` relies on.
@@ -44,9 +48,14 @@ def validate(arms, where):
                 if value is not False and (not isinstance(value, str) or not value):
                     raise config.ConfigError(f'{where}: arms.{name}.mcp must be the path of an MCP '
                                              'configuration file, or false for no servers')
+            elif key in HOST_TABLES:
+                if not isinstance(value, dict) or not value or not all(
+                        isinstance(v, str) and v for v in value.values()):
+                    raise config.ConfigError(f'{where}: arms.{name}.{key} must be a table of host names to '
+                                             f'non-empty strings, such as {{ claude = "..." }}')
             elif not isinstance(value, str) or not value:
                 raise config.ConfigError(f'{where}: arms.{name}.{key} must be a non-empty string')
-        found[name] = dict(setup)
+        found[name] = {key: dict(value) if isinstance(value, dict) else value for key, value in setup.items()}
     return found
 
 
@@ -62,7 +71,8 @@ def resolve(value, role, cfg=None):
     revision and builds an unnamed arm."""
     cfg = cfg or config.current()
     if value in cfg.arms:
-        setup = {'name': value, 'role': role, **cfg.arms[value]}
+        setup = {'name': value, 'role': role, **{k: dict(v) if isinstance(v, dict) else v
+                                                  for k, v in cfg.arms[value].items()}}
         try:
             check_revision(setup['revision'])
             if setup.get('mcp'):
@@ -94,16 +104,36 @@ def keyed(setups):
 def fields(setup):
     """The resolved setup without its name and role: what the arm runs. Trend compares this.
 
-    Unset fields and `mcp = false` are left out: both mean the run's default."""
+    Fields the arm leaves unset, and `mcp = false`, are left out, so a setup recorded before a
+    field existed compares equal to one recorded after."""
     return {key: setup[key] for key in FIELDS if setup.get(key) not in (None, False)}
 
 
+def with_model(setup, override):
+    """The setup with {host: model} from --base-model or --head-model laid over its own model table."""
+    if not override:
+        return setup
+    return {**setup, 'model': {**(setup.get('model') or {}), **override}}
+
+
+def models(setup, defaults):
+    """{host: model} an arm runs: its own model table over the run's models, for the run's hosts."""
+    own = setup.get('model') or {}
+    return {host: own.get(host) or model for host, model in defaults.items()}
+
+
 def describe(setup):
-    """One line for --dry-run, such as `revision=main`."""
-    return ' '.join(f'{key}={value}' for key, value in fields(setup).items() if value is not None)
+    """One line for --dry-run, such as `revision=main model=claude:claude-haiku-5-5`."""
+    def text(value):
+        return ','.join(f'{host}:{model}' for host, model in value.items()) if isinstance(value, dict) else value
+    return ' '.join(f'{key}={text(value)}' for key, value in fields(setup).items())
 
 
 def pair(summary):
-    """(base key, head key) of a two-arm run, else None. `arms` lists the base arm first."""
+    """(base key, head key) of a two-arm compare, else None. `arms` lists the base arm first.
+
+    A run that measures several models keeps one arm per model; its arms are not a pair."""
     found = list(summary.get('arms') or ())
+    if any(s.get('role') == 'run' for s in (summary.get('setups') or {}).values()):
+        return None
     return tuple(found) if len(found) == 2 else None

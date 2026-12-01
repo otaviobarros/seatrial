@@ -43,6 +43,10 @@ revision = "main"
 
 [arms.candidate]
 revision = "WORKTREE"
+
+[arms.small]
+revision = "main"
+model = { claude = "claude-haiku-5-5" }
 ```
 
 ## Sections
@@ -66,10 +70,12 @@ revision = "WORKTREE"
 | `hosts.models` | adapter default | Model per host; `--model HOST=MODEL` overrides it |
 | `arms.<name>.revision` | required for each arm | The skills revision the arm mounts: a Git revision, `WORKTREE`, or `NONE`; see [arms](#arms) |
 | `arms.<name>.mcp` | `false` | An MCP configuration file the arm's trials load, or `false`; see [MCP servers per arm](#mcp-servers-per-arm) |
+| `arms.<name>.model` | the run's model | Model per host for this arm; overrides `--model` and `hosts.models`; see [arms](#arms) |
 
 Each key has one type: a string, a positive integer, a list of strings, or, for
-`hosts.models`, a table of strings. Each `arms.<name>` key is a non-empty string,
-except `mcp`, which may also be `false`. A value of another type is a configuration error.
+`hosts.models` and `arms.<name>.model`, a table of strings. Each other `arms.<name>` key is a non-empty string,
+except `mcp`, which may also be `false`.
+A value of another type is a configuration error.
 
 Keep `state_dir` outside the project. Run directories hold agent traces and
 fictional projects, not source.
@@ -95,10 +101,62 @@ seatrial compare --base current --head candidate --dry-run
 |---|---|---|
 | `revision` | required | The skills folder at a Git revision, `WORKTREE`, or `NONE` |
 | `mcp` | `false` | Path, relative to `seatrial.toml`, of an MCP configuration file; `false` loads no arm servers |
+| `model` | the run's model | `{host = "model"}`: the model this arm runs on those hosts |
 
 A field the arm leaves unset inherits the run's defaults, so two arms differ
-only where you say. Later fields (instruction files, the model) extend the same
-table.
+only where you say. Later fields, such as instruction files, extend the same table.
+
+### Compare two models
+
+Two arms on one revision with different models compare the models. Each case
+and host gets a verdict with the same statistics as a revision comparison:
+
+```toml
+[arms.current]
+revision = "main"
+model = { claude = "claude-sonnet-5-5" }
+
+[arms.candidate]
+revision = "main"
+model = { claude = "claude-haiku-5-5" }
+```
+
+```sh
+seatrial compare --base current --head candidate
+# The same comparison without configuration:
+seatrial compare --base main --head main --base-model claude=claude-sonnet-5-5 --head-model claude=claude-haiku-5-5
+```
+
+The model of a trial is, from first to last: `--base-model` or `--head-model`,
+the arm's `model`, `--model`, `hosts.models`, then the adapter default. A host
+the arm's table leaves out runs the run's model. `summary.arm_models` records
+the model each arm ran on each host when any arm set its own. A compare whose
+arms differ in model is never labeled `a/a`, and its report says when the model
+is the only difference.
+
+Each trial record keeps the model it asked for (`model`) and, when the host
+reports one, the session model it ran (`reported_model`). A trial whose reported
+model does not match the requested one gets status `wrong_model` and is left out
+of pass rates and verdicts, as a contaminated trial is. A dated name matches
+(`claude-haiku-5-5-20261101` and `claude-haiku-5-5@20261101` match `claude-haiku-5-5`),
+and an alias such as `haiku` matches a full name that contains it; another version
+does not (`claude-haiku-5` does not match `claude-haiku-5-5`). Hosts that do not
+report a model are not checked.
+
+### Measure several models in one run
+
+`run` takes a comma-separated list per host and reports pass rates per model,
+without a verdict:
+
+```sh
+seatrial run --model claude=claude-sonnet-5-5,claude-haiku-5-5 --dry-run
+```
+
+Each model becomes an arm keyed by its name, which runs only on its own host,
+and trials alternate across the models as they do across arms. `--max-runs` and
+`--max-cost-usd` count the whole plan, and `--dry-run` prints the trial count
+per model. `summary.arm_hosts` lists the hosts of each arm. A run on a named arm
+cannot list models for a host whose model the arm sets.
 
 `--base`, `--head`, and `--rev` also take a bare revision, which builds an
 unnamed arm, as before. A configured name wins over a Git ref with the same

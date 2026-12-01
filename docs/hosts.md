@@ -35,7 +35,8 @@ trial:
 | `prepare(trial)` | Isolates the host and installs `trial.plugin`; returns the installed path, or `None` when `trial.plugin` is `None` |
 | `command(trial)` | The argument list to launch |
 | `environment(trial, base)` | Optional; the process environment |
-| `collect(trial)` | An evidence dict with every key of `EVIDENCE_KEYS`; add `tools` only when the trace shows tool calls, because an empty list means the agent made none; add `tool_errors`, the count of tool results the host marks as errors, only when the trace marks them |
+| `collect(trial)` | An evidence dict with every key of `EVIDENCE_KEYS`; add `tools` only when the trace shows tool calls, because an empty list means the agent made none; add `tool_errors`, the count of tool results the host marks as errors, only when the trace marks them; add `model`, the session model the trace reports (Claude Code's `init` event), only when the trace names one |
+| `model_matches(requested, reported)` | Optional; whether a reported model is the requested one. The default accepts equal names, a reported name that adds only a date or a context window to the requested one (`claude-haiku-5-5-20261101`, `claude-haiku-5-5@20261101`, `claude-opus-5-5[1m]`), a Bedrock ID of it, and a dash-free alias inside the reported name (`haiku`); `claude-haiku-5` does not match `claude-haiku-5-5`. A completed trial whose reported model does not match gets status `wrong_model` |
 | `release(trial, lock)` | Optional; removes private state such as a copied login |
 | `classify(process, evidence, stderr)` | Optional; maps host errors to statuses such as `usage_limit` |
 | `doctor_checks()` | Optional; rows for `seatrial doctor`, built with `doctor_check(check, level, detail)`, that say which user-level files on this machine can or cannot load into trials; `user_files(folder, pattern)` lists them. Called once per configured host, not per trial |

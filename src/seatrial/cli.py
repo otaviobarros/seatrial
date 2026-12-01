@@ -659,7 +659,9 @@ def command_trend(parser, args):
     # Drift tests the full series, so --since and --last narrow what prints, not the baseline.
     # A/A rows from any arm measure the floor, so read them past the --case, --host, and --arm filters.
     every = history.read()[0] if args.case or args.host or args.arm else found
-    floors = drift.merge_floors(drift.floors_from_history(every), drift.floors_from_reference(reference))
+    # A --noise-floor run that also wrote history rows is one A/A run, so read it from the run only.
+    floors = drift.merge_floors(drift.floors_from_history(every, skip_runs=(reference or {}).get('runs', ())),
+                                drift.floors_from_reference(reference))
     tested, family = drift.analyze(grouped, args.window, args.correction, floors)
     if since:
         grouped = {key: [r for r in group if history.parse_since(r['date']) >= since] for key, group in grouped.items()}

@@ -28,14 +28,20 @@ def baseline(group, window=WINDOW):
     return group[start:latest][-window:], None
 
 
-def floors_from_history(found):
+def floors_from_history(found, skip_runs=()):
     """The noise floor of each case and host from the A/A runs in the history rows.
 
     An A/A compare writes one row per arm; the floor is the largest primary difference
-    between the two arms of one run, per case, host, and grader version."""
+    between the two arms of one run, per case, host, and grader version. A comparison with
+    fewer than 80% valid trials in an arm is left out, as the A/A report leaves it out. Runs
+    named in skip_runs (run directory names, such as --noise-floor runs read on their own)
+    are left out, so one run never counts twice."""
+    from math import ceil
+    from pathlib import Path
+    skipped = set(skip_runs)
     runs = {}
     for row in found:
-        if row.get('label') == 'a/a' and row.get('valid'):
+        if row.get('label') == 'a/a' and row.get('valid') and Path(str(row.get('run_dir') or '')).name not in skipped:
             runs.setdefault((row.get('run_dir'), row['case_id'], row['host']), []).append(row)
     floors = {}
     for (_, case_id, host), pair in runs.items():
@@ -43,6 +49,9 @@ def floors_from_history(found):
             continue
         a, b = pair
         if a.get('grader_sha256') != b.get('grader_sha256'):
+            continue
+        minimum = max(1, ceil(0.8 * max(r.get('trials') or 0 for r in pair)))
+        if any(r['valid'] < minimum for r in pair):  # The A/A decision has a reason: not compared.
             continue
         difference = round(abs(a['primary_passes'] / a['valid'] - b['primary_passes'] / b['valid']), 4)
         verdict = next((r.get('verdict') for r in pair if r.get('verdict')), None)
@@ -85,7 +94,7 @@ def _test(group, window):
     result = {'baseline_runs': len(rows), 'baseline_passes': passes, 'baseline_valid': valid,
               'latest_passes': latest['primary_passes'], 'latest_valid': latest['valid'],
               'p_value': None, 'adjusted_p_value': None, 'effect': None, 'significant': False,
-              'direction': None, 'boundary': boundary, 'reason': None, 'corrected': False}
+              'direction': None, 'boundary': boundary, 'reason': None, 'corrected': False, 'noise_floor': None}
     if not rows:
         result['reason'] = 'no_baseline'
     elif not valid or not latest['valid']:

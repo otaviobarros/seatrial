@@ -233,10 +233,21 @@ def markdown(grouped, found=None, correction='holm', family=0, window=None, tabl
              f"with Fisher's exact test; {tested} tested"
              + (f', p-values {method}-adjusted across {family} tests' if method and family else '') + '.']
     if attention:
-        lines += ['', '#### Needs attention', '', _summary_table(attention, grouped, found, correction), '']
+        # The most urgent series first, as many as fit the same limit the collapsed block keeps.
+        shown, size = [], 0
         for key in attention:
+            size += len(_summary_table([key], grouped, found, correction)) + len(found[key]['reading'])
+            if shown and size > DETAILS_LIMIT:
+                break
+            shown.append(key)
+        lines += ['', '#### Needs attention', '', _summary_table(shown, grouped, found, correction), '']
+        for key in shown:
             case_id, host, arm = key
             lines.append(f"- `{case_id}` on {host}, {arm}: {found[key]['reading']}")
+        if len(shown) < len(attention):
+            lines += ['', f'{len(attention) - len(shown)} more series with significant drift are too many for one '
+                          'summary. Read them with `seatrial trend --json`' + (f', or in `{tables}`' if tables else '')
+                      + '.']
     if rest:
         table = _summary_table(rest, grouped, found, correction)
         if len(table) > DETAILS_LIMIT:

@@ -316,6 +316,23 @@ def _check_inputs(paths):
                              f'{config.FILENAME}, identity_files, or python_path) into trials')
 
 
+def _worktree_files(folder):
+    """Files under folder, relative to it. A link to a folder stands for the files under the folder
+    it names, placed under the link, as at a Git revision; a link back to a folder already on the
+    way is not followed again."""
+    found = []
+    for current, dirs, files in os.walk(folder, followlinks=True):
+        ancestors = {os.path.realpath(current)}
+        parent = Path(current)
+        while parent != Path(folder) and parent != parent.parent:
+            parent = parent.parent
+            ancestors.add(os.path.realpath(parent))
+        dirs[:] = [d for d in dirs if d != '.git' and os.path.realpath(os.path.join(current, d)) not in ancestors]
+        found += [Path(current, name).relative_to(folder) for name in files
+                  if Path(current, name).is_file()]
+    return sorted(found)
+
+
 def arm_files(revision, paths):
     """The files an arm's `files` paths name at a revision, relative to the project root, sorted.
 
@@ -332,8 +349,8 @@ def arm_files(revision, paths):
             if path.is_file():
                 found.add(rel)
             elif path.is_dir():
-                found.update((Path(rel) / f.relative_to(path)).as_posix() for f in sorted(path.rglob('*'))
-                             if f.is_file() and not _skipped(f.relative_to(path)) and '.git' not in f.parts)
+                found.update((Path(rel) / f).as_posix() for f in _worktree_files(path)
+                             if not _skipped(f) and '.git' not in f.parts)
             else:
                 raise ValueError(f'files path {rel!r} does not exist in {cfg.root}')
             if path.is_dir() and not any(Path(f).is_relative_to(rel) for f in found):
@@ -365,8 +382,8 @@ def _link_target(top, path, obj, prefix):
     target = Path(os.path.normpath(Path(path).parent / data.decode()))
     if target.is_absolute() or target.parts[:1] == ('..',):
         raise ValueError(f'{Path(path).as_posix()} links outside the repository')
-    if target.is_relative_to(prefix):
-        _check_inputs([target.relative_to(prefix).as_posix()])
+    # Inputs may lie outside the project root but inside the repository, as identity_files may.
+    _check_inputs([os.path.relpath(target, prefix)])
     return target
 
 

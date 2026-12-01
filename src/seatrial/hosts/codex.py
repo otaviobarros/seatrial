@@ -64,6 +64,14 @@ class Codex(HostAdapter):
             if clashes:
                 raise ValueError(f'the plugin installed at .agents also holds {", ".join(clashes)}, '
                                  'which the arm mounts from files')
+            # Anything else already under .agents came from the case: merging would mix it into the plugin.
+            mounted = {Path(rel) for rel in trial.instructions or ()}
+            foreign = sorted(p.relative_to(trial.project).as_posix() for p in
+                             (installed.rglob('*') if installed.is_dir() else [installed] if os.path.lexists(installed) else [])
+                             if not p.is_dir() and p.relative_to(trial.project) not in mounted)
+            if foreign:
+                raise ValueError(f'the case project already has {", ".join(foreign[:5])}, where the plugin '
+                                 'installs at .agents')
             shutil.copytree(trial.plugin, installed, dirs_exist_ok=True)
         home = homes() / secrets.token_hex(6)
         (home / 'codex').mkdir(parents=True, mode=0o700)

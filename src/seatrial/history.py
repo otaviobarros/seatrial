@@ -140,11 +140,20 @@ def series(found):
     return grouped
 
 
+def _setup_value(value):
+    """One setup field for a trend marker: `files=AGENTS.md+docs`, `skills=false`."""
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, list):
+        return '+'.join(value) or 'none'
+    return value
+
+
 def _short(value, key):
     if value is None:
         return 'none'
     if isinstance(value, dict):
-        return ','.join(f'{k}={v}' for k, v in value.items() if v is not None) or 'none'
+        return ','.join(f'{k}={_setup_value(v)}' for k, v in value.items() if v is not None) or 'none'
     if key == 'files_sha256':
         return value.removeprefix('files:')[:8]
     return value[:8] if key in ('skill_tree', 'grader_sha256', 'fixture_sha256') else str(value)

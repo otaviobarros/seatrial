@@ -67,7 +67,12 @@ def ancestor_excludes(project):
     The folders are listed as given and with links resolved: Claude Code walks up from its real
     working directory, which differs from the given path under a linked state folder."""
     folders = dict.fromkeys([*Path(project).absolute().parents, *Path(project).resolve().parents])
-    return [f"{str(folder).rstrip('/')}/{name}" for folder in folders for name in FOLDER_MEMORY]
+    return [f"{_glob_literal(str(folder).rstrip('/'))}/{name}" for folder in folders for name in FOLDER_MEMORY]
+
+
+def _glob_literal(text):
+    """text as a glob that matches only itself: a folder named `a[1]` must not become a class."""
+    return ''.join('\\' + c if c in '\\*?[]{}()!+@' else c for c in text)
 
 
 def ancestor_memory(folder):

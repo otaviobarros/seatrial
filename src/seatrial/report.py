@@ -438,7 +438,7 @@ def noise_reference(runs):
     for name, summary in runs:
         kind = label(summary)
         if kind != 'a/a':
-            why = 'its arms ran different skills' if kind == 'a/b' else 'it ran one revision'
+            why = 'its arms ran different skills or instruction files' if kind == 'a/b' else 'it ran one revision'
             raise ValueError(f'{name} is not an A/A run: {why}; '
                              'measure the noise floor with `seatrial compare --base REV --head REV`')
         sizes.append(summary.get('n'))

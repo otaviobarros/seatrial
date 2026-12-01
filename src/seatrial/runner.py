@@ -130,9 +130,9 @@ def isolation_findings(host, trial, evidence):
     root = config.current().root
     if root not in Path(trial.directory).resolve().parents:
         path = re.compile(re.escape(str(root)) + r'(?![\w.-])')
-        named = [c for c in evidence['commands'] if path.search(c)]
-        if named:
-            found['outside_access'] = [c[:300] for c in named[:5]]
+        naming = [c for c in evidence['commands'] if path.search(c)]
+        if naming:
+            found['outside_access'] = [c[:300] for c in naming[:5]]
     return found
 
 
@@ -143,7 +143,9 @@ def effective_trigger(trigger, no_plugin):
 
 def _exclude_pattern(rel):
     """A .git/info/exclude line that matches exactly one path from the project root."""
-    return '/' + ''.join('\\' + c if c in '*?[]\\!#' else c for c in rel)
+    # Git drops trailing spaces from a pattern unless they are escaped.
+    return '/' + ''.join('\\' + c if c in '*?[]\\!#' else c for c in rel.rstrip(' ')) + \
+        ''.join('\\ ' for _ in range(len(rel) - len(rel.rstrip(' '))))
 
 
 def place_files(arm, mounted, project):
@@ -154,7 +156,8 @@ def place_files(arm, mounted, project):
     source, files = mounted
     for rel in files:
         target = project / rel
-        if os.path.lexists(target) or any(p.is_file() for p in target.parents if project in p.parents):
+        if os.path.lexists(target) or any(p.is_file() or p.is_symlink() for p in target.parents
+                                          if project in p.parents):  # A linked folder would write elsewhere.
             raise ValueError(f'the case project already has {rel}, which arm {arm} mounts from files')
     for rel in files:
         (project / rel).parent.mkdir(parents=True, exist_ok=True)

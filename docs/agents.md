@@ -170,6 +170,27 @@ significant decline exits 6, but only when `current` is true: the series ran in 
 RUN_DIR` adds A/A runs. `seatrial schema --json` lists the fields under
 `drift_fields`.
 
+## Choose the arms
+
+An arm is one setup of the agent: skills at a revision, instruction files, MCP
+servers, and a model per host. Compare two arms that differ only in the change
+the task names:
+
+| The task changes | Base arm | Head arm |
+|---|---|---|
+| A skill | `--base main` | `--head WORKTREE` (the default) |
+| Whether a skill helps at all | `--base NONE` | the revision with the skill |
+| Instruction files, such as `AGENTS.md` | an arm with `revision = "main"` and `files = [...]` | an arm with `revision = "WORKTREE"` and the same `files` |
+| Instruction files against none | the same arm with `files = []` | the arm with `files = [...]` |
+| An MCP server's tools or descriptions | an arm with `mcp = "PATH"` at `main` | the same arm at `WORKTREE`, or with another `mcp` file |
+| An MCP server against none | `mcp = false` | `mcp = "PATH"` |
+| The model | `--base-model HOST=A` | `--head-model HOST=B`, both on one revision |
+
+Set `skills = false` on both arms to measure instruction files or MCP servers
+without the skills. Arms that differ in more than one of these give a verdict on
+the combination, not on either change. [Configuration](configuration.md#arms)
+has the keys.
+
 ## Procedure
 
 1. Run `seatrial doctor --json`. On exit 3, report each check whose `level` is

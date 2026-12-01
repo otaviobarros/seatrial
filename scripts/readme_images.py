@@ -73,8 +73,8 @@ def how_it_works(t):
     w, h = 960, 330
     stations = [
         ('Case', ['A fictional project', 'and a plain request'], 'build()'),
-        ('Mount', ['Your skills at one', 'revision, as a plugin'], 'main | WORKTREE'),
-        ('Agent', ['The real CLI runs in', 'a fresh, isolated folder'], 'claude · codex'),
+        ('Mount', ['Skills, files, MCP', 'at one revision'], 'main | WORKTREE'),
+        ('Agent', ['The real CLI, on the', "arm's model, isolated"], 'claude · codex'),
         ('Evidence', ['Commands, edits, skills', 'loaded, final message'], 'evidence.json'),
         ('Grade', ['Your code decides', 'pass or fail'], 'grade()'),
     ]
@@ -89,7 +89,7 @@ def how_it_works(t):
     parts.append(f'<path d="M20,236 v12 h920 v-12" fill="none" stroke="{t["line"]}" stroke-width="2"/>')
     parts.append(f'<path d="M480,248 v22" stroke="{t["line"]}" stroke-width="2"/>')
     parts.append(f'<rect x="250" y="270" width="460" height="44" rx="22" fill="{t["accent"]}"/>')
-    parts.append(text(480, 297, 'Repeat n times per case, host, and revision  →  summary.json', 14,
+    parts.append(text(480, 297, 'Repeat n times per case, host, and arm  →  summary.json', 14,
                       t['chip_text'], 700, 'middle'))
     parts.append(text(20, 24, 'One trial', 13, t['muted'], 600, extra=' letter-spacing="1.2"'))
     return svg(w, h, '\n'.join(parts), 'How a trial runs: case, mount, agent, evidence, grade, repeated into a summary')
@@ -98,8 +98,8 @@ def how_it_works(t):
 def workflow(t):
     w, h = 960, 330
     stations = [
-        ('Case', ['One behavior of', 'one skill, in code'], 'new-case'),
-        ('Noise', ['Same skills twice:', 'how far runs drift'], '--head main'),
+        ('Case', ['One behavior,', 'graded in code'], 'new-case'),
+        ('Noise', ['Same setup twice:', 'how far runs drift'], '--head main'),
         ('Compare', ['Your edit against', 'main, interleaved'], '--base main'),
         ('Read', ['Case and skill', 'verdicts vs. drift'], '--noise-floor'),
         ('Gate', ['Affected cases on', 'each pull request'], '--changed'),
@@ -118,7 +118,7 @@ def workflow(t):
                  'stroke-width="2"/>')
     parts.append(f'<path d="M{loop_l - 6},{221} L{loop_l},{212} L{loop_l + 6},{221}" fill="none" '
                  f'stroke="{t["accent"]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
-    parts.append(text((loop_l + loop_r) / 2, 250, 'repeat for each skill edit', 13, t['accent'], 600, 'middle'))
+    parts.append(text((loop_l + loop_r) / 2, 250, 'repeat for each edit', 13, t['accent'], 600, 'middle'))
     parts.append(f'<rect x="140" y="270" width="680" height="44" rx="22" fill="{t["accent"]}"/>')
     parts.append(text(480, 297, 'Measure the noise again when a case, the model, or the CLI changes', 14,
                       t['chip_text'], 700, 'middle'))

@@ -3,15 +3,15 @@
 <circle cx="46" cy="68" r="13" fill="#3cc6d8"/>
 <text x="46" y="73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0d1117" text-anchor="middle">1</text>
 <text x="68" y="73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">Case</text>
-<text x="38" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">One behavior of</text>
-<text x="38" y="125" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">one skill, in code</text>
+<text x="38" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">One behavior,</text>
+<text x="38" y="125" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">graded in code</text>
 <rect x="34" y="170" width="112" height="26" rx="6" fill="#123a44"/>
 <text x="90.0" y="188" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#3cc6d8" text-anchor="middle">new-case</text>
 <rect x="176" y="40" width="140" height="170" rx="14" fill="#161e29" stroke="#2c3a4b"/>
 <circle cx="202" cy="68" r="13" fill="#3cc6d8"/>
 <text x="202" y="73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0d1117" text-anchor="middle">2</text>
 <text x="224" y="73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">Noise</text>
-<text x="194" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">Same skills twice:</text>
+<text x="194" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">Same setup twice:</text>
 <text x="194" y="125" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">how far runs drift</text>
 <rect x="190" y="170" width="112" height="26" rx="6" fill="#123a44"/>
 <text x="246.0" y="188" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#3cc6d8" text-anchor="middle">--head main</text>
@@ -54,7 +54,7 @@
 <path d="M787,125 L790,125" stroke="#4b5d70" stroke-width="2"/><path d="M788,119 L797,125 L788,131" fill="none" stroke="#4b5d70" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M558.0,212 v20 H402.0 v-13" fill="none" stroke="#3cc6d8" stroke-width="2"/>
 <path d="M396.0,221 L402.0,212 L408.0,221" fill="none" stroke="#3cc6d8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="480.0" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#3cc6d8" text-anchor="middle">repeat for each skill edit</text>
+<text x="480.0" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#3cc6d8" text-anchor="middle">repeat for each edit</text>
 <rect x="140" y="270" width="680" height="44" rx="22" fill="#3cc6d8"/>
 <text x="480" y="297" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0d1117" text-anchor="middle">Measure the noise again when a case, the model, or the CLI changes</text>
 <text x="20" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#9fb0c2" text-anchor="start" letter-spacing="1.2">From first case to CI</text>

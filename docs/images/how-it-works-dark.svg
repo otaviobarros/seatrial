@@ -11,8 +11,8 @@
 <circle cx="234" cy="68" r="13" fill="#3cc6d8"/>
 <text x="234" y="73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0d1117" text-anchor="middle">2</text>
 <text x="256" y="73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">Mount</text>
-<text x="226" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">Your skills at one</text>
-<text x="226" y="125" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">revision, as a plugin</text>
+<text x="226" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">Skills, files, MCP</text>
+<text x="226" y="125" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">at one revision</text>
 <rect x="222" y="170" width="140" height="26" rx="6" fill="#123a44"/>
 <text x="292.0" y="188" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#3cc6d8" text-anchor="middle">main | WORKTREE</text>
 <path d="M191,125 L198,125" stroke="#4b5d70" stroke-width="2"/><path d="M196,119 L205,125 L196,131" fill="none" stroke="#4b5d70" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -20,8 +20,8 @@
 <circle cx="422" cy="68" r="13" fill="#3cc6d8"/>
 <text x="422" y="73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0d1117" text-anchor="middle">3</text>
 <text x="444" y="73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">Agent</text>
-<text x="414" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">The real CLI runs in</text>
-<text x="414" y="125" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">a fresh, isolated folder</text>
+<text x="414" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">The real CLI, on the</text>
+<text x="414" y="125" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9fb0c2" text-anchor="start">arm&#x27;s model, isolated</text>
 <rect x="410" y="170" width="140" height="26" rx="6" fill="#123a44"/>
 <text x="480.0" y="188" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#3cc6d8" text-anchor="middle">claude · codex</text>
 <path d="M379,125 L386,125" stroke="#4b5d70" stroke-width="2"/><path d="M384,119 L393,125 L384,131" fill="none" stroke="#4b5d70" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -46,6 +46,6 @@
 <path d="M20,236 v12 h920 v-12" fill="none" stroke="#4b5d70" stroke-width="2"/>
 <path d="M480,248 v22" stroke="#4b5d70" stroke-width="2"/>
 <rect x="250" y="270" width="460" height="44" rx="22" fill="#3cc6d8"/>
-<text x="480" y="297" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0d1117" text-anchor="middle">Repeat n times per case, host, and revision  →  summary.json</text>
+<text x="480" y="297" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0d1117" text-anchor="middle">Repeat n times per case, host, and arm  →  summary.json</text>
 <text x="20" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#9fb0c2" text-anchor="start" letter-spacing="1.2">One trial</text>
 </svg>

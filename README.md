@@ -6,7 +6,7 @@
 </picture>
 </p>
 
-<p align="center">Sea trials for agent skills.</p>
+<p align="center">Sea trials for agent setups: skills, instruction files, MCP servers, and models.</p>
 
 <p align="center">
   <a href="https://github.com/otaviobarros/seatrial/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/otaviobarros/seatrial/actions/workflows/ci.yml/badge.svg"></a>
@@ -15,25 +15,42 @@
   <a href="https://github.com/otaviobarros/seatrial/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-0b2540"></a>
 </p>
 
-You changed a skill. Did the agent get better, or did it only feel better on the
-one prompt you tried? seatrial answers that the way a shipyard tests a boat: it
-takes the skill out on a fixed course, many times, and records what happened.
+You changed what a coding agent reads: a skill, an `AGENTS.md` rule, an MCP
+server's tool descriptions, or the model behind it. Did the agent get better, or
+did it only feel better on the one prompt you tried? seatrial answers that the
+way a shipyard tests a boat: it takes each setup out on a fixed course, many
+times, and records what happened.
 
 - **Real agents.** Each trial runs the actual CLI, Claude Code (`claude -p`) or
   Codex (`codex exec`), in a fresh project. Add other hosts through a small
   [adapter](https://github.com/otaviobarros/seatrial/blob/main/docs/hosts.md).
 - **Graded by code.** A case's `grade()` checks files, Git state, commands, tool
   calls, and the final message. No model judges the result.
-- **Two revisions, one verdict.** `compare` runs `main` against your uncommitted
-  edits, or no skill against your skill, and reports `improved`, `non-inferior`,
-  `regressed`, or `inconclusive`.
+- **Two setups, one verdict.** `compare` runs two arms, such as `main` against
+  your uncommitted edits, no skill against your skill, or one model against
+  another, and reports `improved`, `non-inferior`, `regressed`, or
+  `inconclusive`.
 - **Nothing to install into your project.** Python 3.11+ standard library and Git.
+
+## What you can compare
+
+An arm is one setup of the agent. `compare` runs the same cases on two arms that
+differ in one thing:
+
+| Change | Question it answers | Arms | Example |
+|---|---|---|---|
+| Skill | Did this skill edit help, or does the skill help at all? | Two revisions of the skills folder, or `NONE` against a revision | [`examples/skill`](https://github.com/otaviobarros/seatrial/tree/main/examples/skill) |
+| Instruction files | Did this `AGENTS.md` edit help? | `files = ["AGENTS.md"]` at two revisions | [`examples/instructions`](https://github.com/otaviobarros/seatrial/tree/main/examples/instructions) |
+| MCP server | Do these tool descriptions get the right tool called? | Two `mcp` configurations, or one against `mcp = false` | [`examples/mcp`](https://github.com/otaviobarros/seatrial/tree/main/examples/mcp) |
+| Model | Does the cheaper or newer model hold up on my cases? | One revision with a different `model` per arm | [`examples/model-upgrade`](https://github.com/otaviobarros/seatrial/tree/main/examples/model-upgrade) |
+
+[Arms](#arms) shows the configuration for each.
 
 ## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/otaviobarros/seatrial/main/docs/images/how-it-works-dark.svg">
-  <img alt="Diagram of one trial in five steps: case, mount, agent, evidence, grade. The trial repeats n times per case, host, and revision, and the results go to summary.json." src="https://raw.githubusercontent.com/otaviobarros/seatrial/main/docs/images/how-it-works-light.svg">
+  <img alt="Diagram of one trial in five steps: case, mount, agent, evidence, grade. The trial repeats n times per case, host, and arm, and the results go to summary.json." src="https://raw.githubusercontent.com/otaviobarros/seatrial/main/docs/images/how-it-works-light.svg">
 </picture>
 
 <details>
@@ -43,10 +60,11 @@ Each trial runs these steps:
 
 1. **Case.** `build()` in the case's `case.py` writes a small fictional project
    and returns the request a user would type.
-2. **Mount.** seatrial mounts your skills at one revision, a Git ref such as
-   `main` or the uncommitted `WORKTREE`, as a plugin.
-3. **Agent.** The real host CLI (`claude` or `codex`) runs the request in a
-   fresh, isolated folder.
+2. **Mount.** seatrial sets up the arm at one revision, a Git ref such as
+   `main` or the uncommitted `WORKTREE`: the skills as a plugin, instruction
+   files copied into the project, and MCP servers in the host's configuration.
+3. **Agent.** The real host CLI (`claude` or `codex`) runs the request on the
+   arm's model in a fresh, isolated folder.
 4. **Evidence.** seatrial records the commands, file edits, tool calls, loaded
    skills, and final message in `evidence.json`.
 5. **Grade.** `grade()` checks that evidence and the project, and returns pass or
@@ -54,7 +72,7 @@ Each trial runs these steps:
 
 </details>
 
-seatrial repeats each trial n times per case, host, and revision, and writes the
+seatrial repeats each trial n times per case, host, and arm, and writes the
 pass rates and verdicts to `summary.json`. Repetition turns one lucky run into a
 pass rate.
 
@@ -66,14 +84,15 @@ in November 2026.
 | | seatrial | [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) | [promptfoo](https://www.promptfoo.dev/docs/guides/test-agent-skills/) | [Inspect](https://inspect.aisi.org.uk) + [inspect_swe](https://meridianlabs-ai.github.io/inspect_swe) |
 |---|---|---|---|---|
 | Agents | Claude Code and Codex CLIs; others through an adapter | Claude Code | Claude Agent SDK, Codex SDK, OpenCode SDK | Claude Code and Codex CLI as Inspect agents, with any model |
-| Compares | Two Git revisions of your skills, including uncommitted edits, or a revision against no skill | The plugin loaded against no plugin | Skill versions in separate fixture folders, side by side | Models and agents on a task set |
+| Compares | Two arms that differ in skills, instruction files, MCP servers, or model, at Git revisions including uncommitted edits; or a revision against no skill | The plugin loaded against no plugin | Skill versions in separate fixture folders, side by side | Models and agents on a task set |
 | Grading | Your Python code over files, Git state, commands, and the final message | Regex, tool use, and file checks, plus model-judged rubrics | Assertions such as skill used, custom JavaScript, plus model-graded | Code or model scorers |
 | Statistics | Fisher exact test per assertion and a verdict per case and host, with Wilson and effect-size intervals, Holm or Benjamini-Hochberg correction, sequential stopping, a pooled verdict per skill, and an A/A noise floor | Three runs per case by default, mean scores against a threshold | `--repeat`; no significance test | Metrics such as accuracy and standard error |
 | Isolation | Fresh Git project per trial, filtered environment, flags skills from outside the plugin | Fresh home, working folder, and config per run | A `working_dir` per provider | Docker sandbox |
 | Runtime | Python 3.11+ standard library; no dependencies | Built into Claude Code 2.1.269+ | Node and the agent SDK packages | Python packages; Docker for the sandbox |
 
-Choose seatrial to answer "did this skill edit make the agent better or worse"
-on the real CLIs, with code-graded cases and a statistical verdict. Choose
+Choose seatrial to answer "did this change to the agent's setup make it better
+or worse", whether the change is a skill, an instruction file, an MCP server, or
+the model, on the real CLIs, with code-graded cases and a statistical verdict. Choose
 `claude plugin eval` to check that a plugin helps compared with no plugin, inside
 Claude Code. Choose promptfoo when your evals already live in promptfoo or need
 model-graded rubrics. Choose Inspect for benchmark-scale runs in sandboxes or
@@ -98,7 +117,7 @@ seatrial runs on macOS and Linux. Windows is not supported; use WSL.
 ## Quickstart
 
 ```sh
-cd my-skills-project
+cd my-project
 seatrial init            # detect skills, write seatrial.toml and an example case
 seatrial doctor          # check Python, Git, the configuration, cases, and host CLIs
 seatrial list
@@ -120,13 +139,13 @@ With `--yes` or without a terminal, it uses the detected values. See
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/otaviobarros/seatrial/main/docs/images/workflow-dark.svg">
-  <img alt="Diagram of the seatrial workflow in six steps: case, noise, compare, read, gate, track. Compare and read repeat for each skill edit; the noise measurement repeats when a case, the model, or the CLI changes." src="https://raw.githubusercontent.com/otaviobarros/seatrial/main/docs/images/workflow-light.svg">
+  <img alt="Diagram of the seatrial workflow in six steps: case, noise, compare, read, gate, track. Compare and read repeat for each edit to the setup; the noise measurement repeats when a case, the model, or the CLI changes." src="https://raw.githubusercontent.com/otaviobarros/seatrial/main/docs/images/workflow-light.svg">
 </picture>
 
 <details>
 <summary>The six steps in text</summary>
 
-1. **Case.** Write one case per behavior you want the skill to keep or gain,
+1. **Case.** Write one case per behavior you want the agent to keep or gain,
    and check it with one trial:
 
    ```sh
@@ -134,7 +153,7 @@ With `--yes` or without a terminal, it uses the detected values. See
    seatrial run --case my-skill-001 --n 1
    ```
 
-2. **Noise.** Compare the current skills with themselves. The run is labelled
+2. **Noise.** Compare the current setup with itself. The run is labelled
    `a/a`; a case that still gets `improved` or `regressed` is `noisy`, and
    needs a fix before you trust its verdicts:
 
@@ -142,8 +161,10 @@ With `--yes` or without a terminal, it uses the detected values. See
    seatrial compare --base main --head main --n 10
    ```
 
-3. **Compare.** Edit the skill, then compare the edit with `main`, reading each
-   change against the A/A run from step 2:
+3. **Compare.** Edit the setup, a skill, an instruction file, or an MCP
+   configuration, then compare the edit with `main`, reading each change
+   against the A/A run from step 2. Pass arm names instead of revisions when
+   the arms are named in `seatrial.toml`:
 
    ```sh
    seatrial compare --base main --n 10 --noise-floor RUN_DIR
@@ -164,7 +185,8 @@ With `--yes` or without a terminal, it uses the detected values. See
 
 6. **Track.** Each night, run every case on the model people use and keep the
    history. `seatrial trend` shows each case's pass rate across runs and marks
-   when the skill, the case, the model, or the CLI changed.
+   when the arm's skills, instruction files, MCP servers, the case, the model,
+   or the CLI changed.
 
 Measure the noise again when you add or change a case, or move to another model
 or CLI version. [Continuous integration](https://github.com/otaviobarros/seatrial/blob/main/docs/ci.md)
@@ -196,7 +218,8 @@ For agents and CI, read [using seatrial from an agent](https://github.com/otavio
 ## Agent skill
 
 [`skills/seatrial`](https://github.com/otaviobarros/seatrial/blob/main/skills/seatrial/SKILL.md) teaches an agent to set up seatrial,
-write cases, run and compare within a budget, and read the results. Install it with
+write cases, choose the arms for a skill, instruction file, MCP, or model
+change, run and compare within a budget, and read the results. Install it with
 the [skills](https://skills.sh) CLI:
 
 ```sh
@@ -226,6 +249,8 @@ JSON keeps the arm name with `revisions.<arm>.name` set to `NONE`. A `NONE`
 trial that loads any skill gets status `contaminated` and is not graded. `NONE`
 is reserved: it cannot name a Git ref. Hosts that cannot run without a plugin
 reject it.
+
+### Arms
 
 An arm is a named setup in `seatrial.toml`. Name the revisions you compare
 often, and pass the names instead of revisions:
@@ -278,6 +303,8 @@ Each case and host gets a verdict, and the report says the arms differ only in
 model. A trial whose host reports a different model than the one requested is
 marked `wrong_model` and left out. See
 [compare two models](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md#compare-two-models).
+
+### Select cases
 
 Selectors combine and repeat: `--case ID`, `--skill NAME`, `--rule ID`,
 `--suite capability|regression`, `--host NAME`, `--changed REF`. Cases marked `holdout = true` run

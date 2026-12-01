@@ -168,10 +168,10 @@ jobs:
           max-cost-usd: "2"
 
       - name: Comment on the pull request
-        if: always() && steps.seatrial.outputs.comment-file != ''
+        if: always() && env.SEATRIAL_COMMENT != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMENT: ${{ steps.seatrial.outputs.comment-file }}
+          COMMENT: ${{ env.SEATRIAL_COMMENT }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           [ -s "$COMMENT" ] || exit 0
@@ -185,6 +185,8 @@ release from PyPI. For a fixed version, pin a release tag such as `@v0.5.0` or
 a commit SHA.
 
 <!-- x-release-please-end -->
+
+The action ships from seatrial 0.6.0 on; the `v0` tag exists from that release.
 
 For Codex CLI, sign in from `OPENAI_API_KEY` before the action, as
 [Sign in with an API key](#sign-in-with-an-api-key) shows, and keep
@@ -242,7 +244,9 @@ directory, and sets the job result from seatrial's exit code:
 | 2 or 3, a usage or configuration error | Fails | None; read the Evaluate step's log |
 
 Pin the workflow to a release tag or commit SHA, and set `seatrial-version` to
-the same release, so the CLI accepts the options the workflow passes:
+the same release, so the CLI accepts the options the workflow passes. From
+0.6.0 on, the workflow runs the action at `v0` by default; set `action-ref` to
+the workflow's tag as well to pin both:
 
 <!-- x-release-please-start-version -->
 
@@ -308,7 +312,8 @@ trial at a time can outlast `limits.max_minutes` and `timeout-minutes`. Raise
 
 | Input | Default | Meaning |
 |---|---|---|
-| `action-ref` | the workflow's release tag | Ref of `otaviobarros/seatrial` whose action runs the evaluation; keep the default so the two match |
+| `action-ref` | `v0`, or `main` before `v0` exists | Ref of the action that runs the evaluation; set it to the workflow's tag to pin both |
+| `action-repository` | `otaviobarros/seatrial` | Repository that `action-ref` names, such as a fork's own for its CI |
 | `seatrial-version` | latest | Version from PyPI; match the workflow's tag |
 | `seatrial-package` | none | pip requirement installed instead, such as a Git URL; a relative path resolves against the checkout |
 | `python-version` | `3.12` | Python for seatrial |

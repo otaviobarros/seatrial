@@ -12,9 +12,13 @@ on:
         type: string
         default: ""
       action-ref:
-        description: Ref of otaviobarros/seatrial whose action runs the evaluation; a release tag keeps the two in step
+        description: Ref whose action runs the evaluation; empty uses v0, or main before v0 exists. Pin it with the workflow's tag
         type: string
-        default: v0.5.0 # x-release-please-version
+        default: ""
+      action-repository:
+        description: Repository whose action runs the evaluation; a fork's own CI passes its repository with action-ref
+        type: string
+        default: otaviobarros/seatrial
       seatrial-package:
         description: pip requirement installed instead of the PyPI version, such as . or a Git URL
         type: string
@@ -165,11 +169,30 @@ jobs:
 
       # A reusable workflow cannot name its own ref in `uses:`, so check the action out at
       # action-ref. Git ignores the folder, so --changed and the worktree arm never see it.
+      # Release-please cannot bump a pin in this file: the default token may not write
+      # workflow files. So the default follows the major tag that the release workflow moves.
+      - name: Choose the action ref
+        id: action
+        working-directory: ${{ github.workspace }}
+        env:
+          REF: ${{ inputs.action-ref }}
+          REPOSITORY: ${{ inputs.action-repository }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REF" ]; then
+            REF=main
+            if git ls-remote --exit-code --tags "$SERVER/$REPOSITORY.git" refs/tags/v0 > /dev/null; then
+              REF=v0
+            fi
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
       - name: Check out the seatrial action
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          repository: otaviobarros/seatrial
-          ref: ${{ inputs.action-ref }}
+          repository: ${{ inputs.action-repository }}
+          ref: ${{ steps.action.outputs.ref }}
           path: .seatrial-action
           persist-credentials: false
 
@@ -191,6 +214,13 @@ jobs:
             fi
             echo "$line" >> "$GITHUB_ENV"
           done <<< "$VARIABLES"
+
+      # The setup script gets python-version on PATH, as it did before the action took over the install.
+      - name: Set up Python
+        if: inputs.setup != '' && inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
 
       - name: Install host CLIs
         if: inputs.setup != ''

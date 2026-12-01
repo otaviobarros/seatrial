@@ -75,6 +75,7 @@ jobs:
     uses: ./.github/workflows/seatrial.yml
     with:
       action-ref: ${{ github.sha }}
+      action-repository: ${{ github.repository }}
       seatrial-package: .
       working-directory: tests/ci-project
       base-ref: HEAD
@@ -89,6 +90,7 @@ jobs:
     uses: ./.github/workflows/seatrial.yml
     with:
       action-ref: ${{ github.sha }}
+      action-repository: ${{ github.repository }}
       seatrial-package: .
       working-directory: tests/ci-project
       base-ref: HEAD

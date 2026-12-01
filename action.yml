@@ -110,7 +110,8 @@ runs:
         PACKAGE: ${{ inputs.seatrial-package }}
       run: |
         set -euo pipefail
-        "${PYTHON:-python3}" -m venv "$RUNNER_TEMP/seatrial-venv"
+        python=${PYTHON:-$(command -v python3 || command -v python)}
+        "$python" -m venv "$RUNNER_TEMP/seatrial-venv"
         if [ -n "$PACKAGE" ]; then
           requirement=$PACKAGE
         elif [ -n "$VERSION" ] && [ "$VERSION" != latest ]; then
@@ -215,7 +216,8 @@ runs:
       run: |
         case "$STATUS" in
           0|5) exit 0 ;;
-          4) echo "::error::seatrial found a regression."; [ "$FAIL_ON_REGRESSION" = true ] && exit 4; exit 0 ;;
+          4) if [ "$FAIL_ON_REGRESSION" = true ]; then echo "::error::seatrial found a regression."; exit 4; fi
+             echo "::warning::seatrial found a regression."; exit 0 ;;
           1) echo "::error::seatrial stopped early or could not start, such as on a missing host CLI. Read the Evaluate step's log."; exit 1 ;;
           *) echo "::error::seatrial exited ${STATUS:-without a code}; read the Evaluate step's log."; exit 1 ;;
         esac

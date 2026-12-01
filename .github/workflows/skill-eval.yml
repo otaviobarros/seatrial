@@ -31,6 +31,7 @@ jobs:
       # The checkout's own seatrial, as the reusable workflow's dry-run job in ci.yml uses it.
       seatrial-package: .
       action-ref: ${{ github.sha }}
+      action-repository: ${{ github.repository }}
       setup: npm install -g @anthropic-ai/claude-code
       hosts: claude
       models: claude=claude-haiku-5-5

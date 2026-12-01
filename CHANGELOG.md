@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.0](https://github.com/otaviobarros/seatrial/compare/v0.5.0...v0.6.0) (2026-12-01)
+
+
+### Features
+
+* add runnable examples per use case and `init --example` ([#75](https://github.com/otaviobarros/seatrial/issues/75)) ([097b2d1](https://github.com/otaviobarros/seatrial/commit/097b2d1f235dcf1924f401ec8f1cc23bc54cab26))
+* attach MCP servers to an arm with `mcp` in seatrial.toml ([#71](https://github.com/otaviobarros/seatrial/issues/71)) ([0cbe4f3](https://github.com/otaviobarros/seatrial/commit/0cbe4f34fe0e672c7070c24a588edf23f8cb3b9d))
+* compare two models on the same setup ([#72](https://github.com/otaviobarros/seatrial/issues/72)) ([f18677d](https://github.com/otaviobarros/seatrial/commit/f18677d75855b9af03f04e4b5a7a440d1e904ef8))
+* define compare arms as named setups in seatrial.toml ([#67](https://github.com/otaviobarros/seatrial/issues/67)) ([454f477](https://github.com/otaviobarros/seatrial/commit/454f4775735e11cb353928d7f2896b05f28ac3f3))
+* flag drift in seatrial trend and keep its summary readable at scale ([#74](https://github.com/otaviobarros/seatrial/issues/74)) ([1338e7d](https://github.com/otaviobarros/seatrial/commit/1338e7df1b94e42e06ad12db7482a1ea427b7e9b))
+* mount project instruction files in an arm ([#73](https://github.com/otaviobarros/seatrial/issues/73)) ([d96829f](https://github.com/otaviobarros/seatrial/commit/d96829fdad9ac64fd5878006c15a743559b7aab8))
+* publish the CI workflow as a GitHub Marketplace action ([#69](https://github.com/otaviobarros/seatrial/issues/69)) ([9c5fa8f](https://github.com/otaviobarros/seatrial/commit/9c5fa8fbab63f9627d3cd7488a5b787aced23717))
+
+
+### Bug Fixes
+
+* **doctor:** say user Claude skills cannot load in trials ([#70](https://github.com/otaviobarros/seatrial/issues/70)) ([5d9082f](https://github.com/otaviobarros/seatrial/commit/5d9082f499dff2392dd9f46c9c5885a93f98bddd))
+* let `seatrial init` set up a project without skills ([#79](https://github.com/otaviobarros/seatrial/issues/79)) ([e5bf244](https://github.com/otaviobarros/seatrial/commit/e5bf24450e4a9971686deee3769542d755e19670))
+
+
+### Documentation
+
+* position seatrial for agent setups, not only skills ([#77](https://github.com/otaviobarros/seatrial/issues/77)) ([3fd9480](https://github.com/otaviobarros/seatrial/commit/3fd948022db8824af3dfedfaacf51a2be2d7aaf8))
+
 ## [0.5.0](https://github.com/otaviobarros/seatrial/compare/v0.4.0...v0.5.0) (2026-11-27)
 
 

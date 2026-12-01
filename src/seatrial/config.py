@@ -166,23 +166,31 @@ def from_dict(data, root, file=None):
     return config
 
 
-def render(name, skills, layout, namespace, cases, hosts, models=None):
-    """The text of a new seatrial.toml; `init` writes it."""
+def render(name, skills, layout, namespace, cases, hosts, models=None, arms=''):
+    """The text of a new seatrial.toml; `init` writes it.
+
+    Without a namespace, the project has no skills: `arms` is the TOML of arms that turn skills off."""
+    if namespace is None:
+        folder = ['[skills]', '# This project has no skills: every arm below sets skills = false.',
+                  '# To evaluate skills later, point path at the folder that holds them.',
+                  f'path = {json.dumps(skills)}', f'layout = {json.dumps(layout)}', '']
+    else:
+        folder = ['[skills]', '# The folder under evaluation. Compare mounts it from Git revisions.',
+                  f'path = {json.dumps(skills)}',
+                  '# "plugin": a Claude Code plugin root with skills/. "skills": a folder of <name>/SKILL.md.',
+                  f'layout = {json.dumps(layout)}',
+                  '# Claude invokes skills as /<namespace>:<skill>.',
+                  f'namespace = {json.dumps(namespace)}', '']
     lines = ['# seatrial configuration. Paths are relative to this file.', '',
-             '[project]', f'name = {json.dumps(name)}', '',
-             '[skills]', '# The folder under evaluation. Compare mounts it from Git revisions.',
-             f'path = {json.dumps(skills)}',
-             '# "plugin": a Claude Code plugin root with skills/. "skills": a folder of <name>/SKILL.md.',
-             f'layout = {json.dumps(layout)}',
-             '# Claude invokes skills as /<namespace>:<skill>.',
-             f'namespace = {json.dumps(namespace)}', '',
+             '[project]', f'name = {json.dumps(name)}', '', *folder,
              '[cases]', f'path = {json.dumps(cases)}', f'hosts = {json.dumps(hosts)}',
              '# Folders added to sys.path for case.py imports, and files hashed into every case identity.',
              'python_path = []', 'identity_files = []', '',
              '[run]', 'n = 3', 'jobs = 1', 'timeout = 180', '']
     if models:
         lines += ['[hosts.models]', *(f'{h} = {json.dumps(m)}' for h, m in models.items()), '']
-    return '\n'.join(lines)
+    text = '\n'.join(lines)
+    return text + arms if arms else text
 
 
 _ACTIVE = None

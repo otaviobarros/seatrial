@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -100,6 +101,43 @@ class InitTests(unittest.TestCase):
             code, _, err = call('--config', str(root / config.FILENAME), 'compare', '--base', 'main', '--dry-run')
             self.assertEqual(code, cli.EXIT['usage'])
             self.assertIn('needs the skills folder in a Git checkout', err)
+
+    def test_init_in_a_skills_project_writes_the_same_config_as_before(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / 'greeter'
+            (root / 'skills/greet').mkdir(parents=True)
+            (root / 'skills/greet/SKILL.md').write_text('---\nname: greet\ndescription: Greets.\n---\n')
+            (root / 'AGENTS.md').write_text('# Rules\n')  # Skills win; instruction files do not matter.
+            code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--host', 'claude', '--json')
+            self.assertEqual(code, 0, err)
+            self.assertEqual((json.loads(out)['setup'], json.loads(out)['arms']), ('skills', []))
+            self.assertEqual((root / config.FILENAME).read_text(), '''# seatrial configuration. Paths are relative to this file.
+
+[project]
+name = "greeter"
+
+[skills]
+# The folder under evaluation. Compare mounts it from Git revisions.
+path = "skills"
+# "plugin": a Claude Code plugin root with skills/. "skills": a folder of <name>/SKILL.md.
+layout = "skills"
+# Claude invokes skills as /<namespace>:<skill>.
+namespace = "greeter"
+
+[cases]
+path = "evals/cases"
+hosts = ["claude"]
+# Folders added to sys.path for case.py imports, and files hashed into every case identity.
+python_path = []
+identity_files = []
+
+[run]
+n = 3
+jobs = 1
+timeout = 180
+''')
+            self.assertTrue((root / 'evals/cases/greet/greet-smoke-001/case.py').is_file())
+
 
     def test_find_skills_looks_inside_dot_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -398,6 +436,98 @@ class CommandTests(ProjectCase, unittest.TestCase):
             code, _, err = call('list')
         self.assertEqual(code, cli.EXIT['config'])
         self.assertIn('seatrial init', err)
+
+
+
+FAKE_HOST = Path(__file__).resolve().parent / 'fake-host'
+
+
+def git_project(root, files):
+    """A Git project with files committed, and no skills."""
+    root.mkdir(parents=True)
+    for name, text in files.items():
+        (root / name).write_text(text)
+    for argv in (['init', '-q'], ['add', '-A'],
+                 ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'Initial', '--allow-empty']):
+        subprocess.run(['git', '-C', str(root), *argv], check=True, capture_output=True)
+    return root
+
+
+class InitWithoutSkillsTests(unittest.TestCase):
+    """`init` in a project with no SKILL.md writes arms that turn skills off."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(config.deactivate)
+        self.tmp = Path(self._tmp.name).resolve()
+        state = mock.patch.dict(os.environ, {'SEATRIAL_STATE': str(self.tmp / 'state')})
+        state.start()
+        self.addCleanup(state.stop)
+
+    def init(self, root, *argv):
+        code, out, err = call('--config', str(root / config.FILENAME), 'init', '--json', *argv)
+        self.assertEqual(code, 0, out + err)
+        return json.loads(out)
+
+    def doctor(self, root):
+        code, out, _ = call('--config', str(root / config.FILENAME), 'doctor', '--no-probe', '--json')
+        self.assertEqual(code, 0, out)
+        return {c['check']: c for c in json.loads(out)['checks']}
+
+    def test_agents_md_project_gets_instruction_arms_that_doctor_and_compare_accept(self):
+        root = git_project(self.tmp / 'notes', {'AGENTS.md': '# Rules\n\nKeep a changelog.\n'})
+        result = self.init(root, '--yes')
+        self.assertEqual((result['setup'], result['arms'], result['files'], result['skills_found']),
+                         ('instructions', ['current', 'edited'], ['AGENTS.md'], []))
+        cfg = config.load(root / config.FILENAME)
+        self.assertEqual(cfg.arms, {'current': {'revision': 'HEAD', 'skills': False, 'files': ['AGENTS.md']},
+                                    'edited': {'revision': 'WORKTREE', 'skills': False, 'files': ['AGENTS.md']}})
+        self.assertEqual(cfg.skills, root)
+        self.assertIn('claude reads none of AGENTS.md', result['note'])  # Claude Code reads CLAUDE.md.
+        checks = self.doctor(root)
+        self.assertEqual(checks['skills']['level'], 'ok')
+        case = (root / 'evals/cases/agent/agent-smoke-001/case.py').read_text()
+        self.assertNotIn('skill', case)
+        with mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'}):
+            code, out, err = call('--config', str(root / config.FILENAME), 'compare', '--base', 'current',
+                                  '--head', 'edited', '--host', 'claude', '--n', '2', '--json')
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(json.loads(out)['regressed'], [], out)
+
+    def test_a_project_without_instruction_files_gets_bare_arms_and_a_note(self):
+        root = git_project(self.tmp / 'bare', {'README.md': '# Bare\n'})
+        result = self.init(root, '--yes', '--host', 'codex')
+        self.assertEqual((result['setup'], result['files']), ('none', []))
+        self.assertIn('no instruction files found', result['note'])
+        cfg = config.load(root / config.FILENAME)
+        self.assertEqual(sorted(cfg.arms), ['current', 'edited'])
+        self.assertTrue(all('files' not in arm and arm['skills'] is False for arm in cfg.arms.values()))
+        self.doctor(root)
+
+    def test_on_a_terminal_the_user_picks_mcp_or_model_arms(self):
+        for chosen, head, key in (('mcp', 'edited', 'mcp'), ('model', 'upgraded', 'model')):
+            with self.subTest(chosen):
+                root = git_project(self.tmp / chosen, {'AGENTS.md': '# Rules\n', 'CLAUDE.md': '@AGENTS.md\n'})
+                with mock.patch.object(setup.ui, 'choose', return_value=chosen), \
+                        mock.patch.object(setup.ui, 'ask', side_effect=lambda question, default: default), \
+                        mock.patch.object(setup.ui, 'choose_many', return_value=['claude', 'codex']), \
+                        mock.patch.object(setup.ui, 'confirm', return_value=True), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    result = setup.init(root, prompt=True)
+                self.assertEqual((result['setup'], result['arms']), (chosen, ['current', head]))
+                text = (root / config.FILENAME).read_text()
+                cfg = config.load(root / config.FILENAME)
+                for arm in cfg.arms.values():
+                    self.assertEqual((arm['revision'], arm['skills'], arm['files']),
+                                     ('WORKTREE', False, ['AGENTS.md', 'CLAUDE.md']))
+                if chosen == 'model':
+                    self.assertEqual(set(cfg.arms['upgraded']['model']), {'claude', 'codex'})
+                    self.assertIn('set the newer model', result['note'])
+                else:
+                    self.assertIn('# mcp = "mcp/edited.json"', text)
+                    self.assertIn('set mcp in each arm', result['note'])
+                self.doctor(root)
 
 
 if __name__ == '__main__':

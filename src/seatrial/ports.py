@@ -69,10 +69,12 @@ EVIDENCE_KEYS = {
 # Keys an adapter returns only when its trace shows them. Graders treat a missing key
 # as "not recorded", which differs from an empty list.
 OPTIONAL_EVIDENCE_KEYS = {
-    'tools': list,            # tool calls in call order, each {"name": str, "input": dict}; stub MCP
-                              # calls also carry "server": str
-    'mcp_calls': list,        # calls the case's stub MCP servers logged, in log order per server
+    'tools': list,            # tool calls in call order, each {"name": str, "input": dict}; calls to a
+                              # stub or arm MCP server also carry "server": str
+    'mcp_calls': list,        # calls the case's stub MCP servers, and arm servers that log, recorded,
+                              # in log order per server
     'tool_errors': int,       # tool results the host marked as errors
+    'model': str,             # the model the host reports the session ran, such as claude-haiku-5-5
 }
 
 
@@ -119,6 +121,7 @@ class Trial:
     # Instruction files the arm mounted into the project, relative to it; None when the arm sets no
     # `files`. A list, even an empty one, asks the host to load project instruction files.
     instructions: list | None = None
+    servers: list = field(default_factory=list)  # the arm's MCP servers: {"name", "spec", "forward"}
     state: dict = field(default_factory=dict)  # adapter-private values
 
     @property
@@ -145,6 +148,17 @@ PASS_ENV = ('PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TERM', 'TZ', 'LANG', 'L
             'no_proxy', 'all_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
             # Version managers, so CLIs installed through shims still start.
             'MISE_*', 'ASDF_*', 'NVM_DIR', 'VOLTA_HOME', 'PNPM_HOME', 'BUN_INSTALL')
+
+
+def mcp_servers(trial):
+    """{name: (command, args, forward)} for every MCP server of a trial: the case's stubs, then the arm's.
+
+    forward names the variables a server reads from the trial environment; a host that gives
+    servers a filtered environment must pass them through."""
+    from seatrial import arm_mcp, stub_mcp
+    found = {name: (command, args, ()) for name, (command, args) in stub_mcp.launch(trial).items()}
+    found.update(arm_mcp.launch(trial))
+    return found
 
 
 def filter_environment(base, patterns):
@@ -178,7 +192,7 @@ class HostAdapter:
     usage_limit = USAGE_LIMIT
     auth_error = AUTH_ERROR
     supports_no_plugin = False  # True when prepare() and command() handle trial.plugin None.
-    supports_mcp = False  # True when prepare() and command() load the stub servers in trial.mcp.
+    supports_mcp = False  # True when prepare() and command() load every server in mcp_servers(trial).
     # Project instruction files the CLI reads, as glob patterns relative to the project. A pattern
     # without "/" matches the file name in any folder. `doctor` warns when an arm's `files` match none.
     instruction_files = ()
@@ -221,6 +235,24 @@ class HostAdapter:
     def release(self, trial, lock):
         """Remove private state. Return audit fields for the trial record."""
         return {}
+
+    def model_matches(self, requested, reported):
+        """Whether the model the host reported is the one the trial asked for.
+
+        Equal names match, and so do a requested alias and a reported full name that
+        dates it: `claude-haiku-5-5` matches `claude-haiku-5-5-20261101` and `claude-haiku-5-5[1m]`,
+        but not `claude-haiku-5-5-1`; and a dash-free alias such as `haiku` matches `claude-haiku-5-5`. Override it when a host reports names another way."""
+        # A context suffix such as [1m] names the window, not the model, on either side. Vertex dates
+        # a model with @ (claude-haiku-5-5@20261101) and Bedrock prefixes a provider (us.anthropic.).
+        def plain(name):
+            return re.sub(r'^(?:[a-z]{2,4}\.)?anthropic\.', '', name.lower().split('[')[0]).replace('@', '-')
+        requested, reported = plain(requested), plain(reported)
+        # Only a date (and a Bedrock version) may extend the name: claude-haiku-5 must not match
+        # claude-haiku-5-5, or a host that falls back to a newer model would pass as the one asked for.
+        if reported == requested or (reported.startswith(requested) and
+                                     re.fullmatch(r'-\d{8}(?:-v\d+(?::\d+)?)?', reported[len(requested):])):
+            return True
+        return '-' not in requested and requested in reported.split('-')
 
     def doctor_checks(self):
         """Isolation notes for `seatrial doctor`: a list of `doctor_check(...)` dicts, such as

@@ -1,12 +1,15 @@
 """Compare arms: the setup each side of a run measures.
 
 An arm is a named setup from `[arms.<name>]` in seatrial.toml, or an unnamed one built
-from a bare revision given on the command line. A setup holds a `revision`, and optionally
-`skills = false` (mount no skills) and `files` (instruction files copied into each trial
-project from the revision). Every field the arm leaves unset inherits the run's defaults,
-so two arms differ only where the user says. Records, summaries, and the trend history
-key on the arm's key: its name, or its role (`base`, `head`, or `run`) when it has none,
-so a run with bare revisions keeps the keys it always had.
+from a bare revision given on the command line. A setup holds a `revision` and, optionally,
+`skills = false` (mount no skills), `files` (instruction files copied into each trial project
+from the revision), and `mcp`: a configuration file of MCP servers the arm's trials get (see arm_mcp.py), or false
+for none. A `model` table, {host: model}, overrides the run's model for those hosts only,
+so two arms on one revision with different models compare the models. Every field the arm
+leaves unset inherits the run's defaults, so two arms differ only where the user says.
+Records, summaries, and the trend history key on the arm's key: its name, or
+its role (`base`, `head`, or `run`) when it has none, so a run with bare revisions keeps
+the keys it always had.
 """
 from pathlib import Path, PurePosixPath
 import re
@@ -15,8 +18,10 @@ from seatrial import config
 from seatrial.workspace import NONE, WORKTREE, arm_files, check_revision
 
 # Fields of a setup, in the order --dry-run prints them. Every field feeds the trend markers.
-FIELDS = ('revision', 'skills', 'files')
+FIELDS = ('revision', 'skills', 'files', 'mcp', 'model')
 REQUIRED = ('revision',)
+# Fields whose value is a table of host names to strings, such as model = { claude = "..." }.
+HOST_TABLES = ('model',)
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 # Names an arm cannot take: the role keys, the revision words a bare value means, and HEAD,
 # which every checkout has and `compare --base HEAD` relies on.
@@ -40,15 +45,27 @@ def validate(arms, where):
         for key in REQUIRED:
             if key not in setup:
                 raise config.ConfigError(f'{where}: arms.{name}.{key} is required')
-        revision = setup['revision']
-        if not isinstance(revision, str) or not revision:
-            raise config.ConfigError(f'{where}: arms.{name}.revision must be a non-empty string')
-        if 'skills' in setup and not isinstance(setup['skills'], bool):
-            raise config.ConfigError(f'{where}: arms.{name}.skills must be true or false')
-        found[name] = dict(setup)
+        for key, value in setup.items():
+            if key == 'mcp':
+                if value is not False and (not isinstance(value, str) or not value):
+                    raise config.ConfigError(f'{where}: arms.{name}.mcp must be the path of an MCP '
+                                             'configuration file, or false for no servers')
+            elif key == 'skills':
+                if not isinstance(value, bool):
+                    raise config.ConfigError(f'{where}: arms.{name}.skills must be true or false')
+            elif key == 'files':
+                _files(value, f'{where}: arms.{name}.files')
+            elif key in HOST_TABLES:
+                if not isinstance(value, dict) or not value or not all(
+                        isinstance(v, str) and v for v in value.values()):
+                    raise config.ConfigError(f'{where}: arms.{name}.{key} must be a table of host names to '
+                                             f'non-empty strings, such as {{ claude = "..." }}')
+            elif not isinstance(value, str) or not value:
+                raise config.ConfigError(f'{where}: arms.{name}.{key} must be a non-empty string')
+        found[name] = {key: dict(value) if isinstance(value, dict) else value for key, value in setup.items()}
         if 'files' in setup:
             found[name]['files'] = _files(setup['files'], f'{where}: arms.{name}.files')
-            if revision == NONE and found[name]['files']:
+            if setup['revision'] == NONE and found[name]['files']:
                 raise config.ConfigError(f'{where}: arms.{name}.files needs a revision to take the files from, '
                                          f'not {NONE}; set skills = false to mount the files without skills')
     return found
@@ -104,11 +121,15 @@ def resolve(value, role, cfg=None):
     revision and builds an unnamed arm."""
     cfg = cfg or config.current()
     if value in cfg.arms:
-        setup = {'name': value, 'role': role, **cfg.arms[value]}
+        setup = {'name': value, 'role': role, **{k: dict(v) if isinstance(v, dict) else v
+                                                  for k, v in cfg.arms[value].items()}}
         try:
             check_revision(setup['revision'])
             if setup.get('files'):
                 arm_files(setup['revision'], setup['files'])
+            if setup.get('mcp'):
+                from seatrial import arm_mcp
+                arm_mcp.read(setup)
         except ValueError as error:
             raise ValueError(f'arm {value!r}: {error}') from None
         return setup
@@ -135,26 +156,51 @@ def keyed(setups):
 def fields(setup):
     """The resolved setup without its name and role: what the arm runs. Trend compares this.
 
-    Optional fields appear only when the arm sets them, so an arm that sets none keeps the
-    setup it had before those fields existed; `skills = true` is the default, so it is left out too."""
-    return {'revision': setup.get('revision'),
-            **{key: setup[key] for key in FIELDS[1:] if key in setup and not (key == 'skills' and setup[key] is True)}}
+    Fields the arm leaves unset, the default `skills = true`, and `mcp = false` are left out, so
+    a setup recorded before a field existed compares equal to one recorded after. `skills = false`
+    and `files = []` stay: they change what the trials run."""
+    return {key: setup[key] for key in FIELDS if _set(key, setup.get(key))}
 
 
-def _text(value):
-    if isinstance(value, bool):
-        return str(value).lower()
-    if isinstance(value, list):
-        return ','.join(value) or 'none'
-    return str(value)
+def _set(key, value):
+    if key == 'skills':
+        return value is False
+    if key == 'files':
+        return value is not None
+    return value not in (None, False)
+
+
+def with_model(setup, override):
+    """The setup with {host: model} from --base-model or --head-model laid over its own model table."""
+    if not override:
+        return setup
+    return {**setup, 'model': {**(setup.get('model') or {}), **override}}
+
+
+def models(setup, defaults):
+    """{host: model} an arm runs: its own model table over the run's models, for the run's hosts."""
+    own = setup.get('model') or {}
+    return {host: own.get(host) or model for host, model in defaults.items()}
 
 
 def describe(setup):
-    """One line for --dry-run, such as `revision=main files=AGENTS.md`."""
-    return ' '.join(f'{key}={_text(value)}' for key, value in fields(setup).items() if value is not None)
+    """One line for --dry-run, such as `revision=main files=AGENTS.md model=claude:claude-haiku-5-5`."""
+    def text(value):
+        if isinstance(value, dict):
+            return ','.join(f'{host}:{model}' for host, model in value.items())
+        if isinstance(value, bool):
+            return str(value).lower()
+        if isinstance(value, list):
+            return ','.join(value) or 'none'
+        return value
+    return ' '.join(f'{key}={text(value)}' for key, value in fields(setup).items())
 
 
 def pair(summary):
-    """(base key, head key) of a two-arm run, else None. `arms` lists the base arm first."""
+    """(base key, head key) of a two-arm compare, else None. `arms` lists the base arm first.
+
+    A run that measures several models keeps one arm per model; its arms are not a pair."""
     found = list(summary.get('arms') or ())
+    if any(s.get('role') == 'run' for s in (summary.get('setups') or {}).values()):
+        return None
     return tuple(found) if len(found) == 2 else None

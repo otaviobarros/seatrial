@@ -1,8 +1,8 @@
 """Claude Code adapter: `claude -p --output-format stream-json` with an inline plugin.
 
-Isolation: no setting sources, no MCP servers except the case's stubs, no session
-persistence, a sandbox that denies network and reads of the evaluated project, and a fixed
-tool list that adds only the stubs' tools. Scheduling tools
+Isolation: no setting sources, no MCP servers except the case's stubs and the arm's
+servers, no session persistence, a sandbox that denies network and reads of the evaluated
+project, and a fixed tool list that adds only those servers' tools. Scheduling tools
 (ScheduleWakeup, CronCreate, Monitor) are not offered, so a trial cannot schedule
 extra turns after its report. Background tasks are disabled: an auto-backgrounded
 shell command kept the CLI alive after its final result until the trial timed out. The plugin loads from a mounted copy with --plugin-dir;
@@ -31,8 +31,8 @@ import shutil
 import subprocess
 import sys
 
-from seatrial.ports import HostAdapter, doctor_check, new_evidence, user_files
-from seatrial import config, stub_mcp, ui
+from seatrial.ports import HostAdapter, doctor_check, mcp_servers, new_evidence, user_files
+from seatrial import config, ui
 
 TOOLS = 'Read,Write,Edit,Glob,Grep,Skill,Agent,Bash'
 EDIT_TOOLS = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'}
@@ -94,6 +94,14 @@ class Claude(HostAdapter):
     pass_env = ('ANTHROPIC_*', 'CLAUDE_CODE_*', 'CLAUDE_CONFIG_DIR', 'AWS_*', 'CLOUD_ML_REGION',
                 'GOOGLE_APPLICATION_CREDENTIALS', 'VERTEX_REGION_*')
 
+    # Aliases whose model depends on the account or the plan mode, so no reported name contradicts them.
+    UNPINNED_ALIASES = ('default', 'opusplan')
+
+    def model_matches(self, requested, reported):
+        if requested.lower().split('[')[0] in self.UNPINNED_ALIASES:
+            return True
+        return super().model_matches(requested, reported)
+
     def version(self):
         try:
             return subprocess.run(['claude', '--version'], capture_output=True, text=True,
@@ -106,12 +114,12 @@ class Claude(HostAdapter):
 
     def prepare(self, trial):
         servers = {name: {'type': 'stdio', 'command': command, 'args': args}
-                   for name, (command, args) in stub_mcp.launch(trial).items()}
+                   for name, (command, args, _) in mcp_servers(trial).items()}  # Servers inherit the CLI's environment.
         (trial.directory / 'mcp.json').write_text(json.dumps({'mcpServers': servers}) + '\n')
         return trial.plugin
 
     def command(self, trial):
-        allowed = ','.join([TOOLS, *(f"mcp__{stub['name']}" for stub in trial.mcp)])
+        allowed = ','.join([TOOLS, *(f'mcp__{name}' for name in mcp_servers(trial))])
         settings = {'sandbox': {'enabled': True, 'allowUnsandboxedCommands': False,
                                 'network': {'allowedDomains': []},
                                 'filesystem': {'denyRead': [str(config.current().root)]}}}
@@ -241,6 +249,8 @@ def parse_stream(path, project='.', prompt=''):
         parent = event.get('parent_tool_use_id')
         if kind == 'system' and event.get('subtype') == 'init':
             slash = set(event.get('slash_commands') or [])
+            if isinstance(event.get('model'), str) and event['model']:
+                out['model'] = event['model']
         elif kind == 'assistant':
             if parent:
                 traced.add(parent)

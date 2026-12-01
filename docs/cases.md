@@ -55,7 +55,9 @@ sees each tool as `mcp__<name>__<tool>` on both hosts. `responses` is a path ins
 the case folder; a change to the file changes the case identity. A trial loads only
 the declared stubs: Claude keeps `--strict-mcp-config` and allows `mcp__<name>`,
 and Codex gets `-c mcp_servers.<name>` overrides with tool approval set to
-`approve`.
+`approve`. The same stub can also serve every trial of one arm, so a compare can
+measure the tools against none; see [MCP servers per arm](configuration.md#mcp-servers-per-arm).
+A case stub and an arm server cannot share a name.
 
 The response file maps each tool name to its description, input schema, and
 canned responses:
@@ -230,7 +232,8 @@ and `terminal`. The Claude and Codex adapters also return `tools` and
 
 `tools` lists every tool call in call order as `{"name": ..., "input": {...}}`,
 with delegated sessions' calls where they ran. Calls to a
-[stub MCP server](#stub-mcp-servers) also carry `"server"`. Names come from the host: Claude
+[stub MCP server](#stub-mcp-servers) or an arm's
+[MCP server](configuration.md#mcp-servers-per-arm) also carry `"server"`. Names come from the host: Claude
 reports `Bash`, `Read`, `Edit`, and `mcp__<server>__<tool>`; Codex reports
 `shell`, `apply_patch`, `web_search`, its collaboration tools such as `wait`, and
 `mcp__<server>__<tool>`.

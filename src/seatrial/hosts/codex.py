@@ -2,8 +2,8 @@
 
 Isolation: each trial gets its own CODEX_HOME holding a copy of the login, and its
 own HOME, so user configuration and user-level skills (~/.agents) never load. The only
-MCP servers are the case's stubs: `--ignore-user-config` skips config.toml, so they come
-in as `-c mcp_servers.<name>` overrides. The plugin is copied to `<project>/.agents`,
+MCP servers are the case's stubs and the arm's servers: `--ignore-user-config` skips
+config.toml, so they come in as `-c mcp_servers.<name>` overrides. The plugin is copied to `<project>/.agents`,
 where Codex discovers project skills; the NONE revision copies nothing. Codex reads
 AGENTS.md from the project, so instruction files an arm mounts load as they would in a
 checkout; the private CODEX_HOME keeps the user's AGENTS.md out. The sandbox
@@ -22,8 +22,8 @@ import shlex
 import shutil
 import subprocess
 
-from seatrial import stub_mcp, ui
-from seatrial.ports import HostAdapter, doctor_check, new_evidence, user_files
+from seatrial import ui
+from seatrial.ports import HostAdapter, doctor_check, mcp_servers, new_evidence, user_files
 from seatrial.workspace import state
 
 
@@ -101,9 +101,11 @@ class Codex(HostAdapter):
     @staticmethod
     def _stubs(trial):
         flags = []
-        for name, (command, args) in stub_mcp.launch(trial).items():
+        for name, (command, args, forward) in mcp_servers(trial).items():
             flags += ['-c', f'mcp_servers.{name}.command=' + json.dumps(command),
                       '-c', f'mcp_servers.{name}.args=' + json.dumps(args),
+                      # Codex starts servers with a few default variables; forward the ones the arm reads.
+                      *(['-c', f'mcp_servers.{name}.env_vars=' + json.dumps(list(forward))] if forward else []),
                       # With approval_policy never, a tool that needs approval is refused.
                       '-c', f'mcp_servers.{name}.default_tools_approval_mode="approve"']
         return flags

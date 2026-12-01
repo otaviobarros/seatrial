@@ -7,6 +7,7 @@
   seatrial new-case --skill S --id NAME-001
   seatrial run [--rev REV] [selectors] [options]
   seatrial compare --base REV [--head REV] [selectors] [options]
+  seatrial compare --base REV --head REV --base-model HOST=MODEL --head-model HOST=MODEL
   seatrial runs                 list retained run directories
   seatrial report [RUN_DIR|latest]
   seatrial regrade [RUN_DIR|latest]
@@ -24,7 +25,7 @@ import json
 from pathlib import Path
 import sys
 
-from seatrial import __version__, arms, config, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, config, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS
@@ -74,7 +75,9 @@ def add_run_options(parser):
     add_selectors(parser)
     parser.add_argument('--n', type=int, default=None, help='Trials per case, host, and arm (default from config)')
     parser.add_argument('--model', action='append', default=[], metavar='HOST=MODEL',
-                        help='Model for one host; defaults to [hosts.models] or the adapter default')
+                        help='Model for one host, for every arm without a model of its own; defaults to '
+                             '[hosts.models] or the adapter default. `run` takes a comma-separated list, such as '
+                             'HOST=A,B, and reports each model without a verdict')
     parser.add_argument('--effort', default=None, help='Override every case effort')
     parser.add_argument('--trigger', choices=case_index.TRIGGERS, default=None,
                         help='Override every case trigger: explicit invokes the skill, auto sends the request alone')
@@ -157,6 +160,10 @@ def build_parser():
                       help='Arm before the change: an arm name from seatrial.toml, a revision such as main, '
                            'or NONE for no skill')
     pair.add_argument('--head', default=WORKTREE, help='Arm after the change: an arm name or a revision (default: WORKTREE)')
+    pair.add_argument('--base-model', action='append', default=[], metavar='HOST=MODEL',
+                      help="Model for one host on the base arm; overrides the arm's model and --model; repeatable")
+    pair.add_argument('--head-model', action='append', default=[], metavar='HOST=MODEL',
+                      help="Model for one host on the head arm; overrides the arm's model and --model; repeatable")
     pair.add_argument('--sequential', action='store_true',
                       help='Run trials in batches and stop each case once its verdict is clear')
     pair.add_argument('--looks', default=None, metavar='N,N,...',
@@ -297,14 +304,55 @@ def command_new_case(parser, args):
     return EXIT['ok']
 
 
-def parse_models(parser, values, hosts):
-    models = {h: registry.model(h) for h in hosts}
+def parse_models(parser, values, hosts, lists=False, flag='--model'):
+    """{host: [model, ...]} from HOST=MODEL values over the configured models; lists allows HOST=A,B."""
+    models, given = {h: [registry.model(h)] for h in hosts}, set()
+    for value in values:
+        host, _, text = value.partition('=')
+        names = [name.strip() for name in text.split(',')]
+        if host not in hosts or not text or not all(names):
+            parser.error(f'{flag} {value!r}: use HOST=MODEL for one of {", ".join(hosts)}')
+        if len(names) > 1 and not lists:
+            parser.error(f'{flag} {value!r}: compare takes one model per host on each arm; set the arms\' models '
+                         'with --base-model and --head-model, or a model table under [arms.<name>]')
+        # On run, repeating a host adds its models; elsewhere the last value wins, as before.
+        earlier = models[host] if lists and host in given else []
+        models[host] = list(dict.fromkeys(earlier + names))
+        given.add(host)
+    return models
+
+
+def model_overrides(parser, values, flag):
+    """{host: model} from --base-model or --head-model; hosts are checked once the plan knows them."""
+    found = {}
     for value in values:
         host, _, model = value.partition('=')
-        if host not in hosts or not model:
-            parser.error(f'--model {value!r}: use HOST=MODEL for one of {", ".join(hosts)}')
-        models[host] = model
-    return models
+        if not host or not model or ',' in model:
+            parser.error(f'{flag} {value!r}: use HOST=MODEL, one model per value')
+        found[host] = model
+    return found
+
+
+def split_by_model(parser, setups, models):
+    """One arm per model when a run lists several models for a host; else the setups as given.
+
+    Return ({key: setup}, {key: [host]} or None). Each arm is keyed by its model and runs only
+    the hosts that model belongs to; a host with one model gets one arm too."""
+    if all(len(names) == 1 for names in models.values()):
+        return setups, None
+    (key, setup), = setups.items()
+    own = setup.get('model') or {}
+    clash = [h for h, names in models.items() if len(names) > 1 and h in own]
+    if clash:
+        parser.error(f'arm {setup["name"]!r} sets the model for {", ".join(clash)}; list several models for a '
+                     'host on a bare revision, or drop the host from the arm\'s model table')
+    split, arm_hosts = {}, {}
+    for host, names in models.items():
+        for name in names if host not in own else [own[host]]:
+            entry = split.setdefault(name, {**setup, 'model': {}})
+            entry['model'][host] = name
+            arm_hosts.setdefault(name, []).append(host)
+    return split, arm_hosts
 
 
 def resolve_options(parser, args):
@@ -347,9 +395,11 @@ def parse_looks(parser, args, values):
     return looks
 
 
-def plan(parser, args, revisions, setups=None):
-    """Validate a run request and return (cases, hosts, models, jobs, values)."""
-    setups = setups or {}
+def plan(parser, args, setups):
+    """Validate a run request and return (cases, hosts, setups, models, arm_hosts, jobs, values).
+
+    models is {host: model} for every arm without its own; setups may come back split by model."""
+    revisions = {key: setup['revision'] for key, setup in setups.items()}
     values = resolve_options(parser, args)
     values['looks'] = parse_looks(parser, args, values)
     args.effort = args.effort or config.current().defaults['effort']
@@ -374,46 +424,91 @@ def plan(parser, args, revisions, setups=None):
             stubbed = [c.id for c in chosen if c.mcp and host in c.hosts]
             if stubbed and not adapter.supports_mcp:
                 parser.error(f'{host} does not support stub MCP servers ([[mcp]] in {", ".join(stubbed)})')
+        for setup in setups.values():
+            for host in setup.get('model') or {}:
+                registry.get(host)  # An unknown host in an arm's model table is a usage error.
     except ValueError as error:
         parser.error(str(error))
-    models = parse_models(parser, args.model, hosts)
-    jobs = runner.schedule(chosen, hosts, list(revisions), values['n'])
+    listed = parse_models(parser, args.model, hosts, lists=args.command == 'run')
+    setups, arm_hosts = split_by_model(parser, setups, listed)
+    models = {host: names[0] for host, names in listed.items()}
+    jobs = runner.schedule(chosen, hosts, list(setups), values['n'], arm_hosts=arm_hosts)
     if not jobs:
         parser.error('no trial matches: the selected cases do not run on the selected hosts')
     if len(jobs) > values['max_runs']:
         parser.error(f'{len(jobs)} trials exceed --max-runs {values["max_runs"]}')
-    return chosen, hosts, models, jobs, values
+    return chosen, hosts, setups, models, arm_hosts, jobs, values
 
 
-def plan_view(jobs, models, revisions, trigger=None, setups=None):
-    bare = {arm: not arms.mounts_skills((setups or {}).get(arm) or {'revision': revision})
-            for arm, revision in revisions.items()}
-    return [{'case': j['case'].id, 'host': j['host'], 'model': models[j['host']], 'arm': j['arm'],
+def plan_view(jobs, setups, models, trigger=None):
+    revisions = {key: setup['revision'] for key, setup in setups.items()}
+    arm_models = {key: arms.models(setup, models) for key, setup in setups.items()}
+    return [{'case': j['case'].id, 'host': j['host'], 'model': arm_models[j['arm']][j['host']], 'arm': j['arm'],
              'revision': revisions[j['arm']], 'index': j['index'],
-             'trigger': runner.effective_trigger(trigger or j['case'].trigger, bare[j['arm']])}
+             'trigger': runner.effective_trigger(trigger or j['case'].trigger, not arms.mounts_skills(setups[j['arm']]))}
             for j in jobs]
 
 
-def resolve_arms(parser, values):
-    """Resolve (role, value) pairs to arms; return ({key: revision}, {key: setup}), or exit before any trial."""
+def resolve_arms(parser, values, overrides=None):
+    """Resolve (role, value) pairs to arms, with {role: {host: model}} laid over their models.
+
+    Return {key: setup}, or exit before any trial."""
+    overrides = overrides or {}
     try:
-        setups = arms.keyed([arms.resolve(value, role) for role, value in values])
+        setups = arms.keyed([arms.with_model(arms.resolve(value, role), overrides.get(role))
+                             for role, value in values])
     except ValueError as error:
         parser.error(str(error))
-    return {key: setup['revision'] for key, setup in setups.items()}, setups
+    return setups
+
+
+def check_arm_servers(parser, setups, chosen, hosts):
+    """Exit before any trial when an arm's MCP servers cannot run as configured."""
+    for key, setup in setups.items():
+        if not setup.get('mcp'):
+            continue
+        servers = arm_mcp.read(setup)[0]  # resolve() already read it once, so it parses.
+        for host in hosts:
+            if not registry.get(host).supports_mcp:
+                parser.error(f'{host} does not support MCP servers (arm {key}: mcp = {setup["mcp"]!r})')
+        for case in chosen:
+            clash = sorted({stub['name'] for stub in case.mcp} & set(servers))
+            if clash:
+                parser.error(f'arm {key}: MCP server {", ".join(clash)} has the name of a [[mcp]] stub in '
+                             f'case {case.id}; rename one of them')
+        missing = arm_mcp.unlisted(servers, arm_mcp.pass_patterns())
+        if missing:
+            parser.error(f'arm {key}: ' + '; '.join(f'server {name} reads {", ".join(variables)}'
+                                                    for name, variables in missing.items())
+                         + ', which [run] pass_env does not list, so the trial environment never holds them')
 
 
 def command_trials(parser, args, values):
-    revisions, setups = resolve_arms(parser, values)
-    chosen, hosts, models, jobs, values = plan(parser, args, revisions, setups)
+    overrides = {role: model_overrides(parser, getattr(args, f'{role}_model', None) or [], f'--{role}-model')
+                 for role in ('base', 'head')}
+    setups = resolve_arms(parser, values, overrides)
+    chosen, hosts, setups, models, arm_hosts, jobs, values = plan(parser, args, setups)
+    for role, found in overrides.items():  # A flag for a host the run leaves out would be silently ignored.
+        unused = sorted(set(found) - set(hosts))
+        if unused:
+            parser.error(f'--{role}-model names {", ".join(unused)}, which this run does not use '
+                         f'(hosts: {", ".join(hosts)})')
+    revisions = {key: setup['revision'] for key, setup in setups.items()}
+    check_arm_servers(parser, setups, chosen, hosts)
     # Read the A/A runs before any trial, so a wrong --noise-floor fails fast.
     args.noise_reference = noise_reference(parser, args.noise_floor) if getattr(args, 'noise_floor', None) else None
     if args.dry_run:
-        trials = plan_view(jobs, models, revisions, args.trigger, setups)
+        trials = plan_view(jobs, setups, models, args.trigger)
         lines = [f"{t['case']} {t['host']}:{t['model']} {t['arm']}={t['revision']} #{t['index']}"
                  + (' trigger=auto' if t['trigger'] == 'auto' else '') for t in trials]
+        per_model = {}
+        for t in trials:
+            per_model[f"{t['host']}:{t['model']}"] = per_model.get(f"{t['host']}:{t['model']}", 0) + 1
         lines = [f'arm {key}: {arms.describe(setup)}' for key, setup in setups.items()] + lines
-        data = {'dry_run': True, 'arms': list(setups), 'setups': setups, 'trials': trials, 'count': len(trials)}
+        if len(per_model) > len(hosts):  # Several models on one host: say how the plan splits.
+            lines += [ui.info(f'{name}: {ui.count(count, "trial")}') for name, count in per_model.items()]
+        data = {'dry_run': True, 'arms': list(setups), 'setups': setups, 'trials': trials, 'count': len(trials),
+                'per_model': per_model}
         if args.because is not None:
             data['selected_because'] = {c.id: args.because[c.id] for c in chosen}
             lines = [ui.info(f"{c.id}: {'; '.join(args.because[c.id])}") for c in chosen] + lines
@@ -423,7 +518,7 @@ def command_trials(parser, args, values):
     options = {'n': values['n'], 'models': models, 'effort': args.effort, 'timeout': args.timeout,
                'jobs': values['jobs'], 'max_minutes': values['max_minutes'], 'max_cost_usd': args.max_cost_usd,
                'budget_usd': args.budget_usd, 'trigger': args.trigger, 'correction': args.correction,
-               'looks': values['looks']}
+               'looks': values['looks'], 'arm_hosts': arm_hosts}
     if not args.json:
         print(ui.banner('seatrial', f'{len(jobs)} trials' + (' at most' if values['looks'] else '') +
                         f' on {", ".join(hosts)}'), file=chatter(args))
@@ -630,7 +725,10 @@ def command_schema(parser, args):
             'plugin_changed': 'bool'},
         'statuses': {'graded': list(report.GRADED),
                      'invalid': ['incomplete', 'trace_incomplete', 'timeout', 'host_stall', 'usage_limit',
-                                 'auth_error', 'harness_error', 'stale', 'control', 'contaminated']},
+                                 'auth_error', 'harness_error', 'stale', 'control', 'contaminated', 'wrong_model']},
+        'status_notes': {'contaminated': 'a NONE trial loaded a skill',
+                         'wrong_model': 'the host reported a session model other than the one the arm asked for; '
+                                        'the record keeps both as model and reported_model'},
         'revisions': {'<git revision>': 'the skills folder at that commit',
                       WORKTREE: 'the skills folder in the checkout, uncommitted changes included',
                       NONE: 'no plugin and no skill invocation; the prompt is the request from build()'},
@@ -642,7 +740,27 @@ def command_schema(parser, args):
                             'files': '[str]: repository paths relative to seatrial.toml, files or folders, copied '
                                      'from the revision into each trial project at the same path; a host whose '
                                      'project instructions need a switch (Claude Code) loads them for this arm. '
-                                     'A fixture that writes the same path is an error before any trial'},
+                                     'A fixture that writes the same path is an error before any trial',
+                            'mcp': 'path, relative to seatrial.toml, of an MCP configuration file read at the '
+                                   "arm's revision (the checkout for WORKTREE and NONE), or false for no servers "
+                                   '(the default)',
+                            'model': '{host: model} (optional); overrides --model, [hosts.models], and the adapter '
+                                     'default for those hosts on this arm'},
+                 'mcp_file': {'mcpServers': {'<server name>': {
+                     'command': 'str; relative paths resolve from the repository root at the arm\'s revision',
+                     'args': '[str] (optional)', 'env': '{name: str} (optional)', 'type': '"stdio" (optional)'}},
+                     'server_name': f'pattern {arm_mcp.SERVER_NAME.pattern}; tools appear as mcp__<name>__<tool>; '
+                                    'a name a case [[mcp]] stub also uses is a usage error',
+                     'variables': '${NAME} in command, args, or env reads NAME from the trial environment; '
+                                  'NAME must match [run] pass_env and be set, except the built-in '
+                                  + ', '.join(arm_mcp.BUILT_IN),
+                     'identity': 'summary.revisions.<arm>.mcp hashes the parsed file and every repository path '
+                                 'its command and args name'},
+                 'model_flags': {'--base-model HOST=MODEL': "compare: the base arm's model for one host; overrides "
+                                                            "the arm's model table; repeatable",
+                                 '--head-model HOST=MODEL': 'compare: the same for the head arm',
+                                 '--model HOST=A,B': 'run: one arm per model, keyed by the model name, each on its '
+                                                     'own host only; pass rates per model, no verdict'},
                  'keys': 'records, summaries, and trend rows key an arm on its name, or on its role (run, base, '
                          'head) when it is a bare revision or both sides name the same arm',
                  'unknown': 'a value that is neither a configured arm nor a revision is a usage error before '
@@ -663,14 +781,22 @@ def command_schema(parser, args):
         'summary_fields': {
             'arms': '[str]: the arm keys, base first and head second in a compare; ["run"] or [<name>] for a run',
             'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str, skills?: bool, '
-                      'files?: [str]}}: each arm\'s resolved setup; name is null for a bare revision',
+                      'files?: [str], mcp?: str|false, model?: {host: str}}}: each arm\'s resolved setup; name is '
+                      'null for a bare revision; skills, files, mcp, and model only when the arm sets them. An arm '
+                      'with MCP servers also has revisions.<arm>.mcp, the hash of its MCP configuration and server files',
             'revisions.<arm>': '{name: str, sha: str|None, tree: str|None, files?: str, dirty?: bool, skills?: false, '
-                               'instructions?: str}: what the arm mounted. skills is false for an arm with '
+                               'instructions?: str, mcp?: str}: what the arm mounted. skills is false for an arm with '
                                'skills = false; instructions is "files:<sha256>" of the instruction files an arm '
                                'with files mounted',
+            'models': '{host: model}: the run-wide model of each host, for arms without a model of their own',
+            'arm_models': '{arm: {host: model}}: the model each arm ran on each of its hosts; present with arm '
+                          'models: when an arm set its own model or a run listed several',
+            'arm_hosts': '{arm: [host]}: the hosts each arm ran on; present with arm models, for a run over '
+                         'several models only',
             'skill_trees': '{arm: {skill: str|None}}: the skill_tree hash of each selected skill as mounted',
-            'label': "'a/a' when both arms mounted the same skills (a noise-floor run), 'a/b' for two "
-                     'different revisions, null for one revision',
+            'label': "'a/a' when both arms mounted the same skills, instruction files, and MCP servers on the same "
+                     "models (a noise-floor run), 'a/b' when they differ in any of them, null for one arm or a run "
+                     "over several models",
             'aa': '{comparisons: int, noisy: ["<case> <host>"], max_difference: float|null}; present for A/A runs',
             'cases.<id>.hosts.<host>.noise': '{difference: float|null, max_difference: float|null, '
                                              'max_assertion: str|null, verdict: str, noisy: bool}; absolute '
@@ -778,9 +904,11 @@ def command_schema(parser, args):
             'fixture_sha256': 'str|None: hash of the case fixture and shared folders', 'host': 'str',
             'arm': 'str: the arm name, or run | base | head for an unnamed arm',
             'arm_name': 'str|None: the configured arm name; None for a bare revision',
-            'setup': '{revision: str, skills?: bool, files?: [str]}|None: the arm\'s resolved setup; None in rows '
-                     'written before named arms',
+            'setup': '{revision: str, skills?: false, files?: [str], mcp?: str, model?: {host: str}}|None: the arm\'s '
+                     'resolved setup; None in rows written before named arms',
             'files_sha256': 'str|None: "files:<sha256>" of the instruction files the arm mounted; None without files',
+            'mcp': 'str|None: SHA-256 of the arm\'s MCP configuration and the server files it names; None '
+                   'without arm servers',
             'revision': '{name: str, sha: str|None, dirty: bool (WORKTREE only)}',
             'skill_tree': 'str|None: SHA-256 of the mounted skill folder and shared plugin files, other skills '
                           'left out; None for NONE',
@@ -790,10 +918,10 @@ def command_schema(parser, args):
             'cost_usd_total': 'float|None', 'cost_usd_median': 'float|None',
             'verdict': 'str|None: the comparison verdict, on the head row of a compare',
             'label': "'a/a' | 'a/b' | None: the summary label; an a/a verdict measures noise, not a change",
-            'changes': 'trend --json only: [{field, label, from, to}] for setup, skill_tree, files_sha256, '
-                       'grader_sha256, fixture_sha256, model, and cli_version values that differ from the previous row of the series; '
-                       'setup is marked for named arms only, and a setup or files_sha256 first recorded after an '
-                       'older row is not a change'},
+            'changes': 'trend --json only: [{field, label, from, to}] for setup, mcp, skill_tree, files_sha256, '
+                       'grader_sha256, fixture_sha256, model, and cli_version values that differ from the previous row '
+                       'of the series; setup is marked for named arms only, and a setup, mcp, or files_sha256 first '
+                       'recorded after an older row is not a change'},
         'host_adapter_methods': [m for m in ('version', 'invocation', 'prepare', 'command', 'environment',
                                              'collect', 'release', 'classify') if hasattr(HostAdapter, m)],
         'host_adapter_fields': {'instruction_files': '[str]: glob patterns, relative to the project, of the '

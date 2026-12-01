@@ -11,7 +11,7 @@
   seatrial runs                 list retained run directories
   seatrial report [RUN_DIR|latest]
   seatrial regrade [RUN_DIR|latest]
-  seatrial trend [selectors]    pass rates of each case across runs, with identity changes marked
+  seatrial trend [selectors]    pass rates of each case across runs, changes marked, drift tested
   seatrial hosts                list host adapters and CLI versions
   seatrial schema               print the case, evidence, and exit-code contract
 
@@ -25,14 +25,14 @@ import json
 from pathlib import Path
 import sys
 
-from seatrial import __version__, arm_mcp, arms, config, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, config, drift, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS
 from seatrial.workspace import NONE, WORKTREE
 
 # Exit codes. Agents and CI can branch on them.
-EXIT = {'ok': 0, 'failed': 1, 'usage': 2, 'config': 3, 'regressed': 4, 'no_cases': 5}
+EXIT = {'ok': 0, 'failed': 1, 'usage': 2, 'config': 3, 'regressed': 4, 'no_cases': 5, 'drifted': 6}
 NEEDS_CONFIG = {'doctor': False, 'init': False, 'schema': False}
 
 
@@ -191,7 +191,16 @@ def build_parser():
     trend.add_argument('--since', metavar='DATE', help='Only rows from DATE on, such as 2026-11-01 (UTC unless given)')
     trend.add_argument('--last', type=int, default=None, metavar='N', help='Only the last N rows of each series')
     trend.add_argument('--format', choices=history.FORMATS, default='table',
-                       help='An aligned table, or Markdown for a job summary')
+                       help='Aligned tables with drift readings; compact Markdown for a job summary, with the '
+                            'per-run tables written to trend.md in the newest run directory; or the per-run '
+                            'tables as Markdown')
+    trend.add_argument('--window', type=int, default=drift.WINDOW, metavar='N',
+                       help=f'Earlier runs since the last change that the drift baseline pools; default {drift.WINDOW}')
+    add_correction(trend, default='holm')
+    add_noise_floor(trend)
+    trend.add_argument('--fail-on-drift', action='store_true',
+                       help=f"Exit {EXIT['drifted']} when a corrected drift test finds a significant decline in a "
+                            'series that ran in the newest run')
     add_json(trend)
     hosts = commands.add_parser('hosts', help='List host adapters')
     hosts.add_argument('--no-probe', action='store_true', help='Skip host CLI version calls')
@@ -641,20 +650,71 @@ def command_trend(parser, args):
             parser.error(f'--since {args.since!r}: use a date such as 2026-11-01 or an ISO date-time')
     if args.last is not None and args.last < 1:
         parser.error('--last must be at least 1')
+    if args.window < 1:
+        parser.error('--window must be at least 1')
+    reference = noise_reference(parser, args.noise_floor) if args.noise_floor else None
     found, skipped = history.read(cases=args.case, hosts=args.host, arms=args.arm)
     # Mark changes before the skill and date filters, so a row's marker compares it with the run before it.
     grouped = history.series(found)
     if args.skill:
         grouped = {key: [r for r in group if r.get('skill') in args.skill] for key, group in grouped.items()}
+        grouped = {key: group for key, group in grouped.items() if group}
+    # Drift tests the full series, so --since and --last narrow what prints, not the baseline.
+    # A/A rows from any arm measure the floor, so read them past the --case, --host, and --arm filters.
+    every = history.read()[0] if args.case or args.host or args.arm else found
+    # A --noise-floor run that also wrote history rows is one A/A run, so read it from the run only.
+    floors = drift.merge_floors(drift.floors_from_history(every, skip_runs=(reference or {}).get('runs', ())),
+                                drift.floors_from_reference(reference))
+    full = grouped
     if since:
         grouped = {key: [r for r in group if history.parse_since(r['date']) >= since] for key, group in grouped.items()}
     if args.last:
         grouped = {key: group[-args.last:] for key, group in grouped.items()}
     grouped = {key: group for key, group in grouped.items() if group}
+    # The correction family is the series that print; each still tests its full history.
+    tested, family = drift.analyze({key: full[key] for key in grouped}, args.window, args.correction, floors)
+    # Only series that ran in the newest run are current: a retired case keeps its last result, and
+    # --fail-on-drift must not fail every later run on it.
+    latest = newest_row(full[key] for key in grouped)
+    drift.mark_current(tested, {key: full[key] for key in grouped}, latest and latest.get('run_dir'))
     if skipped:
         print(ui.warn(f'skipped {ui.count(skipped, "unreadable line")} in {history.path()}'), file=sys.stderr)
-    emit(args, [row for group in grouped.values() for row in group], history.render(grouped, args.format))
+    tables = write_tables(grouped) if args.format == 'markdown' and not args.json else None
+    for key, group in grouped.items():
+        for row in group:
+            row['drift'] = tested.get(key) if row is group[-1] else None
+    emit(args, [row for group in grouped.values() for row in group],
+         history.render(grouped, args.format, tested, args.correction, family, args.window, tables))
+    if args.fail_on_drift and drift.declined(tested):
+        return EXIT['drifted']
     return EXIT['ok']
+
+
+def newest_row(groups):
+    """The row of the newest run among these series; dates have one-second resolution, so on a tie the
+    row appended last wins."""
+    newest = None
+    for row in (row for group in groups for row in group):
+        if newest is None or history.parse_since(row['date']) >= history.parse_since(newest['date']):
+            newest = row
+    return newest
+
+
+def write_tables(grouped):
+    """Write the per-run tables to trend.md in the newest run directory, so a CI artifact keeps them.
+
+    Return the path, or None when the newest row's run directory no longer exists."""
+    newest = newest_row(grouped.values())
+    work = Path(newest['run_dir']) if newest and newest.get('run_dir') else None
+    if not work or not work.is_dir():
+        return None
+    try:
+        target = work / 'trend.md'
+        target.write_text(history.markdown_tables(grouped) + '\n', encoding='utf-8')
+        return target
+    except OSError as error:
+        print(ui.warn(f'could not write the per-run trend tables: {error}'), file=sys.stderr)
+        return None
 
 
 def append_summary(args, summary):
@@ -921,7 +981,29 @@ def command_schema(parser, args):
             'changes': 'trend --json only: [{field, label, from, to}] for setup, mcp, skill_tree, files_sha256, '
                        'grader_sha256, fixture_sha256, model, and cli_version values that differ from the previous row '
                        'of the series; setup is marked for named arms only, and a setup, mcp, or files_sha256 first '
-                       'recorded after an older row is not a change'},
+                       'recorded after an older row is not a change',
+            'drift': 'trend --json only: the drift test object (drift_fields) on the latest row of each series; '
+                     'null on earlier rows'},
+        'drift_fields': {
+            'baseline_runs': 'int: earlier runs pooled into the baseline, at most --window',
+            'baseline_passes': 'int: primary passes over the baseline runs', 'baseline_valid': 'int',
+            'latest_passes': 'int', 'latest_valid': 'int',
+            'p_value': 'float|None: two-sided Fisher exact p, latest run against the pooled baseline',
+            'adjusted_p_value': 'float|None: after --correction across every tested series; the raw p-value when '
+                                'the test cannot reach alpha (Tarone) or the correction is none',
+            'corrected': 'bool: adjusted_p_value is from the correction',
+            'effect': '{estimate, ci: [low, high], level: 0.95, metric: rate_difference}|None: latest rate minus '
+                      'baseline rate, Newcombe interval',
+            'significant': 'bool: adjusted_p_value < 0.05 and the rate moved',
+            'direction': 'decline | rise | none | None',
+            'boundary': '[{field, label, from, to}]|None: the changes of the latest row when it is the first run '
+                        'after them; the baseline is then the window before the change',
+            'noise_floor': '{difference, noisy, runs, source: history|runs|history+runs, observed, within}|None: '
+                           'the largest A/A primary difference for the case and host on the same grader',
+            'reason': 'no_baseline | no_valid_trials | None: why p_value is None',
+            'current': 'bool: the latest row of the series is from the newest run; --fail-on-drift gates only '
+                       'current series',
+            'reading': 'str: the result in one paragraph'},
         'host_adapter_methods': [m for m in ('version', 'invocation', 'prepare', 'command', 'environment',
                                              'collect', 'release', 'classify') if hasattr(HostAdapter, m)],
         'host_adapter_fields': {'instruction_files': '[str]: glob patterns, relative to the project, of the '

@@ -13,6 +13,7 @@ and stdout are a terminal; every value has a flag.
 | 3 | Configuration error, or a failed `doctor` check |
 | 4 | A `regressed` verdict with `--fail-on-regression` |
 | 5 | `--changed REF` found no affected case |
+| 6 | `trend --fail-on-drift` found a corrected significant decline |
 
 ## JSON output
 
@@ -155,6 +156,20 @@ lists every field under `history_fields`. Rows from other project roots never
 appear. Filters (`--case`, `--skill`, `--host`, `--arm`, `--since`, `--last`)
 do not reset `changes`: a row's marker still compares it with the run before it.
 
+The latest row of each series carries `drift`, the test of that run against a
+baseline pooled from earlier runs; earlier rows have `drift: null`. Read
+`significant` and `direction` (`decline`, `rise`, `none`), quote
+`adjusted_p_value` and `effect`, and pass on `reading`. `boundary` is not null
+when the latest run is the first after a change; name that change as the first
+suspect. `noise_floor.within: true` means an A/A run drifted as far with no
+change: report the result as unconfirmed. `current: false` means the series did not run in the newest run, such as a retired case.
+`reason: "no_baseline"` means the
+series has one run. Drift never changes a verdict; with `--fail-on-drift`, a
+significant decline exits 6, but only when `current` is true: the series ran in the newest run. `--window N` sets the baseline size,
+`--correction` the method across series (default `holm`), and `--noise-floor
+RUN_DIR` adds A/A runs. `seatrial schema --json` lists the fields under
+`drift_fields`.
+
 ## Procedure
 
 1. Run `seatrial doctor --json`. On exit 3, report each check whose `level` is
@@ -198,8 +213,9 @@ do not reset `changes`: a row's marker still compares it with the run before it.
    drift across the skill.
 6. Read a sample of traces under `run_dir/trials/` before you claim a behavior.
 7. To explain a change over time, read `seatrial trend --json --case ID` and
-   name the identity field in `changes` that moved with the pass rate. The
-   trend reports counts; it does not test a change.
+   name the identity field in `changes` that moved with the pass rate. Quote
+   the latest row's `drift.reading` for whether the move exceeds chance; drift
+   tests one arm across runs, while only `compare` tests a change between arms.
 
 ## Non-interactive setup
 

@@ -24,6 +24,7 @@ to every command and read the exit code:
 | 3 | Configuration error, or a failed `doctor` check |
 | 4 | A `regressed` verdict with `--fail-on-regression` |
 | 5 | `--changed REF` found no affected case; report that and run nothing |
+| 6 | `trend --fail-on-drift` found a corrected significant decline; quote the latest row's `drift.reading` |
 
 Under `--json`, an error is `{"ok": false, "error": ..., "exit": N}` on stdout.
 Report the `error` text and stop; a retry with the same arguments fails the same way.

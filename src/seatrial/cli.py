@@ -427,6 +427,8 @@ def plan(parser, args, setups):
                 parser.error(f'{host} supports efforts {adapter.efforts}')
             if NONE in revisions.values() and not adapter.supports_no_plugin:
                 parser.error(f'{host} does not support the NONE revision')
+            if any(not arms.mounts_skills(s) for s in setups.values()) and not adapter.supports_no_plugin:
+                parser.error(f'{host} does not support an arm without skills (skills = false)')
             stubbed = [c.id for c in chosen if c.mcp and host in c.hosts]
             if stubbed and not adapter.supports_mcp:
                 parser.error(f'{host} does not support stub MCP servers ([[mcp]] in {", ".join(stubbed)})')
@@ -451,7 +453,7 @@ def plan_view(jobs, setups, models, trigger=None):
     arm_models = {key: arms.models(setup, models) for key, setup in setups.items()}
     return [{'case': j['case'].id, 'host': j['host'], 'model': arm_models[j['arm']][j['host']], 'arm': j['arm'],
              'revision': revisions[j['arm']], 'index': j['index'],
-             'trigger': runner.effective_trigger(trigger or j['case'].trigger, revisions[j['arm']] == NONE)}
+             'trigger': runner.effective_trigger(trigger or j['case'].trigger, not arms.mounts_skills(setups[j['arm']]))}
             for j in jobs]
 
 
@@ -778,6 +780,12 @@ def command_schema(parser, args):
         'arms': {'[arms.<name>]': 'a named setup in seatrial.toml; --base, --head, and --rev take its name, '
                                   'which wins over a Git ref of the same name',
                  'fields': {'revision': 'a Git revision, WORKTREE, or NONE (required)',
+                            'skills': 'bool, default true; false mounts no skills, and the trials run like NONE '
+                                      'trials while the revision still supplies files',
+                            'files': '[str]: repository paths relative to seatrial.toml, files or folders, copied '
+                                     'from the revision into each trial project at the same path; a host whose '
+                                     'project instructions need a switch (Claude Code) loads them for this arm. '
+                                     'A fixture that writes the same path is an error before any trial',
                             'mcp': 'path, relative to seatrial.toml, of an MCP configuration file read at the '
                                    "arm's revision (the checkout for WORKTREE and NONE), or false for no servers "
                                    '(the default)',
@@ -817,18 +825,23 @@ def command_schema(parser, args):
                          'max_n': 'the last look was reached'},
         'summary_fields': {
             'arms': '[str]: the arm keys, base first and head second in a compare; ["run"] or [<name>] for a run',
-            'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str, mcp?: str|false, '
-                      'model?: {host: str}}}: each arm\'s resolved setup; name is null for a bare revision; mcp and '
-                      'model only when the arm sets them. An arm with MCP servers also has revisions.<arm>.mcp, the '
-                      'hash of its MCP configuration and server files',
+            'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str, skills?: bool, '
+                      'files?: [str], mcp?: str|false, model?: {host: str}}}: each arm\'s resolved setup; name is '
+                      'null for a bare revision; skills, files, mcp, and model only when the arm sets them. An arm '
+                      'with MCP servers also has revisions.<arm>.mcp, the hash of its MCP configuration and server files',
+            'revisions.<arm>': '{name: str, sha: str|None, tree: str|None, files?: str, dirty?: bool, skills?: false, '
+                               'instructions?: str, mcp?: str}: what the arm mounted. skills is false for an arm with '
+                               'skills = false; instructions is "files:<sha256>" of the instruction files an arm '
+                               'with files mounted',
             'models': '{host: model}: the run-wide model of each host, for arms without a model of their own',
             'arm_models': '{arm: {host: model}}: the model each arm ran on each of its hosts; present with arm '
                           'models: when an arm set its own model or a run listed several',
             'arm_hosts': '{arm: [host]}: the hosts each arm ran on; present with arm models, for a run over '
                          'several models only',
             'skill_trees': '{arm: {skill: str|None}}: the skill_tree hash of each selected skill as mounted',
-            'label': "'a/a' when both arms mounted the same skills and MCP servers on the same models (a noise-floor run), "
-                     "'a/b' when they differ in skills, MCP servers, or model, null for one arm or a run over several models",
+            'label': "'a/a' when both arms mounted the same skills, instruction files, and MCP servers on the same "
+                     "models (a noise-floor run), 'a/b' when they differ in any of them, null for one arm or a run "
+                     "over several models",
             'aa': '{comparisons: int, noisy: ["<case> <host>"], max_difference: float|null}; present for A/A runs',
             'cases.<id>.hosts.<host>.noise': '{difference: float|null, max_difference: float|null, '
                                              'max_assertion: str|null, verdict: str, noisy: bool}; absolute '
@@ -936,8 +949,9 @@ def command_schema(parser, args):
             'fixture_sha256': 'str|None: hash of the case fixture and shared folders', 'host': 'str',
             'arm': 'str: the arm name, or run | base | head for an unnamed arm',
             'arm_name': 'str|None: the configured arm name; None for a bare revision',
-            'setup': '{revision: str, mcp?: str, model?: {host: str}}|None: the arm\'s resolved setup; None in rows written '
-                     'before named arms',
+            'setup': '{revision: str, skills?: false, files?: [str], mcp?: str, model?: {host: str}}|None: the arm\'s '
+                     'resolved setup; None in rows written before named arms',
+            'files_sha256': 'str|None: "files:<sha256>" of the instruction files the arm mounted; None without files',
             'mcp': 'str|None: SHA-256 of the arm\'s MCP configuration and the server files it names; None '
                    'without arm servers',
             'revision': '{name: str, sha: str|None, dirty: bool (WORKTREE only)}',
@@ -949,10 +963,10 @@ def command_schema(parser, args):
             'cost_usd_total': 'float|None', 'cost_usd_median': 'float|None',
             'verdict': 'str|None: the comparison verdict, on the head row of a compare',
             'label': "'a/a' | 'a/b' | None: the summary label; an a/a verdict measures noise, not a change",
-            'changes': 'trend --json only: [{field, label, from, to}] for setup, mcp, skill_tree, grader_sha256, '
-                       'fixture_sha256, model, and cli_version values that differ from the previous row of the series; '
-                       'setup is marked for named arms only, and a setup or mcp first recorded after an older row is '
-                       'not a change',
+            'changes': 'trend --json only: [{field, label, from, to}] for setup, mcp, skill_tree, files_sha256, '
+                       'grader_sha256, fixture_sha256, model, and cli_version values that differ from the previous row '
+                       'of the series; setup is marked for named arms only, and a setup, mcp, or files_sha256 first '
+                       'recorded after an older row is not a change',
             'drift': 'trend --json only: the drift test object (drift_fields) on the latest row of each series; '
                      'null on earlier rows'},
         'drift_fields': {
@@ -975,6 +989,10 @@ def command_schema(parser, args):
             'reading': 'str: the result in one paragraph'},
         'host_adapter_methods': [m for m in ('version', 'invocation', 'prepare', 'command', 'environment',
                                              'collect', 'release', 'classify') if hasattr(HostAdapter, m)],
+        'host_adapter_fields': {'instruction_files': '[str]: glob patterns, relative to the project, of the '
+                                                      'instruction files the CLI reads; a pattern without "/" matches '
+                                                      'a file name in any folder. doctor warns when an arm\'s files '
+                                                      'match none'},
         'exit_codes': EXIT,
     }
     if args.json:

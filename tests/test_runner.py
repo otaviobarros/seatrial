@@ -1168,6 +1168,194 @@ class NamedArmTests(FakeProject, unittest.TestCase):
         self.assertEqual(summary['sequential']['cases']['demo-001']['fake']['looks'][0]['n'], 1)
 
 
+FILES_ARMS = """
+[arms.current]
+revision = "HEAD"
+files = ["AGENTS.md", "rules"]
+
+[arms.candidate]
+revision = "WORKTREE"
+files = ["AGENTS.md", "rules"]
+"""
+
+
+class InstructionFileTests(FakeProject, unittest.TestCase):
+    """`files` in an arm: instruction files copied from the arm's revision into each trial project."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / 'AGENTS.md').write_text('Answer in English.\n')
+        (self.root / 'rules').mkdir()
+        (self.root / 'rules' / 'style.md').write_text('Keep it short.\n')
+        self.cfg.file.write_text(self.cfg.file.read_text() + FILES_ARMS)
+        commit_all(self.root, 'docs: add instructions')
+
+    def run_dir(self, out):
+        return Path(out.split('run directory (local only): ')[1].strip())
+
+    def records(self, out):
+        return [json.loads(line) for line in (self.run_dir(out) / 'records.jsonl').read_text().splitlines()]
+
+    def test_each_arm_mounts_its_own_version_of_the_files(self):
+        (self.root / 'AGENTS.md').write_text('Answer in Portuguese.\n')  # Uncommitted: only the worktree arm sees it.
+        seen = []
+
+        class Seeing(Fake):
+            def command(self, trial):
+                seen.append(trial.instructions)
+                return super().command(trial)
+
+        with mock.patch.object(hosts, 'get', lambda name: Seeing()):
+            ok, out = self.cli('compare', '--base', 'current', '--head', 'candidate', '--case', 'demo-001',
+                               '--host', 'fake', '--n', '1')
+        self.assertTrue(ok, out)
+        texts = {}
+        for record in self.records(out):
+            project = Path(record['trial_dir']) / 'project'
+            texts[record['arm']] = (project / 'AGENTS.md').read_text()
+            self.assertEqual((project / 'rules' / 'style.md').read_text(), 'Keep it short.\n')
+            status = subprocess.run(['git', '-C', str(project), 'status', '--porcelain', '--untracked-files=all'],
+                                    capture_output=True, text=True).stdout
+            self.assertNotIn('AGENTS.md', status)  # The mounted files stay out of the fixture's status.
+            self.assertEqual(record['status'], 'completed')
+            self.assertTrue(record['pass'], record)  # preserved() does not count the mounted files.
+        self.assertEqual(texts, {'current': 'Answer in English.\n', 'candidate': 'Answer in Portuguese.\n'})
+        # pin() hashes the flags with a probe trial that mounts nothing.
+        self.assertEqual([s for s in seen if s is not None], [['AGENTS.md', 'rules/style.md']] * 2)
+        summary = json.loads((self.run_dir(out) / 'summary.json').read_text())
+        self.assertEqual(summary['setups']['candidate']['files'], ['AGENTS.md', 'rules'])
+        instructions = {arm: summary['revisions'][arm]['instructions'] for arm in ('current', 'candidate')}
+        self.assertNotEqual(instructions['current'], instructions['candidate'])
+        self.assertEqual(summary['label'], 'a/b')  # The skills match; the instruction files do not.
+
+    def test_an_arm_without_skills_mounts_only_the_files(self):
+        self.cfg.file.write_text(self.cfg.file.read_text() + '\n[arms.bare]\nrevision = "HEAD"\nskills = false\n'
+                                 'files = ["AGENTS.md"]\n')
+        ok, out = self.cli('compare', '--base', 'bare', '--head', 'current', '--case', 'demo-001', '--host', 'fake',
+                           '--n', '1', '--dry-run')
+        self.assertTrue(ok, out)
+        self.assertIn('arm bare: revision=HEAD skills=false files=AGENTS.md', out)
+        self.assertIn('bare=HEAD #0 trigger=auto', out)
+        ok, out = self.cli('run', '--rev', 'bare', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+        self.assertTrue(ok, out)
+        record = self.records(out)[0]
+        self.assertEqual(record['trigger'], 'auto')
+        self.assertTrue((Path(record['trial_dir']) / 'project' / 'AGENTS.md').is_file())
+        summary = json.loads((self.run_dir(out) / 'summary.json').read_text())
+        self.assertEqual(summary['revisions']['bare']['skills'], False)
+        self.assertEqual(summary['skill_trees']['bare'], {'demo': None})
+
+    def test_two_arms_without_skills_and_the_same_files_are_a_a(self):
+        summary = {'arms': ['base', 'head'], 'revisions': {
+            'base': {'name': 'HEAD', 'skills': False, 'tree': None, 'instructions': 'files:1'},
+            'head': {'name': 'main', 'skills': False, 'tree': None, 'instructions': 'files:1'}}}
+        self.assertEqual(report.label(summary), 'a/a')
+        summary['revisions']['head']['instructions'] = 'files:2'
+        self.assertEqual(report.label(summary), 'a/b')
+        summary['revisions']['head'] = {'name': 'NONE', 'tree': None}
+        self.assertEqual(report.label(summary), 'a/b')
+
+    def test_a_fixture_that_writes_a_mounted_file_fails_before_any_trial(self):
+        fixture = self.cfg.cases / 'demo' / 'demo-001' / 'fixture'
+        fixture.mkdir()
+        (fixture / 'AGENTS.md').write_text('fixture\n')
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = cli.main(['--no-color', '--config', str(self.cfg.file), 'run', '--rev', 'candidate',
+                             '--case', 'demo-001', '--host', 'fake', '--n', '1'])
+        self.assertNotEqual(code, 0)
+        self.assertIn('demo-001: AGENTS.md', err.getvalue())
+        self.assertFalse(any(self.cfg.state.glob('*/records.jsonl')))
+        doctor = json.loads(self.cli('doctor', '--no-probe', '--json')[1])
+        clash = next(c for c in doctor['checks'] if c['check'] == 'arm files')
+        self.assertEqual(clash['level'], 'fail')
+        self.assertIn('current: demo-001 writes AGENTS.md', clash['detail'])
+
+    def test_a_case_that_builds_a_mounted_file_is_a_harness_error(self):
+        case_py = self.cfg.cases / 'demo' / 'demo-001' / 'case.py'
+        case_py.write_text(case_py.read_text().replace("(project / 'README.md')", "(project / 'AGENTS.md')"))
+        ok, out = self.cli('run', '--rev', 'candidate', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+        record = self.records(out)[0]
+        self.assertEqual(record['status'], 'harness_error')
+        self.assertIn('already has AGENTS.md', record['errors'][0])
+
+    def test_a_missing_or_unsafe_path_fails_before_any_trial_and_names_the_arm(self):
+        for files, message in (('["MISSING.md"]', "'MISSING.md' does not exist"),
+                               ('["evals"]', 'would mount evaluation inputs'),
+                               ('["seatrial.toml"]', 'would mount evaluation inputs')):
+            with self.subTest(files=files):
+                self.cfg.file.write_text(self.cfg.file.read_text().split('\n[arms.broken]')[0]
+                                         + f'\n[arms.broken]\nrevision = "WORKTREE"\nfiles = {files}\n')
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                        self.assertRaises(SystemExit):
+                    cli.main(['--no-color', '--config', str(self.cfg.file), 'run', '--rev', 'broken', '--dry-run'])
+                self.assertIn("arm 'broken'", err.getvalue())
+                self.assertIn(message, err.getvalue())
+        self.cfg.file.write_text(self.cfg.file.read_text().split('\n[arms.broken]')[0]
+                                 + '\n[arms.broken]\nrevision = "HEAD"\nfiles = ["NEW.md"]\n')
+        (self.root / 'NEW.md').write_text('not committed\n')
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            cli.main(['--no-color', '--config', str(self.cfg.file), 'run', '--rev', 'broken', '--dry-run'])
+        self.assertIn("'NEW.md' is not in revision 'HEAD'", err.getvalue())
+
+    def test_invalid_files_and_skills_values_are_configuration_errors(self):
+        from seatrial import config
+        for table, message in (('files = "AGENTS.md"', 'must be a list'),
+                               ('files = ["/etc/passwd"]', 'inside the repository'),
+                               ('files = ["../AGENTS.md"]', 'inside the repository'),
+                               ('files = [".git/config"]', 'inside the repository'),
+                               ('files = ["rules", "rules/style.md"]', 'is inside'),
+                               ('files = ["a.md", "a.md/"]', 'listed twice'),
+                               ('skills = "no"', 'must be true or false')):
+            with self.subTest(table=table), self.assertRaises(config.ConfigError) as raised:
+                config.from_dict({'arms': {'x': {'revision': 'HEAD', **__import__('tomllib').loads(table)}}},
+                                 self.root)
+            self.assertIn(message, str(raised.exception))
+        with self.assertRaises(config.ConfigError) as raised:
+            config.from_dict({'arms': {'x': {'revision': 'NONE', 'files': ['AGENTS.md']}}}, self.root)
+        self.assertIn('skills = false', str(raised.exception))
+
+    def test_a_linked_file_mounts_the_content_it_names_at_a_revision(self):
+        (self.root / 'docs').mkdir()
+        (self.root / 'docs' / 'agents.md').write_text('Linked rules.\n')
+        (self.root / 'AGENTS.md').unlink()
+        (self.root / 'AGENTS.md').symlink_to('docs/agents.md')
+        (self.root / 'OUT.md').symlink_to('../outside.md')
+        commit_all(self.root, 'docs: link the instructions')
+        from seatrial import workspace
+        with tempfile.TemporaryDirectory() as tmp:
+            files, digest = workspace.mount_files('HEAD', ['AGENTS.md'], Path(tmp) / 'f')
+            self.assertEqual(files, ['AGENTS.md'])
+            self.assertFalse((Path(tmp) / 'f' / 'AGENTS.md').is_symlink())
+            self.assertEqual((Path(tmp) / 'f' / 'AGENTS.md').read_text(), 'Linked rules.\n')
+            _, worktree = workspace.mount_files('WORKTREE', ['AGENTS.md'], Path(tmp) / 'g')
+            self.assertEqual(digest, worktree)  # A revision and its clean worktree hash alike.
+            (self.root.parent / 'outside.md').write_text('outside\n')
+            for revision in ('HEAD', 'WORKTREE'):
+                with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, 'links outside the repository'):
+                    workspace.mount_files(revision, ['OUT.md'], Path(tmp) / revision)
+
+    def test_trend_marks_a_change_to_the_mounted_files(self):
+        argv = ('run', '--rev', 'candidate', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+        self.assertTrue(self.cli(*argv)[0])
+        self.assertTrue(self.cli(*argv)[0])
+        (self.root / 'AGENTS.md').write_text('Answer in Portuguese.\n')
+        self.assertTrue(self.cli(*argv)[0])
+        rows = json.loads(self.cli('trend', '--json', '--arm', 'candidate')[1])
+        self.assertEqual([[c['field'] for c in r['changes']] for r in rows], [[], [], ['files_sha256']])
+        self.assertTrue(rows[2]['files_sha256'].startswith('files:'))
+
+    def test_doctor_warns_when_no_selected_host_reads_the_files(self):
+        checks = {c['check']: c for c in json.loads(self.cli('doctor', '--no-probe', '--json')[1])['checks']}
+        self.assertIn('arm current on claude', checks)  # Claude reads CLAUDE.md, not AGENTS.md.
+        self.assertIn('claude reads none of the files arm current mounts', checks['arm current on claude']['detail'])
+        self.assertNotIn('arm current on codex', checks)
+        self.assertEqual(checks['arms']['level'], 'ok')
+        self.assertIn('current (revision=HEAD files=AGENTS.md,rules)', checks['arms']['detail'])
+
+
 class Reporting(Fake):
     """Reports the requested model as the session model, unless the model asks for a substitute."""
 

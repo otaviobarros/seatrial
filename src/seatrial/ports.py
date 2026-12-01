@@ -41,6 +41,12 @@ def doctor_check(check, level, detail):
     return {'check': str(check), 'level': level, 'detail': str(detail)}
 
 
+def reads_instructions(adapter, path):
+    """True when one of the adapter's instruction_files patterns matches a project-relative path."""
+    path = Path(path).as_posix()
+    return any(fnmatchcase(path if '/' in p else Path(path).name, p) for p in adapter.instruction_files)
+
+
 def user_files(folder, pattern):
     """Files under a user-level folder that match `pattern`, sorted; none when the folder is missing."""
     return sorted(Path(folder).glob(pattern))
@@ -112,6 +118,9 @@ class Trial:
     timeout: int
     budget_usd: float | None = None   # per-trial spend cap for hosts that support one
     mcp: list = field(default_factory=list)  # stub MCP servers: {"name": str, "responses": Path}
+    # Instruction files the arm mounted into the project, relative to it; None when the arm sets no
+    # `files`. A list, even an empty one, asks the host to load project instruction files.
+    instructions: list | None = None
     servers: list = field(default_factory=list)  # the arm's MCP servers: {"name", "spec", "forward"}
     state: dict = field(default_factory=dict)  # adapter-private values
 
@@ -184,6 +193,9 @@ class HostAdapter:
     auth_error = AUTH_ERROR
     supports_no_plugin = False  # True when prepare() and command() handle trial.plugin None.
     supports_mcp = False  # True when prepare() and command() load every server in mcp_servers(trial).
+    # Project instruction files the CLI reads, as glob patterns relative to the project. A pattern
+    # without "/" matches the file name in any folder. `doctor` warns when an arm's `files` match none.
+    instruction_files = ()
 
     def version(self):
         raise NotImplementedError

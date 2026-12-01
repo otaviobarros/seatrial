@@ -498,7 +498,7 @@ The test compares the latest run with a baseline that pools earlier runs of the
 same series:
 
 - **Within a window.** When the latest run has no change marker, the baseline
-  is the earlier runs since the last change marker (arm setup, MCP servers,
+  is the earlier runs since the last change marker (arm setup, MCP servers, instruction files,
   skill, case grader, fixture, model, or CLI version), at most the last 10
   (`--window N`). Runs from before a change never mix into the baseline.
 - **Across a change.** When the latest run is the first after a change marker,

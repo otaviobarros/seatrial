@@ -11,7 +11,7 @@ import tomllib
 from seatrial import config, ui
 from seatrial import cases as case_index
 from seatrial import hosts as registry
-from seatrial.ports import doctor_check
+from seatrial.ports import doctor_check, reads_instructions
 from seatrial.templates import CASE_PY, CASE_TOML, EXAMPLE_PY, FIXTURE_README, toml_string
 
 SKIP = {'node_modules', 'venv', '__pycache__', 'dist', 'build', 'worktrees'}
@@ -171,6 +171,7 @@ def doctor(cfg=None, probe_hosts=True, path=None):
     add('skills', 'ok' if names else 'fail',
         f'{ui.count(len(names), "skill")} in {relative(cfg.skills, cfg.root)} ({cfg.layout}, /{cfg.namespace}:<skill>)'
         if names else f'no <name>/SKILL.md under {cfg.skills}')
+    found = {}
     try:
         found = case_index.discover()
         unknown = sorted({c.skill for c in found.values()} - set(names))
@@ -187,16 +188,24 @@ def doctor(cfg=None, probe_hosts=True, path=None):
         add('revisions', 'ok', f'Git checkout {top}; compare can mount revisions')
     except (subprocess.CalledProcessError, OSError):
         add('revisions', 'warn', 'skills are not in a Git checkout; only WORKTREE runs work')
+    listed = {}  # The files each arm with `files` mounts, for the host checks below.
     if cfg.arms:
         from seatrial import arms, workspace
         broken = []
         for name, arm in cfg.arms.items():
             try:
                 workspace.check_revision(arm['revision'])
+                if arm.get('files'):
+                    listed[name] = workspace.arm_files(arm['revision'], arm['files'])
             except ValueError as error:
                 broken.append(f'{name}: {error}')
         add('arms', 'warn' if broken else 'ok', '; '.join(broken) if broken else
             ', '.join(f'{name} ({arms.describe(arm)})' for name, arm in cfg.arms.items()))
+        clashes = [f'{name}: {case.id} writes {", ".join(paths)}' for name, files in listed.items()
+                   for case in found.values() if (paths := arms.fixture_conflicts(case, files))]
+        if clashes:
+            add('arm files', 'fail', 'case fixtures write files that arms mount; a trial cannot hold both: '
+                + '; '.join(clashes))
         attached = {name: arm for name, arm in cfg.arms.items()
                     if arm.get('mcp') and not any(b.startswith(f'{name}: ') for b in broken)}
         if attached:
@@ -226,12 +235,19 @@ def doctor(cfg=None, probe_hosts=True, path=None):
             rows = list(adapters[host].doctor_checks())
         except Exception as error:
             add(f'host {host} checks', 'fail', f'doctor_checks() failed: {error!r}')
-            continue
+            rows = []  # The arm file checks below must still run.
         for row in rows:  # One bad row must not hide the adapter's other rows.
             try:
                 results.append(doctor_check(row['check'], row['level'], row['detail']))
             except Exception as error:
                 add(f'host {host} checks', 'fail', f'doctor_checks() returned a bad row {row!r}: {error!r}')
+        for name, files in listed.items():
+            adapter = adapters[host]
+            if not any(reads_instructions(adapter, f) for f in files):
+                reads = ', '.join(adapter.instruction_files) or 'no instruction files it declares'
+                add(f'arm {name} on {host}', 'warn', f'{host} reads none of the files arm {name} mounts '
+                    f'({", ".join(files[:5])}{" ..." if len(files) > 5 else ""}); it reads {reads}, so its '
+                    'trials ignore the change')
     return results
 
 

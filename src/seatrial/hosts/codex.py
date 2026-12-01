@@ -4,7 +4,9 @@ Isolation: each trial gets its own CODEX_HOME holding a copy of the login, and i
 own HOME, so user configuration and user-level skills (~/.agents) never load. The only
 MCP servers are the case's stubs and the arm's servers: `--ignore-user-config` skips
 config.toml, so they come in as `-c mcp_servers.<name>` overrides. The plugin is copied to `<project>/.agents`,
-where Codex discovers project skills; the NONE revision copies nothing. The sandbox
+where Codex discovers project skills; the NONE revision copies nothing. Codex reads
+AGENTS.md from the project, so instruction files an arm mounts load as they would in a
+checkout; the private CODEX_HOME keeps the user's AGENTS.md out. The sandbox
 writes only inside the project, including its `.git`; `.agents` stays read-only.
 Delegated sessions do not appear in the parent's JSON stream; their rollouts in the
 private CODEX_HOME are read before it is deleted. The parent's rollout times the
@@ -20,7 +22,8 @@ import shlex
 import shutil
 import subprocess
 
-from seatrial.ports import HostAdapter, mcp_servers, new_evidence
+from seatrial import ui
+from seatrial.ports import HostAdapter, doctor_check, mcp_servers, new_evidence, user_files
 from seatrial.workspace import state
 
 
@@ -37,6 +40,7 @@ class Codex(HostAdapter):
     default_model = 'gpt-6-luna'
     supports_no_plugin = True
     supports_mcp = True
+    instruction_files = ('AGENTS.md', 'AGENTS.override.md')
     pass_env = ('OPENAI_*', 'AZURE_OPENAI_*')
 
     def version(self):
@@ -53,7 +57,26 @@ class Codex(HostAdapter):
         installed = None
         if trial.plugin is not None:
             installed = trial.project / '.agents'
-            shutil.copytree(trial.plugin, installed)
+            if installed.is_symlink():  # Merging into it would write the plugin wherever the link points.
+                raise ValueError('the case project already has .agents, where the plugin installs')
+            # An arm's instruction files may already sit under .agents, such as .agents/rules;
+            # the plugin must not overwrite one of them.
+            clashes = [rel for rel in trial.instructions or () if Path(rel).parts[:1] == ('.agents',)
+                       and os.path.lexists(trial.plugin / Path(rel).relative_to('.agents'))]
+            if clashes:
+                raise ValueError(f'the plugin installed at .agents also holds {", ".join(clashes)}, '
+                                 'which the arm mounts from files')
+            # Anything else already under .agents came from the case: merging would mix it into the plugin.
+            mounted = {Path(rel) for rel in trial.instructions or ()}
+            # A linked folder counts too: copying the plugin into it would write outside the project.
+            existing = ([installed] if installed.is_symlink() or (os.path.lexists(installed) and not installed.is_dir())
+                        else installed.rglob('*') if installed.is_dir() else [])
+            foreign = sorted(p.relative_to(trial.project).as_posix() for p in existing
+                             if (p.is_symlink() or not p.is_dir()) and p.relative_to(trial.project) not in mounted)
+            if foreign:
+                raise ValueError(f'the case project already has {", ".join(foreign[:5])}, where the plugin '
+                                 'installs at .agents')
+            shutil.copytree(trial.plugin, installed, dirs_exist_ok=True)
         home = homes() / secrets.token_hex(6)
         (home / 'codex').mkdir(parents=True, mode=0o700)
         (home / 'user').mkdir(mode=0o700)
@@ -90,6 +113,15 @@ class Codex(HostAdapter):
                       # With approval_policy never, a tool that needs approval is refused.
                       '-c', f'mcp_servers.{name}.default_tools_approval_mode="approve"']
         return flags
+
+    def doctor_checks(self):
+        home = _source_auth().parent
+        found = [f for f in (user_files(home, 'AGENTS.md') + user_files(home, 'AGENTS.override.md'))]
+        if not found:
+            return []
+        return [doctor_check('codex user instructions', 'ok',
+                             f'{ui.count(len(found), "user instruction file")} in {home} cannot load: each trial '
+                             'gets its own CODEX_HOME')]
 
     def environment(self, trial, base):
         env = super().environment(trial, base)

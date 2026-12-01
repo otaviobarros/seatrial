@@ -373,18 +373,29 @@ QUIET = ('non-inferior', 'inconclusive')
 def same_skills(summary):
     """Whether both arms of a compare mounted the same skills; None without a pair.
 
-    Identical arms share the hash of their mounted files, or their Git tree; two NONE arms mount nothing."""
+    Identical arms share the hash of their mounted files, or their Git tree; two arms without
+    skills (NONE, or `skills = false`) mount nothing."""
     pair = arms_pair(summary)
     if not pair:
         return None
     revisions = summary.get('revisions') or {}
     base, head = revisions.get(pair[0]) or {}, revisions.get(pair[1]) or {}
-    if base.get('name') == head.get('name') == NONE:
-        return True
+    bare = [r.get('name') == NONE or r.get('skills') is False for r in (base, head)]
+    if any(bare):  # NONE and `skills = false` both mount no skills.
+        return all(bare)
     trees = [r.get('tree') for r in (base, head)]
     if all(t and not t.startswith('files:') for t in trees):  # Two Git trees also see file modes.
         return trees[0] == trees[1]
     return any(base.get(k) and base.get(k) == head.get(k) for k in ('files', 'tree'))
+
+
+def files_change(summary):
+    """True when the arms of a compare mounted different instruction files, or files on one side only."""
+    pair = arms_pair(summary)
+    if not pair:
+        return False
+    revisions = summary.get('revisions') or {}
+    return (revisions.get(pair[0]) or {}).get('instructions') != (revisions.get(pair[1]) or {}).get('instructions')
 
 
 def mcp_change(summary):
@@ -420,12 +431,13 @@ def run_models(summary):
 
 
 def label(summary):
-    """'a/a' when both arms ran the same skills and MCP servers on the same models, 'a/b' when they
-    differ, None for one arm."""
+    """'a/a' when both arms ran the same skills, instruction files, and MCP servers on the same models,
+    'a/b' when they differ, None for one arm."""
     same = same_skills(summary)
     if same is None:
         return None
-    return 'a/a' if same and not mcp_change(summary) and not model_change(summary) else 'a/b'
+    return 'a/a' if same and not files_change(summary) and not mcp_change(summary) \
+        and not model_change(summary) else 'a/b'
 
 
 def model_note(summary):
@@ -434,9 +446,10 @@ def model_note(summary):
     if not changed:
         return None
     models = '; '.join(f'{host}: {base} (base) against {head} (head)' for host, (base, head) in changed.items())
-    if same_skills(summary) and not mcp_change(summary):
+    if same_skills(summary) and not files_change(summary) and not mcp_change(summary):
         return f'the arms ran the same skills and differ only in model ({models}), so each verdict compares the models'
-    other = 'skills' if not same_skills(summary) else 'MCP servers'
+    other = 'skills' if not same_skills(summary) else 'instruction files' if files_change(summary) \
+        else 'MCP servers'
     return f'the arms differ in {other} and in model ({models}), so a verdict cannot separate the two'
 
 
@@ -489,7 +502,8 @@ def noise_reference(runs):
         kind = label(summary)
         if kind != 'a/a':
             why = ('it is not a compare of two arms' if kind != 'a/b' else 'its arms ran different skills'
-                   if not same_skills(summary) else 'its arms ran different MCP servers' if mcp_change(summary)
+                   if not same_skills(summary) else 'its arms ran different instruction files'
+                   if files_change(summary) else 'its arms ran different MCP servers' if mcp_change(summary)
                    else 'its arms ran different models')
             raise ValueError(f'{name} is not an A/A run: {why}; '
                              'measure the noise floor with `seatrial compare --base REV --head REV`')

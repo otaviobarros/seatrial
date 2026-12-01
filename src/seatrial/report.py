@@ -3,6 +3,7 @@ from statistics import median
 import subprocess
 
 from seatrial import checks, stats
+from seatrial.arms import pair as arms_pair
 from seatrial.workspace import NONE
 
 # Statuses that are graded. Every other status is invalid and excluded from pass rates.
@@ -172,6 +173,7 @@ def summarize_arm(case, records):
 def summarize(meta, records, cases, correction='none'):
     """Per case and host: one summary per arm, and a verdict when there are two arms."""
     summary = dict(meta, cases={})
+    pair = arms_pair(meta)
     for case in cases:
         hosts = sorted({r['host'] for r in records if r['case_id'] == case.id})
         entry = {'skill': case.skill, 'suite': case.suite, 'holdout': case.holdout, 'rules': case.rules,
@@ -181,10 +183,11 @@ def summarize(meta, records, cases, correction='none'):
                                               and r['host'] == host and r['arm'] == arm])
                     for arm in meta['arms']}
             result = {'arms': arms}
-            if set(arms) == {'base', 'head'}:
-                result['lines_added_p_value'] = stats.mann_whitney(arms['base']['lines_added_values'],
-                                                                   arms['head']['lines_added_values'])
-                result['efficiency'] = efficiency(arms['base'], arms['head'])
+            if pair:
+                base, head = arms[pair[0]], arms[pair[1]]
+                result['lines_added_p_value'] = stats.mann_whitney(base['lines_added_values'],
+                                                                   head['lines_added_values'])
+                result['efficiency'] = efficiency(base, head)
             entry['hosts'][host] = result
         summary['cases'][case.id] = entry
     costs = [r['cost_usd'] for r in records if isinstance(r.get('cost_usd'), (int, float))]
@@ -205,19 +208,20 @@ def correct(summary, method):
     looks = summary.get('looks') or sequential.get('looks')
     alpha = stats.look_threshold(looks) if looks else stats.ALPHA
     plain, tests = {}, []
+    pair = arms_pair(summary)
     for case_id, entry in summary['cases'].items():
         for host, result in entry['hosts'].items():
-            arms = result['arms']
-            if set(arms) != {'base', 'head'}:
+            if not pair or set(result['arms']) != set(pair):
                 continue
+            base, head = (result['arms'][arm] for arm in pair)
             record = (sequential.get('cases') or {}).get(case_id, {}).get(host)
             n = (record or {}).get('stopped_at') or summary['n']
-            decision = stats.decide(entry['assertions'], entry['primary'], arms['base'], arms['head'], n,
+            decision = stats.decide(entry['assertions'], entry['primary'], base, head, n,
                                     alpha=alpha, margin_n=summary['n'])
             plain[(case_id, host)] = (decision, n, record)
             for assertion, p in sorted((decision.get('p_values') or {}).items()):
-                counts = (arms['base']['assertion_passes'][assertion], arms['base']['valid'],
-                          arms['head']['assertion_passes'][assertion], arms['head']['valid'])
+                counts = (base['assertion_passes'][assertion], base['valid'],
+                          head['assertion_passes'][assertion], head['valid'])
                 if stats.min_attainable_p(*counts) < alpha:
                     tests.append((case_id, host, assertion, p))
     adjusted = {key: dict(decision['p_values']) for key, (decision, _, _) in plain.items()
@@ -228,7 +232,7 @@ def correct(summary, method):
         if method != 'none' and (case_id, host) in adjusted:
             entry = summary['cases'][case_id]
             arms = entry['hosts'][host]['arms']
-            corrected = stats.decide(entry['assertions'], entry['primary'], arms['base'], arms['head'], n,
+            corrected = stats.decide(entry['assertions'], entry['primary'], arms[pair[0]], arms[pair[1]], n,
                                      adjusted=adjusted[(case_id, host)], alpha=alpha, margin_n=summary['n'])
             if corrected['verdict'] != decision['verdict']:
                 corrected['verdict_uncorrected'] = decision['verdict']
@@ -244,8 +248,8 @@ def correct(summary, method):
     for case_id, host in plain:
         entry = summary['cases'][case_id]
         result = entry['hosts'][host]
-        result['interpretation'] = stats.interpret(entry['assertions'], entry['primary'], result['arms']['base'],
-                                                   result['arms']['head'], result['decision'],
+        result['interpretation'] = stats.interpret(entry['assertions'], entry['primary'], result['arms'][pair[0]],
+                                                   result['arms'][pair[1]], result['decision'],
                                                    alpha=alpha, test_alpha=test_alpha, rerun_alpha=rerun_alpha)
         if result['decision']['cost']:
             cost = result['efficiency']['cost_usd']
@@ -272,11 +276,13 @@ def pool_skills(summary, method, alpha):
     out a skill whose margins cannot reach p < alpha. Cases without a skill, from older
     summaries, are skipped."""
     skills, tables = {}, {}
+    pair = arms_pair(summary)
     for case_id, entry in summary['cases'].items():
         for host, result in entry['hosts'].items():
             arms, decision = result['arms'], result.get('decision')
-            if not entry.get('skill') or set(arms) != {'base', 'head'} or not decision:
+            if not entry.get('skill') or not pair or set(arms) != set(pair) or not decision:
                 continue
+            arms = {'base': arms[pair[0]], 'head': arms[pair[1]]}  # The pooled tables name roles.
             item = skills.setdefault(entry['skill'], {'cases': [], 'excluded': [], 'case_verdicts': {}})
             verdicts = item['case_verdicts']
             verdicts[decision['verdict']] = verdicts.get(decision['verdict'], 0) + 1
@@ -367,10 +373,11 @@ def label(summary):
     """'a/a' when both arms mounted the same skills, 'a/b' for two different revisions, None for one arm.
 
     Identical arms share the hash of their mounted files, or their Git tree; two NONE arms mount nothing."""
-    if set(summary.get('arms') or ()) != {'base', 'head'}:
+    pair = arms_pair(summary)
+    if not pair:
         return None
     revisions = summary.get('revisions') or {}
-    base, head = revisions.get('base') or {}, revisions.get('head') or {}
+    base, head = revisions.get(pair[0]) or {}, revisions.get(pair[1]) or {}
     if base.get('name') == head.get('name') == NONE:
         return 'a/a'
     trees = [r.get('tree') for r in (base, head)]
@@ -384,10 +391,10 @@ def noise(entry, result):
 
     difference is on the primary assertion, max_difference the largest over all assertions;
     both are None when the decision has a reason, such as too few valid trials."""
-    arms = result['arms']
-    nb, nh = arms['base']['valid'], arms['head']['valid']
+    base, head = result['arms'].values()  # A compared result holds the base arm first.
+    nb, nh = base['valid'], head['valid']
     compared = nb and nh and not result['decision'].get('reason')
-    gaps = {a: abs(arms['head']['assertion_passes'][a] / nh - arms['base']['assertion_passes'][a] / nb)
+    gaps = {a: abs(head['assertion_passes'][a] / nh - base['assertion_passes'][a] / nb)
             for a in entry['assertions']} if compared else {}
     widest = max(gaps, key=gaps.get) if gaps else None
     verdict = result['decision']['verdict']
@@ -583,9 +590,10 @@ def stop_text(decision):
 
 
 def arm_label(summary, arm):
-    """The arm as reports show it: `none` for the NONE revision, else the arm name."""
+    """The arm as reports show it: `none` for an unnamed NONE arm, else the arm key."""
     revision = (summary.get('revisions') or {}).get(arm) or {}
-    return 'none' if revision.get('name') == NONE else arm
+    named = ((summary.get('setups') or {}).get(arm) or {}).get('name')
+    return 'none' if revision.get('name') == NONE and not named else arm
 
 
 def markdown(summary, notes=True):
@@ -702,6 +710,7 @@ def terminal(summary):
     """The summary as an aligned, colored table for a terminal."""
     from seatrial import ui
     rows, notes = [], []
+    head = (arms_pair(summary) or (None, None))[1]
     for case_id, entry in case_order(summary):
         for host, result in entry['hosts'].items():
             decision = result.get('decision') or {}
@@ -712,9 +721,9 @@ def terminal(summary):
                              primary_text(s, entry['primary']), f"{s['all_pass']}/{s['valid']}",
                              f"{pow_k['value']:.2f}" if pow_k['value'] is not None else '-',
                              s['wall_s_mean'] or '-', median_text(s, 'cost_usd', 4), median_text(s, 'num_turns'),
-                             median_text(s, 'tool_errors'), effect_text(result) if decision and arm == 'head' else '',
+                             median_text(s, 'tool_errors'), effect_text(result) if decision and arm == head else '',
                              ui.style(verdict_text(result), ui.VERDICT_STYLE.get(decision['verdict'], 'gray'))
-                             if decision and arm == 'head' else ''])
+                             if decision and arm == head else ''])
                 invalid = {k: v for k, v in s['statuses'].items() if k not in GRADED}
                 if invalid:
                     notes.append(ui.warn(f'{case_id} {host} {label}: invalid trials {invalid}'))

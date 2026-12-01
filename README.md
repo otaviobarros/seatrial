@@ -180,12 +180,12 @@ has a reusable GitHub workflow for steps 5 and 6.
 | `doctor` | Check the environment; exits 3 when a check fails |
 | `list` | List cases; accepts selectors |
 | `new-case --skill S --id NAME-001` | Create a case skeleton; prompts on a terminal |
-| `run [--rev REV]` | Run cases against one skill revision |
-| `compare --base REV [--head REV]` | Run both revisions, interleaved, and give a verdict per case and host; the same revision twice measures the noise floor |
+| `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision |
+| `compare --base ARM [--head ARM]` | Run both arms (named setups or revisions), interleaved, and give a verdict per case and host; the same arm twice measures the noise floor |
 | `runs` | List retained run directories, newest first |
 | `report [RUN_DIR\|latest]` | Print a run summary; `--format markdown` for a Markdown table, `--format comment` for a pull request comment or job summary, `--correction` to re-apply a method, `--noise-floor` to read it against an A/A run |
 | `regrade [RUN_DIR\|latest]` | Grade retained trials again with the current case code; no host calls; `--correction` to change the run's method |
-| `trend` | Show each case's results across runs, with skill, case, fixture, model, and CLI changes marked; `--format markdown` for a job summary |
+| `trend` | Show each case's results across runs, with arm, skill, case, fixture, model, and CLI changes marked; `--format markdown` for a job summary |
 | `hosts` | List host adapters, models, and CLI versions |
 | `schema` | Print the configuration, case, evidence, and exit-code contract |
 | `interactive` | Menu-driven mode; also the default with no arguments on a terminal |
@@ -226,6 +226,25 @@ JSON keeps the arm name with `revisions.<arm>.name` set to `NONE`. A `NONE`
 trial that loads any skill gets status `contaminated` and is not graded. `NONE`
 is reserved: it cannot name a Git ref. Hosts that cannot run without a plugin
 reject it.
+
+An arm is a named setup in `seatrial.toml`. Name the revisions you compare
+often, and pass the names instead of revisions:
+
+```toml
+[arms.current]
+revision = "main"
+
+[arms.candidate]
+revision = "WORKTREE"
+```
+
+```sh
+seatrial compare --base current --head candidate
+```
+
+Reports, `summary.json`, and the trend key each named arm on its name, and
+`--dry-run` prints each arm's setup. A bare revision still works and keeps the
+`base` and `head` keys. See [arms](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md#arms).
 
 Selectors combine and repeat: `--case ID`, `--skill NAME`, `--rule ID`,
 `--suite capability|regression`, `--host NAME`, `--changed REF`. Cases marked `holdout = true` run
@@ -405,7 +424,7 @@ interval, the cost, the verdict, and the run directory. The run directory can be
 deleted; the history line stays.
 
 `seatrial trend` prints one series per case, host, and arm, oldest first. The
-`Changed` column marks a row whose skill, case grader, case fixture, model, or CLI version
+`Changed` column marks a row whose arm setup, skill, case grader, case fixture, model, or CLI version
 differs from the run before it, so a drop that follows a model update reads
 differently from one that follows a skill edit:
 
@@ -415,7 +434,7 @@ seatrial trend --last 10 --format markdown >> "$GITHUB_STEP_SUMMARY"
 seatrial trend --json   # the rows, each with `changes`
 ```
 
-Filter with `--case`, `--skill`, `--host`, `--arm` (`run`, `base`, or `head`),
+Filter with `--case`, `--skill`, `--host`, `--arm` (an arm name, or `run`, `base`, or `head`),
 `--since DATE`, and `--last N`. The skill hash covers the skill's folder and the
 plugin's shared files as mounted, including non-skill folders under `skills/`, not other skills, so editing one skill marks
 only its own cases. A `WORKTREE` mount copies untracked files too, so a scratch

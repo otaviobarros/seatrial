@@ -181,6 +181,24 @@ class CommandTests(ProjectCase, unittest.TestCase):
         self.assertEqual(failed[0]['level'], 'fail')
         self.assertIn('ValueError', failed[0]['detail'])
 
+        class Mixed(Noted):
+            def version(self):
+                raise NotImplementedError
+
+            def doctor_checks(self):
+                return [{'check': 'mixed bad', 'level': 'info', 'detail': 'x'},
+                        ports.doctor_check('mixed path', 'warn', Path('/user/skills'))]
+
+        self.cfg.hosts = ['noted']
+        with mock.patch.object(registry, 'available', return_value={'noted': Mixed()}):
+            results = setup.doctor(self.cfg, probe_hosts=True)
+        by_check = {r['check']: r for r in results}
+        self.assertEqual(by_check['host noted']['level'], 'fail')
+        self.assertIn('NotImplementedError', by_check['host noted']['detail'])
+        self.assertEqual(by_check['host noted checks']['level'], 'fail')
+        self.assertEqual(by_check['mixed path'], {'check': 'mixed path', 'level': 'warn', 'detail': '/user/skills'})
+        json.loads(setup.doctor_json(results))
+
     def test_doctor_checks_an_explicit_config_and_never_the_one_found_here(self):
         previous = os.getcwd()
         os.chdir(self.root)  # A valid seatrial.toml is found from here.

@@ -67,11 +67,11 @@ trial:
   bundled with the Claude CLI stay visible, and so may managed (enterprise) skills,
   because managed settings apply whatever the setting sources are; `foreign_skills` in
   the records shows whether a trial used one. `doctor` notes when user-level skills
-  exist and that they cannot load, and warns when managed skills exist. With `ANTHROPIC_API_KEY` set, each trial also gets its own
-  `CLAUDE_CONFIG_DIR`; a subscription login lives in the user's config, so those
-  trials keep it. An explicit prompt
-  expands the skill without a Skill call, so the adapter records the invoked skill
-  in `skills` when the init event lists it in `slash_commands`.
+  exist and that they cannot load, and warns when managed skills exist. With
+  `ANTHROPIC_API_KEY` set, each trial also gets its own `CLAUDE_CONFIG_DIR`; a
+  subscription login lives in the user's config, so those trials keep it. An explicit
+  prompt expands the skill without a Skill call, so the adapter records the invoked
+  skill in `skills` when the init event lists it in `slash_commands`.
 - Codex CLI: its sandbox cannot deny reads, so a trial can read the evaluated
   project. Trials run outside it and receive no `PWD`; `outside_access` records any
   command that names its path.

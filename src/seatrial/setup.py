@@ -201,14 +201,23 @@ def doctor(cfg=None, probe_hosts=True, path=None):
         if host not in adapters:
             add(f'host {host}', 'fail', f'no adapter named {host}; registered: {", ".join(sorted(adapters))}')
             continue
-        version = adapters[host].version() if probe_hosts else 'not probed'
-        add(f'host {host}', 'ok' if version else 'warn',
-            f'{version}; model {registry.model(host)}' if version else f'{host} CLI not found or not working')
-        try:  # A host adapter may come from a third-party module; its rows must not stop doctor.
-            results.extend([doctor_check(row['check'], row['level'], row['detail'])
-                            for row in adapters[host].doctor_checks()])
+        # A host adapter may come from a third-party module; its errors must not stop doctor.
+        try:
+            version = adapters[host].version() if probe_hosts else 'not probed'
+            add(f'host {host}', 'ok' if version else 'warn',
+                f'{version}; model {registry.model(host)}' if version else f'{host} CLI not found or not working')
+        except Exception as error:
+            add(f'host {host}', 'fail', f'{host} adapter failed: {error!r}')
+        try:
+            rows = list(adapters[host].doctor_checks())
         except Exception as error:
             add(f'host {host} checks', 'fail', f'doctor_checks() failed: {error!r}')
+            continue
+        for row in rows:  # One bad row must not hide the adapter's other rows.
+            try:
+                results.append(doctor_check(row['check'], row['level'], row['detail']))
+            except Exception as error:
+                add(f'host {host} checks', 'fail', f'doctor_checks() returned a bad row {row!r}: {error!r}')
     return results
 
 

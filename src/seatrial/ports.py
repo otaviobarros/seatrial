@@ -34,10 +34,11 @@ from seatrial import config
 
 
 def doctor_check(check, level, detail):
-    """One `seatrial doctor` row; level is 'ok', 'warn', or 'fail'."""
+    """One `seatrial doctor` row; level is 'ok', 'warn', or 'fail'. check and detail become
+    strings, such as a Path detail, so `doctor --json` can always write the row."""
     if level not in ('ok', 'warn', 'fail'):
         raise ValueError(f'doctor check level must be ok, warn, or fail, not {level!r}')
-    return {'check': check, 'level': level, 'detail': detail}
+    return {'check': str(check), 'level': level, 'detail': str(detail)}
 
 
 def user_files(folder, pattern):

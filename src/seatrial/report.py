@@ -370,14 +370,17 @@ QUIET = ('non-inferior', 'inconclusive')
 
 
 def label(summary):
-    """'a/a' when both arms mounted the same skills, 'a/b' for two different revisions, None for one arm.
+    """'a/a' when both arms mounted the same skills and MCP servers, 'a/b' otherwise, None for one arm.
 
-    Identical arms share the hash of their mounted files, or their Git tree; two NONE arms mount nothing."""
+    Identical arms share the hash of their mounted files, or their Git tree; two NONE arms mount nothing.
+    Arms with different `mcp` identities, or servers on one side only, are never A/A."""
     pair = arms_pair(summary)
     if not pair:
         return None
     revisions = summary.get('revisions') or {}
     base, head = revisions.get(pair[0]) or {}, revisions.get(pair[1]) or {}
+    if base.get('mcp') != head.get('mcp'):  # Different MCP servers, or servers on one side only.
+        return 'a/b'
     if base.get('name') == head.get('name') == NONE:
         return 'a/a'
     trees = [r.get('tree') for r in (base, head)]

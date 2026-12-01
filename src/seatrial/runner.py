@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from seatrial import checks, config, report, stub_mcp
+from seatrial import arm_mcp, checks, config, report, stub_mcp
 from seatrial.ports import Trial, git_environment, validate_evidence
 from seatrial.process import launch
 from seatrial.workspace import NONE, check_revision, delta, manifest, mount, new_run_directory, retained, skill_tree
@@ -159,7 +159,7 @@ def run_trial(job, context):
     trigger = effective_trigger(context['trigger'] or case.trigger, plugin is None)
     prompt = build_prompt(host, case.skill, request, plugin, trigger)
     trial = Trial(directory, project, plugin, prompt, context['models'][host.name],
-                  effort, timeout, context['budget_usd'], mcp=case.stubs())
+                  effort, timeout, context['budget_usd'], mcp=case.stubs(), servers=context['servers'][arm])
     record = {'case_id': case.id, 'case_version': case.version, 'host': host.name, 'arm': arm,
               'trial_index': job['index'], 'revision': context['revisions'][arm], 'trigger': trigger,
               'cli_version': context['versions'][host.name], 'model': trial.model, 'effort': effort,
@@ -233,17 +233,26 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
             check_revision(revision)
         except ValueError as error:
             raise SystemExit(str(error)) from None
+    unset = sorted({variable for setup in setups.values() if setup.get('mcp')
+                    for server in arm_mcp.read(setup)[0].values() for variable in arm_mcp.references(server)
+                    if variable not in os.environ})
+    if unset:
+        raise SystemExit(f'arm MCP servers read unset variables: {", ".join(unset)}')
     work = new_run_directory()
-    mounts, identities = {}, {}
+    mounts, identities, servers = {}, {}, {}
     for position, (arm, revision) in enumerate(revisions.items()):
         mounts[arm] = None if revision == NONE else work / f'p{position}'
         identities[arm] = mount(revision, mounts[arm])
+        servers[arm] = []
+        if setups[arm].get('mcp'):  # The servers run from their own copy, apart from the mounted skills.
+            attached = arm_mcp.mount(setups[arm], work / f'p{position}-mcp')
+            servers[arm], identities[arm]['mcp'] = attached['servers'], attached['identity']
     skills = sorted({case.skill for case in cases})
     trees = {}
     for arm in arms:
         files = manifest(mounts[arm]) if mounts[arm] is not None else {}  # Hash the mount once per arm.
         trees[arm] = {skill: skill_tree(mounts[arm], skill, files) for skill in skills}
-    context = {'work': work, 'adapters': adapters, 'versions': versions, 'mounts': mounts,
+    context = {'work': work, 'adapters': adapters, 'versions': versions, 'mounts': mounts, 'servers': servers,
                'revisions': identities, 'models': options['models'], 'effort': options['effort'],
                'timeout': options['timeout'] or defaults()['timeout'], 'timeout_override': options['timeout'],
                'budget_usd': options['budget_usd'], 'trigger': options.get('trigger'), 'lock': threading.Lock()}

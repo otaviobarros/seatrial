@@ -14,11 +14,11 @@ from seatrial import arms as named, config, stats
 FILENAME = 'history.jsonl'
 SCHEMA = 1
 # Identity fields whose change `trend` marks, in the order the markers print.
-MARKED = (('setup', 'arm'), ('skill_tree', 'skill'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
+MARKED = (('setup', 'arm'), ('mcp', 'mcp'), ('skill_tree', 'skill'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
           ('cli_version', 'cli'))
 FORMATS = ('table', 'markdown')
 # Marked fields older rows lack; a row that first carries one is not a change.
-ADDED = ('setup',)
+ADDED = ('setup', 'mcp')
 # Marked only in the series of a named arm: an unnamed arm's setup is its revision, already in the row.
 NAMED_ONLY = ('setup',)
 # Fields trend needs; a row without them is counted as unreadable.
@@ -59,6 +59,7 @@ def rows(summary, records, work, command, date=None):
                     'fixture_sha256': entry['identity'].get('fixture_sha256'), 'host': host, 'arm': arm,
                     'revision': {k: revision.get(k) for k in ('name', 'sha', 'dirty') if k in revision},
                     'skill_tree': (trees.get(arm) or {}).get(entry['skill']),
+                    'mcp': revision.get('mcp'),  # The arm's MCP configuration and server files, hashed.
                     'model': _first(group, 'model') or (summary.get('models') or {}).get(host),
                     'cli_version': _first(group, 'cli_version') or (summary.get('cli_versions') or {}).get(host),
                     'effort': _first(group, 'effort'), 'trigger': _first(group, 'trigger'),
@@ -140,7 +141,7 @@ def _short(value, key):
         return 'none'
     if isinstance(value, dict):
         return ','.join(f'{k}={v}' for k, v in value.items() if v is not None) or 'none'
-    return value[:8] if key in ('skill_tree', 'grader_sha256', 'fixture_sha256') else str(value)
+    return value[:8] if key in ('skill_tree', 'mcp', 'grader_sha256', 'fixture_sha256') else str(value)
 
 
 def change_text(row):

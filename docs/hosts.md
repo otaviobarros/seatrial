@@ -47,12 +47,16 @@ trial:
   `prepare` and `command` handle that; otherwise `NONE` is rejected for the host.
   The runner reports every skill a `NONE` trial loads as foreign and marks the
   trial `contaminated`.
-- Load only the stub MCP servers in `trial.mcp`. `stub_mcp.launch(trial)` returns
-  `{name: (command, args)}` for each; allow their tools without approval prompts.
-  Set `supports_mcp = True` once `prepare` and `command` load them; otherwise a case
-  with `[[mcp]]` is rejected for the host.
-  The runner reads the stubs' call logs after `collect`. Name stub tools
-  `mcp__<server>__<tool>` in `tools`, as the built-in adapters do.
+- Load only the case's stub MCP servers (`trial.mcp`) and the arm's servers
+  (`trial.servers`, from [`mcp` under an arm](configuration.md#mcp-servers-per-arm)).
+  `ports.mcp_servers(trial)` returns `{name: (command, args, forward)}` for all of
+  them; allow their tools without approval prompts. `forward` names the variables an
+  arm server reads: a host that starts servers with a filtered environment must pass
+  them through, as Codex does with `env_vars`. Set `supports_mcp = True` once
+  `prepare` and `command` load them; otherwise a case with `[[mcp]]`, or an arm with
+  `mcp`, is rejected for the host. The runner reads the servers' call logs after
+  `collect`. Name MCP tools `mcp__<server>__<tool>` in `tools`, as the built-in
+  adapters do.
 - Build the environment from `HostAdapter.environment`. It passes only `PASS_ENV`
   (`PATH`, `HOME`, locale, proxy, and certificate variables), the adapter's
   `pass_env` patterns, and `[run] pass_env`, and gives Git only repository config and
@@ -79,5 +83,5 @@ Record a trace from a real run, remove personal paths, and save it as
 `seatrial/hosts/samples/<name>/<sample>.jsonl` with a `<sample>.expected.json`
 listing evidence values and the expected status. Optional keys: `foreign_skills`,
 `unknown_skills`, `trial_project`, `trial_plugin` (`null` replays a `NONE`
-trial), and `trial_mcp_log` (stub call log entries, which the replay copies into
-`mcp_calls`). `tests/test_host_contract.py` replays every sample.
+trial), `trial_mcp_log` (stub call log entries, which the replay copies into
+`mcp_calls`), and `trial_servers` (names of the arm's MCP servers). `tests/test_host_contract.py` replays every sample.

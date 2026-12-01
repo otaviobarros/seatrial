@@ -34,14 +34,16 @@ The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `summary`, whose `revisions` maps each arm to the revision it ran.
 `summary.arms` lists the arm keys, base first in a compare, and
 `summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a
-bare revision), `role` (`base`, `head`, or `run`), and `revision`. An arm named
+bare revision), `role` (`base`, `head`, or `run`), `revision`, and `mcp` when
+the arm sets it. An arm with MCP servers also has `summary.revisions.<arm>.mcp`,
+the hash of its MCP configuration and server files. An arm named
 in `seatrial.toml` is keyed by its name in records, `revisions`, `skill_trees`,
 `cases.<id>.hosts.<host>.arms`, and the trend; a bare revision keeps its role as
 its key. Fields that compare the two arms, such as `efficiency` and
 `interpretation.primary`, still say `base` and `head`.
 `--dry-run --json` adds `arms` and `setups` in the same shapes. `changes` in the
 trend marks `setup` only in a named arm's series; an unnamed arm's revision is
-in `revision`.
+in `revision`. It marks `mcp` when an arm's MCP configuration or server files change.
 `seatrial schema --json` prints the case, evidence, status, verdict,
 interpretation, and exit-code contract.
 
@@ -112,8 +114,8 @@ deadline, or stopping error skipped. `seatrial schema --json` lists every key
 under `summary_fields`. `--dry-run` counts the trials at most; the run usually
 takes fewer.
 
-`summary.label` is `a/a` when both arms mounted identical files, `a/b` for two
-different revisions, and `null` for a single-revision run. An A/A run adds
+`summary.label` is `a/a` when both arms mounted identical files and MCP servers,
+`a/b` for two different setups, and `null` for a single-revision run. An A/A run adds
 `summary.aa` (`comparisons`, `noisy` as a list of `"<case> <host>"`, and
 `max_difference`) and, per comparison, `noise`: `difference` (absolute primary
 pass-rate difference), `max_difference` and `max_assertion` (the largest over

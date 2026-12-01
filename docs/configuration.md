@@ -65,9 +65,11 @@ revision = "WORKTREE"
 | `hosts.modules` | `[]` | Modules that define an `ADAPTER`; see [hosts](hosts.md) |
 | `hosts.models` | adapter default | Model per host; `--model HOST=MODEL` overrides it |
 | `arms.<name>.revision` | required for each arm | The skills revision the arm mounts: a Git revision, `WORKTREE`, or `NONE`; see [arms](#arms) |
+| `arms.<name>.mcp` | `false` | An MCP configuration file the arm's trials load, or `false`; see [MCP servers per arm](#mcp-servers-per-arm) |
 
 Each key has one type: a string, a positive integer, a list of strings, or, for
-`hosts.models`, a table of strings. Each `arms.<name>` key is a non-empty string. A value of another type is a configuration error.
+`hosts.models`, a table of strings. Each `arms.<name>` key is a non-empty string,
+except `mcp`, which may also be `false`. A value of another type is a configuration error.
 
 Keep `state_dir` outside the project. Run directories hold agent traces and
 fictional projects, not source.
@@ -92,10 +94,11 @@ seatrial compare --base current --head candidate --dry-run
 | Field | Default | Meaning |
 |---|---|---|
 | `revision` | required | The skills folder at a Git revision, `WORKTREE`, or `NONE` |
+| `mcp` | `false` | Path, relative to `seatrial.toml`, of an MCP configuration file; `false` loads no arm servers |
 
 A field the arm leaves unset inherits the run's defaults, so two arms differ
-only where you say. Later fields (instruction files, MCP servers, the model)
-extend the same table.
+only where you say. Later fields (instruction files, the model) extend the same
+table.
 
 `--base`, `--head`, and `--rev` also take a bare revision, which builds an
 unnamed arm, as before. A configured name wins over a Git ref with the same
@@ -111,6 +114,65 @@ arm on both sides, as in an A/A run, also keeps the role keys. `summary.setups`
 holds each arm's resolved setup, and `--dry-run` prints it. The trend marks a
 change when a named arm's setup changes; a bare revision shows in the
 `Revision` column instead.
+
+## MCP servers per arm
+
+`mcp` attaches MCP servers to an arm, so a compare can measure a server against
+none, or two versions of a server's tool names, descriptions, and schemas:
+
+```toml
+[arms.with-server]
+revision = "WORKTREE"
+mcp = "evals/mcp.json"
+
+[arms.without-server]
+revision = "WORKTREE"
+mcp = false
+```
+
+The file uses the common `mcpServers` shape. Each server is a stdio server with
+a `command`, optional `args`, and optional `env`:
+
+```json
+{"mcpServers": {"docs": {"command": "node", "args": ["servers/docs/index.js"],
+                         "env": {"DOCS_TOKEN": "${DOCS_TOKEN}"}}}}
+```
+
+1. seatrial reads the file at the arm's revision. `WORKTREE` and `NONE` arms read
+   it from the checkout, so a `NONE` arm can measure servers without skills.
+2. Before the first trial, seatrial copies the repository at that revision, without
+   cases, graders, `seatrial.toml`, or run state. Each server runs from the copy, so
+   relative paths in `command` and `args` resolve from the repository root as the
+   arm's revision holds it.
+3. Each host loads the arm's servers next to the case's [stub MCP servers](cases.md#stub-mcp-servers),
+   with their tools allowed. A server name a case stub also uses is a usage error.
+4. The agent sees each tool as `mcp__<server>__<tool>`, and evidence `tools` marks
+   those calls with `"server"`, so `grade()` can assert on them.
+
+`${NAME}` in `command`, `args`, or `env` reads `NAME` from the trial environment,
+which holds only the variables seatrial passes. List each such variable in
+`[run] pass_env`. A variable that is missing from `pass_env` is a usage error, and
+one that is not set fails the run before its first trial. `doctor` reports both
+problems, and name clashes with case stubs. Three variables need no listing:
+
+| Variable | Value |
+|---|---|
+| `SEATRIAL_PYTHON` | The Python interpreter running seatrial |
+| `SEATRIAL_STUB_MCP` | The bundled [stub server](cases.md#stub-mcp-servers) |
+| `SEATRIAL_MCP_LOG` | The trial's call log for this server; the runner copies it into evidence `mcp_calls` |
+
+With them, the bundled stub can serve an arm. This file gives the `with-server`
+arm a `tracker` server that answers from `evals/mcp/tracker.json`, a
+[response file](cases.md#stub-mcp-servers):
+
+```json
+{"mcpServers": {"tracker": {"command": "${SEATRIAL_PYTHON}",
+  "args": ["-I", "${SEATRIAL_STUB_MCP}", "tracker", "evals/mcp/tracker.json", "${SEATRIAL_MCP_LOG}"]}}}
+```
+
+`summary.revisions.<arm>.mcp` hashes the parsed file and every repository path
+its `command` and `args` name. Two arms that differ in it are never labeled
+A/A, and the trend marks a change to it as `mcp`.
 
 ## Revisions
 

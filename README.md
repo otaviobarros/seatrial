@@ -246,6 +246,12 @@ Reports, `summary.json`, and the trend key each named arm on its name, and
 `--dry-run` prints each arm's setup. A bare revision still works and keeps the
 `base` and `head` keys. See [arms](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md#arms).
 
+An arm can also attach MCP servers: `mcp = "evals/mcp.json"` loads the servers in
+that `mcpServers` file, at the arm's revision, into each of its trials, and
+`mcp = false` loads none. Compare the two to measure what a server, or a change to
+its tool descriptions, does for the agent. See
+[MCP servers per arm](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md#mcp-servers-per-arm).
+
 Selectors combine and repeat: `--case ID`, `--skill NAME`, `--rule ID`,
 `--suite capability|regression`, `--host NAME`, `--changed REF`. Cases marked `holdout = true` run
 only with `--holdout`, so you can tune a skill on some cases and check it on

@@ -233,9 +233,12 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
             check_revision(revision)
         except ValueError as error:
             raise SystemExit(str(error)) from None
-    unset = sorted({variable for setup in setups.values() if setup.get('mcp')
-                    for server in arm_mcp.read(setup)[0].values() for variable in arm_mcp.references(server)
-                    if variable not in os.environ})
+    try:
+        unset = sorted({variable for setup in setups.values() if setup.get('mcp')
+                        for server in arm_mcp.read(setup)[0].values() for variable in arm_mcp.references(server)
+                        if variable not in os.environ})
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
     if unset:
         raise SystemExit(f'arm MCP servers read unset variables: {", ".join(unset)}')
     work = new_run_directory()
@@ -245,7 +248,10 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
         identities[arm] = mount(revision, mounts[arm])
         servers[arm] = []
         if setups[arm].get('mcp'):  # The servers run from their own copy, apart from the mounted skills.
-            attached = arm_mcp.mount(setups[arm], work / f'p{position}-mcp')
+            try:
+                attached = arm_mcp.mount(setups[arm], work / f'p{position}-mcp')
+            except (ValueError, OSError, subprocess.CalledProcessError) as error:
+                raise SystemExit(f'arm {arm}: cannot copy the repository for its MCP servers: {error}') from None
             servers[arm], identities[arm]['mcp'] = attached['servers'], attached['identity']
     skills = sorted({case.skill for case in cases})
     trees = {}

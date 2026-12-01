@@ -263,6 +263,7 @@ def run(spec_path, name, log):
     env.update({key: expand(value, values, name) for key, value in server['env'].items()})
     command = expand(server['command'], values, name)
     args = [expand(arg, values, name) for arg in server['args']]
+    Path(log).parent.mkdir(parents=True, exist_ok=True)  # A trial without case stubs has no mcp/ folder yet.
     os.chdir(spec['cwd'])
     try:
         os.execvpe(command, [command, *args], env)

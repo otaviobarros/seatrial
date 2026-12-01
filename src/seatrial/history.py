@@ -130,7 +130,7 @@ def series(found):
             row['changes'] = [] if previous is None else [
                 {'field': key, 'label': label, 'from': previous.get(key), 'to': row.get(key)}
                 for key, label in MARKED if previous.get(key) != row.get(key)
-                and not (key in ADDED and previous.get(key) is None)
+                and not (key in ADDED and key not in previous)  # Absent, not None: None means no servers.
                 and not (key in NAMED_ONLY and not row.get('arm_name'))]
             previous = row
     return grouped

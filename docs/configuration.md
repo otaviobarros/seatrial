@@ -143,7 +143,11 @@ a `command`, optional `args`, and optional `env`:
 2. Before the first trial, seatrial copies the repository at that revision, without
    cases, graders, `seatrial.toml`, or run state. Each server runs from the copy, so
    relative paths in `command` and `args` resolve from the repository root as the
-   arm's revision holds it.
+   arm's revision holds it. A command in the repository needs a slash, such as
+   `./run-server.sh`; a bare name is looked up on `PATH`. The copy holds the files
+   Git tracks, plus untracked files Git does not ignore for `WORKTREE` and `NONE`.
+   Ignored files, such as `node_modules` or build output, are not copied, so a
+   server that needs them must run them from a path outside the repository.
 3. Each host loads the arm's servers next to the case's [stub MCP servers](cases.md#stub-mcp-servers),
    with their tools allowed. A server name a case stub also uses is a usage error.
 4. The agent sees each tool as `mcp__<server>__<tool>`, and evidence `tools` marks

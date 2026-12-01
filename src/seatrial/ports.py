@@ -118,10 +118,10 @@ class Trial:
     timeout: int
     budget_usd: float | None = None   # per-trial spend cap for hosts that support one
     mcp: list = field(default_factory=list)  # stub MCP servers: {"name": str, "responses": Path}
-    servers: list = field(default_factory=list)  # the arm's MCP servers: {"name", "spec", "forward"}
     # Instruction files the arm mounted into the project, relative to it; None when the arm sets no
     # `files`. A list, even an empty one, asks the host to load project instruction files.
     instructions: list | None = None
+    servers: list = field(default_factory=list)  # the arm's MCP servers: {"name", "spec", "forward"}
     state: dict = field(default_factory=dict)  # adapter-private values
 
     @property

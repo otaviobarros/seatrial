@@ -443,10 +443,9 @@ def plan(parser, args, setups):
 def plan_view(jobs, setups, models, trigger=None):
     revisions = {key: setup['revision'] for key, setup in setups.items()}
     arm_models = {key: arms.models(setup, models) for key, setup in setups.items()}
-    bare = {key: not arms.mounts_skills(setup) for key, setup in setups.items()}
     return [{'case': j['case'].id, 'host': j['host'], 'model': arm_models[j['arm']][j['host']], 'arm': j['arm'],
              'revision': revisions[j['arm']], 'index': j['index'],
-             'trigger': runner.effective_trigger(trigger or j['case'].trigger, bare[j['arm']])}
+             'trigger': runner.effective_trigger(trigger or j['case'].trigger, not arms.mounts_skills(setups[j['arm']]))}
             for j in jobs]
 
 
@@ -795,8 +794,9 @@ def command_schema(parser, args):
             'arm_hosts': '{arm: [host]}: the hosts each arm ran on; present with arm models, for a run over '
                          'several models only',
             'skill_trees': '{arm: {skill: str|None}}: the skill_tree hash of each selected skill as mounted',
-            'label': "'a/a' when both arms mounted the same skills, instruction files, and MCP servers on the same models "
-                     "(a noise-floor run), 'a/b' when they differ in any of them, null for one arm or a run over several models",
+            'label': "'a/a' when both arms mounted the same skills, instruction files, and MCP servers on the same "
+                     "models (a noise-floor run), 'a/b' when they differ in any of them, null for one arm or a run "
+                     "over several models",
             'aa': '{comparisons: int, noisy: ["<case> <host>"], max_difference: float|null}; present for A/A runs',
             'cases.<id>.hosts.<host>.noise': '{difference: float|null, max_difference: float|null, '
                                              'max_assertion: str|null, verdict: str, noisy: bool}; absolute '
@@ -904,8 +904,8 @@ def command_schema(parser, args):
             'fixture_sha256': 'str|None: hash of the case fixture and shared folders', 'host': 'str',
             'arm': 'str: the arm name, or run | base | head for an unnamed arm',
             'arm_name': 'str|None: the configured arm name; None for a bare revision',
-            'setup': '{revision: str, skills?: bool, files?: [str], mcp?: str, model?: {host: str}}|None: the '
-                     'arm\'s resolved setup; None in rows written before named arms',
+            'setup': '{revision: str, skills?: false, files?: [str], mcp?: str, model?: {host: str}}|None: the arm\'s '
+                     'resolved setup; None in rows written before named arms',
             'files_sha256': 'str|None: "files:<sha256>" of the instruction files the arm mounted; None without files',
             'mcp': 'str|None: SHA-256 of the arm\'s MCP configuration and the server files it names; None '
                    'without arm servers',

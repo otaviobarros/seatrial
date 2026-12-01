@@ -75,10 +75,9 @@ model = { claude = "claude-haiku-5-5" }
 | `arms.<name>.model` | the run's model | Model per host for this arm; overrides `--model` and `hosts.models`; see [arms](#arms) |
 
 Each key has one type: a string, a positive integer, a list of strings, or, for
-`hosts.models` and `arms.<name>.model`, a table of strings. `arms.<name>.skills` is a
-boolean and `arms.<name>.files` a list of paths. Each other `arms.<name>` key is a
-non-empty string, except `mcp`, which may also be `false`.
-A value of another type is a configuration error.
+`hosts.models` and `arms.<name>.model`, a table of strings. `arms.<name>.revision`
+is a non-empty string, `skills` a boolean, `files` a list of paths, and `mcp` a
+non-empty string or `false`. A value of another type is a configuration error.
 
 Keep `state_dir` outside the project. Run directories hold agent traces and
 fictional projects, not source.
@@ -227,8 +226,8 @@ See [hosts](hosts.md#isolation).
 
 The mounted files are hashed into the arm's identity: `revisions.<arm>.instructions`
 in `summary.json`, and `files_sha256` in the trend history, which marks a change
-when the files change. Two arms with the same skills and different files are an
-A/B run, never an A/A run.
+when the files change. Two arms with the same skills and different files are never
+labeled A/A.
 
 `doctor` warns when no configured host reads any file an arm mounts, since that
 host would ignore the change. Each adapter declares the files it reads; Claude

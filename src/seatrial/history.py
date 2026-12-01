@@ -14,11 +14,11 @@ from seatrial import arms as named, config, stats
 FILENAME = 'history.jsonl'
 SCHEMA = 1
 # Identity fields whose change `trend` marks, in the order the markers print.
-MARKED = (('setup', 'arm'), ('mcp', 'mcp'), ('skill_tree', 'skill'), ('files_sha256', 'files'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
-          ('cli_version', 'cli'))
+MARKED = (('setup', 'arm'), ('mcp', 'mcp'), ('skill_tree', 'skill'), ('files_sha256', 'files'),
+          ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'), ('cli_version', 'cli'))
 FORMATS = ('table', 'markdown')
-# Marked fields older rows lack; a row that first carries one is not a change. Newer rows carry
-# every one, None when unset, so a change from None, such as an arm that starts mounting files, is marked.
+# Marked fields older rows lack; a row that first carries one is not a change. Absent, not None:
+# None means no servers or no files, so an arm that starts mounting files is marked.
 ADDED = ('setup', 'mcp', 'files_sha256')
 # Marked only in the series of a named arm: an unnamed arm's setup is its revision, already in the row.
 NAMED_ONLY = ('setup',)
@@ -133,20 +133,20 @@ def series(found):
             row['changes'] = [] if previous is None else [
                 {'field': key, 'label': label, 'from': previous.get(key), 'to': row.get(key)}
                 for key, label in MARKED if previous.get(key) != row.get(key)
-                and not (key in ADDED and key not in previous)  # Absent, not None: None means unset.
+                and not (key in ADDED and key not in previous)  # Absent, not None: None means none set.
                 and not (key in NAMED_ONLY and not row.get('arm_name'))]
             previous = row
     return grouped
 
 
 def _setup_value(value):
-    """One setup field for a trend marker: `files=AGENTS.md+docs`, `skills=false`, `model=claude:haiku`."""
+    """One setup field for a trend marker: `files=AGENTS.md+docs`, `skills=false`, `model=claude:...`."""
+    if isinstance(value, dict):  # A host table such as a setup's model.
+        return '+'.join(f'{h}:{m}' for h, m in value.items())
     if isinstance(value, bool):
         return str(value).lower()
     if isinstance(value, list):
         return '+'.join(value) or 'none'
-    if isinstance(value, dict):  # A host table such as a setup's model prints as claude:claude-haiku-5-5.
-        return '+'.join(f'{h}:{m}' for h, m in value.items())
     return value
 
 

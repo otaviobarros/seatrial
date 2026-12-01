@@ -35,14 +35,12 @@ The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `summary.arms` lists the arm keys, base first in a compare, and
 `summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a
 bare revision), `role` (`base`, `head`, or `run`), `revision`, and `skills`,
-`files`, `model` (`{host: model}`), and `mcp` when the arm sets them.
-`revisions.<arm>.instructions` hashes the instruction files an arm with `files`
-mounted, and `revisions.<arm>.skills` is `false` for an arm that mounts no
-skills. `summary.models` is the run-wide model per host;
-`summary.arm_models.<arm>` is the model each arm ran per host, present only when
-an arm set its own model or a run listed several. An arm with MCP servers also
-has `summary.revisions.<arm>.mcp`, the hash of its MCP configuration and server
-files. An arm named
+`files`, `model` (`{host: model}`), and `mcp` when the arm sets them. `summary.models` is the run-wide model per
+host; `summary.arm_models.<arm>` is the model each arm ran per host, present only
+when an arm set its own model or a run listed several. An arm with MCP servers also has `summary.revisions.<arm>.mcp`,
+the hash of its MCP configuration and server files. `revisions.<arm>.instructions` hashes the
+instruction files an arm with `files` mounted, and `revisions.<arm>.skills` is
+`false` for an arm that mounts no skills. An arm named
 in `seatrial.toml` is keyed by its name in records, `revisions`, `skill_trees`,
 `cases.<id>.hosts.<host>.arms`, and the trend; a bare revision keeps its role as
 its key. Fields that compare the two arms, such as `efficiency` and
@@ -55,8 +53,8 @@ Each trial record has `model` (requested) and, when the host reports one,
 `reported_model`; status `wrong_model` means they differ, and the trial is
 invalid like any other status outside `completed`. `changes` in the
 trend marks `setup` only in a named arm's series; an unnamed arm's revision is
-in `revision`. It marks `mcp` when an arm's MCP configuration or server files
-change, and `files_sha256` when the mounted instruction files change.
+in `revision`. It marks `mcp` when an arm's MCP configuration or server files change,
+and `files_sha256` when the mounted instruction files change.
 `seatrial schema --json` prints the case, evidence, status, verdict,
 interpretation, and exit-code contract.
 

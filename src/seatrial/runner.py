@@ -19,7 +19,7 @@ import time
 from seatrial import arm_mcp, arms as named, checks, config, report, stub_mcp
 from seatrial.ports import Trial, git_environment, validate_evidence
 from seatrial.process import launch
-from seatrial.workspace import (arm_files, check_revision, delta, manifest, mount, mount_files, new_run_directory,
+from seatrial.workspace import (NONE, arm_files, check_revision, delta, manifest, mount, mount_files, new_run_directory,
                                 resolve, retained, skill_tree, tree_hash)
 
 STOP = ('usage_limit', 'auth_error')
@@ -301,7 +301,7 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     for position, (arm, revision) in enumerate(revisions.items()):
         setup = setups[arm]
         mounts[arm] = work / f'p{position}' if named.mounts_skills(setup) else None
-        if mounts[arm] is not None or revision == named.NONE:
+        if mounts[arm] is not None or revision == NONE:
             identities[arm] = mount(revision, mounts[arm])
         else:  # skills = false: the revision supplies files only.
             identities[arm] = {**resolve(revision), 'skills': False, 'tree': None}

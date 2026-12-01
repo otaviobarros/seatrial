@@ -118,6 +118,43 @@ class CommandTests(ProjectCase, unittest.TestCase):
         checks = {c['check'] for c in report['checks']}
         self.assertTrue({'python', 'git', 'config', 'skills', 'cases', 'revisions', 'state'} <= checks)
 
+    def test_doctor_says_user_claude_skills_cannot_load_with_either_login(self):
+        config_dir = self.root / 'claude-home'
+        (config_dir / 'skills' / 'personal').mkdir(parents=True)
+        (config_dir / 'skills' / 'personal' / 'SKILL.md').write_text('---\nname: personal\n---\n')
+        for key in ('', 'sk-test'):
+            with self.subTest(api_key=bool(key)), mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(config_dir)):
+                os.environ.pop('ANTHROPIC_API_KEY', None)
+                if key:
+                    os.environ['ANTHROPIC_API_KEY'] = key
+                code, out, _ = self.run_cli('doctor', '--no-probe', '--json')
+                check = next(c for c in json.loads(out)['checks'] if c['check'] == 'claude isolation')
+                self.assertEqual((code, check['level']), (0, 'ok'))
+                self.assertIn(f"1 user skill in {config_dir / 'skills'} cannot load", check['detail'])
+                self.assertIn('Skills bundled with the Claude CLI stay visible', check['detail'])
+                self.assertIn('foreign_skills in the records shows whether any ran', check['detail'])
+                self.assertNotIn('may load', check['detail'])
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(self.root / 'empty-home')):
+            _, out, _ = self.run_cli('doctor', '--no-probe', '--json')
+            self.assertNotIn('claude isolation', {c['check'] for c in json.loads(out)['checks']})
+
+    def test_doctor_reports_each_configured_host_adapters_own_checks(self):
+        from seatrial import hosts as registry, ports
+
+        class Noted(ports.HostAdapter):
+            name, default_model = 'noted', 'm'
+
+            def doctor_checks(self):
+                return [ports.doctor_check('noted isolation', 'warn', 'a user-level file could load')]
+
+        self.cfg.hosts = ['noted']
+        with mock.patch.object(registry, 'available', return_value={'noted': Noted()}):
+            results = setup.doctor(self.cfg, probe_hosts=False)
+        self.assertIn({'check': 'noted isolation', 'level': 'warn', 'detail': 'a user-level file could load'},
+                      results)
+        with self.assertRaises(ValueError):
+            ports.doctor_check('x', 'info', 'levels are ok, warn, or fail')
+
     def test_doctor_checks_an_explicit_config_and_never_the_one_found_here(self):
         previous = os.getcwd()
         os.chdir(self.root)  # A valid seatrial.toml is found from here.

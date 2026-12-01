@@ -7,20 +7,24 @@ tool list that adds only the stubs' tools. Scheduling tools
 extra turns after its report. Background tasks are disabled: an auto-backgrounded
 shell command kept the CLI alive after its final result until the trial timed out. The plugin loads from a mounted copy with --plugin-dir;
 the NONE revision passes no --plugin-dir.
-With ANTHROPIC_API_KEY set, each trial gets its own CLAUDE_CONFIG_DIR, so user-level
-skills cannot load. A subscription login lives in the user's config, so trials signed in
-that way keep it, and `foreign_skills` reports any skill from outside the plugin.
+Because no setting sources load, skills in the user's config (~/.claude/skills) cannot
+load, whether the trial signs in with ANTHROPIC_API_KEY or a subscription login. Skills
+bundled with the Claude CLI stay visible, and `foreign_skills` reports any skill from
+outside the plugin that a trial used. With ANTHROPIC_API_KEY set, each trial also gets
+its own CLAUDE_CONFIG_DIR; a subscription login lives in the user's config, so those
+trials keep it.
 Delegated sessions stream into the same trace, marked with parent_tool_use_id, so
 `tools` holds parent and delegated calls in the order the trace shows them.
 """
 import json
+import os
 import re
 from pathlib import Path
 import shutil
 import subprocess
 
-from seatrial.ports import HostAdapter, new_evidence
-from seatrial import config, stub_mcp
+from seatrial.ports import HostAdapter, doctor_check, new_evidence, user_files
+from seatrial import config, stub_mcp, ui
 
 TOOLS = 'Read,Write,Edit,Glob,Grep,Skill,Agent,Bash'
 EDIT_TOOLS = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'}
@@ -80,6 +84,16 @@ class Claude(HostAdapter):
             private.mkdir(exist_ok=True)
             env['CLAUDE_CONFIG_DIR'] = str(private)
         return env
+
+    def doctor_checks(self):
+        folder = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'skills'
+        skills = user_files(folder, '*/SKILL.md')
+        if not skills:
+            return []
+        return [doctor_check('claude isolation', 'ok',
+                             f'{ui.count(len(skills), "user skill")} in {folder} cannot load: '
+                             'trials run with no setting sources. Skills bundled with the Claude CLI stay '
+                             'visible; foreign_skills in the records shows whether any ran')]
 
     def release(self, trial, lock):
         shutil.rmtree(trial.directory / 'claude-config', ignore_errors=True)

@@ -13,6 +13,9 @@ calls the methods in this order for every trial:
   unknown_skills(trial, evidence)  skills whose source the trace cannot establish
   release(trial, lock)          remove private state; never keep a copied login
 
+`doctor` also calls `doctor_checks()` for each configured host, to report what on this
+machine could or could not reach a trial.
+
 To add a host, define an `ADAPTER` object that subclasses `HostAdapter` in a module
 named under `[hosts] modules` in seatrial.toml, or in a distribution's
 `seatrial.hosts` entry point. Built-in adapters live in `seatrial/hosts/<name>.py`
@@ -28,6 +31,18 @@ from pathlib import Path
 import re
 
 from seatrial import config
+
+
+def doctor_check(check, level, detail):
+    """One `seatrial doctor` row; level is 'ok', 'warn', or 'fail'."""
+    if level not in ('ok', 'warn', 'fail'):
+        raise ValueError(f'doctor check level must be ok, warn, or fail, not {level!r}')
+    return {'check': check, 'level': level, 'detail': detail}
+
+
+def user_files(folder, pattern):
+    """Files under a user-level folder that match `pattern`, sorted; none when the folder is missing."""
+    return sorted(Path(folder).glob(pattern))
 
 
 # Keys every adapter's collect() returns. Case graders may read all of them.
@@ -193,6 +208,11 @@ class HostAdapter:
     def release(self, trial, lock):
         """Remove private state. Return audit fields for the trial record."""
         return {}
+
+    def doctor_checks(self):
+        """Isolation notes for `seatrial doctor`: a list of `doctor_check(...)` dicts, such as
+        user-level files on this machine and whether they can load into trials."""
+        return []
 
     def pin(self, model, effort):
         """Hash the launch flags without per-trial paths or prompts."""

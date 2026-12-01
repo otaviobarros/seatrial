@@ -203,10 +203,7 @@ def doctor(cfg=None, probe_hosts=True, path=None):
         version = adapters[host].version() if probe_hosts else 'not probed'
         add(f'host {host}', 'ok' if version else 'warn',
             f'{version}; model {registry.model(host)}' if version else f'{host} CLI not found or not working')
-    user_skills = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'skills'
-    if 'claude' in cfg.hosts and not os.environ.get('ANTHROPIC_API_KEY') and any(user_skills.glob('*/SKILL.md')):
-        add('claude isolation', 'warn', f'skills in {user_skills} may load in Claude trials; set '
-            'ANTHROPIC_API_KEY to give each trial its own config, or check foreign_skills in the records')
+        results.extend(adapters[host].doctor_checks())
     return results
 
 

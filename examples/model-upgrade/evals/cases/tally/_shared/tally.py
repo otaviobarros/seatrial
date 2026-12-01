@@ -13,11 +13,13 @@ def tally(project, *args):
 
 
 def changelog_entry(project):
-    """(passed, note): CHANGELOG.md has a list item under `## Unreleased`."""
+    """(passed, note): CHANGELOG.md has a new list item above the `## 1.0.0` release.
+
+    The fixture starts with no `## Unreleased` section, so the agent must add one."""
     path = project / 'CHANGELOG.md'
     text = path.read_text() if path.is_file() else ''
-    if '## Unreleased' not in text:
-        return False, 'no ## Unreleased section in CHANGELOG.md'
-    section = text.split('## Unreleased', 1)[1].split('\n## ', 1)[0]
-    items = [line.strip() for line in section.splitlines() if line.strip().startswith(('- ', '* '))]
-    return bool(items), (items[0][:200] if items else 'nothing under ## Unreleased')
+    if '## 1.0.0' not in text:
+        return False, 'CHANGELOG.md lost its ## 1.0.0 section'
+    head = text.split('## 1.0.0', 1)[0]
+    items = [line.strip() for line in head.splitlines() if line.strip().startswith(('- ', '* '))]
+    return bool(items), (items[0][:200] if items else 'no new line above ## 1.0.0')

@@ -89,7 +89,7 @@ class ExampleTests(ExampleProject):
                     (project / 'tally.py').write_text(SOLVED_TALLY)
                     changelog = project / 'CHANGELOG.md'
                     changelog.write_text(changelog.read_text().replace(
-                        '## Unreleased\n', '## Unreleased\n\n- Count words without regard to case.\n'))
+                        '## 1.0.0\n', '## Unreleased\n\n- Count words without regard to case.\n\n## 1.0.0\n'))
                     solved = case.grade(project, evidence())
                     self.assertEqual({k: v[0] for k, v in solved.items()}, dict.fromkeys(solved, True), solved)
 
@@ -105,21 +105,23 @@ class ExampleTests(ExampleProject):
         self.copy('mcp')
         for variant in ('current', 'edited'):
             tools = stub_mcp.load_responses(EXAMPLES / f'mcp/server/{variant}.json')
-            self.assertEqual(sorted(tools), ['find_issues', 'list_issues'])
-        right = {'tracker-search-001': ({'name': 'mcp__tracker__find_issues', 'input': {'query': 'CSV export'}},
-                                        'Yes: issue 118 covers it.'),
-                 'tracker-filter-001': ({'name': 'mcp__tracker__list_issues',
-                                         'input': {'status': 'open', 'label': 'bug'}}, 'There are 3.')}
-        wrong = {'tracker-search-001': {'name': 'mcp__tracker__list_issues', 'input': {}},
-                 'tracker-filter-001': {'name': 'mcp__tracker__find_issues', 'input': {'query': 'bug'}}}
+            self.assertEqual(sorted(tools), ['query', 'search'])
+        search = {'name': 'mcp__tracker__search', 'input': {'q': 'CSV export missing last row'}}
+        query = {'name': 'mcp__tracker__query', 'input': {'q': 'label:bug status:open'}}
+        right = {'tracker-search-001': ([search], 'Yes: issue 118 covers it.'),
+                 'tracker-filter-001': ([query], 'There are 3.')}
+        # The wrong tool first fails right-tool, even when the agent recovers with the right one.
+        wrong = {'tracker-search-001': [{'name': 'mcp__tracker__query', 'input': {'q': 'csv export'}}, search],
+                 'tracker-filter-001': [{'name': 'mcp__tracker__search', 'input': {'q': 'bug'}}, query]}
         for case in case_index.discover().values():
             with self.subTest(case.id):
                 project, _ = self.built(case)
-                call_, answer = right[case.id]
-                passed = case.grade(project, evidence(answer, [call_]))
+                calls, answer = right[case.id]
+                passed = case.grade(project, evidence(answer, calls))
                 self.assertEqual({k: v[0] for k, v in passed.items()}, {'right-tool': True, 'answer': True})
-                failed = case.grade(project, evidence('I could not tell.', [wrong[case.id]]))
+                failed = case.grade(project, evidence('I could not tell.', wrong[case.id]))
                 self.assertEqual({k: v[0] for k, v in failed.items()}, {'right-tool': False, 'answer': False})
+                self.assertFalse(case.grade(project, evidence())['right-tool'][0])
 
     def test_mcp_arms_differ_only_in_the_response_file(self):
         current, edited = (json.loads((EXAMPLES / f'mcp/mcp/{v}.json').read_text()) for v in ('current', 'edited'))

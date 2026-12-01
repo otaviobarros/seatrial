@@ -1,9 +1,12 @@
 """The user describes a problem in their own words; the agent searches issue text.
 
-find_issues searches text and list_issues filters by status and label. With vague tool
-descriptions the agent may list every issue and read them instead of searching.
+Both tools take one string. `search` matches words in issue text, and `query` takes
+filters such as status:open. Only the descriptions say which is which, so the case
+checks the agent's first call to the tracker.
 """
-from seatrial.checks import commit_all, copy_fixture, init_repo, report_matches, tool_used
+from seatrial.checks import commit_all, copy_fixture, init_repo, report_matches
+
+first_call = SHARED['tracker'].first_call
 
 
 def build(project):
@@ -17,6 +20,6 @@ def build(project):
 
 def grade(project, evidence):
     return {
-        'right-tool': tool_used(evidence, 'mcp__tracker__find_issues'),
+        'right-tool': first_call(evidence, 'search', {'q': r'(?i)csv|export|row'}),
         'answer': report_matches(evidence, r'\b118\b'),
     }

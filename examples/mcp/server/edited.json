@@ -1,21 +1,21 @@
 {
-  "find_issues": {
-    "description": "Search the title and body of every issue for words. Use it when the user describes a problem in their own words and you need to know whether an issue already covers it.",
+  "search": {
+    "description": "Full-text search over issue titles and bodies. Use it when the user describes a problem in their own words and you need to know whether an issue already covers it. It does not understand filters.",
     "input_schema": {
       "type": "object",
       "properties": {
-        "query": {
+        "q": {
           "type": "string"
         }
       },
       "required": [
-        "query"
+        "q"
       ]
     },
     "responses": [
       {
         "match": {
-          "query": "(?i)csv|export|last row"
+          "q": "(?i)csv|export|last row|final row"
         },
         "result": {
           "issues": [
@@ -32,34 +32,46 @@
         }
       },
       {
+        "match": {
+          "q": "(?i)\\bbugs?\\b"
+        },
+        "result": {
+          "issues": [
+            {
+              "id": "127",
+              "title": "Bug report template asks for the wrong version",
+              "status": "open",
+              "labels": [
+                "docs"
+              ]
+            }
+          ]
+        }
+      },
+      {
         "result": {
           "issues": []
         }
       }
     ]
   },
-  "list_issues": {
-    "description": "List the issues that have one status and one label, such as every open issue labeled bug. Use it to count or list issues by status or label; it does not search text.",
+  "query": {
+    "description": "Filter issues by field, with an expression such as `status:open label:bug`. It returns every issue that matches, so use it to count or list issues by status or label. It does not search text.",
     "input_schema": {
       "type": "object",
       "properties": {
-        "status": {
-          "type": "string",
-          "enum": [
-            "open",
-            "closed"
-          ]
-        },
-        "label": {
+        "q": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "q"
+      ]
     },
     "responses": [
       {
         "match": {
-          "status": "^open$",
-          "label": "^bug$"
+          "q": "(?i)(?=.*status:\\s*open)(?=.*label:\\s*bug\\b)"
         },
         "result": {
           "issues": [
@@ -94,7 +106,15 @@
         }
       },
       {
-        "result": "Filter by both status and label, such as status=open and label=bug.",
+        "match": {
+          "q": "(?i)^\\s*(\\w+:\\s*\\S+\\s*)+$"
+        },
+        "result": {
+          "issues": []
+        }
+      },
+      {
+        "result": "Not a filter. Write field:value pairs, such as status:open label:bug.",
         "is_error": true
       }
     ]

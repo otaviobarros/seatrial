@@ -4,12 +4,13 @@
 tool?
 
 The project attaches a `tracker` server, the stub that ships with seatrial,
-answering from canned issues. It has two tools that are easy to confuse:
-`find_issues` searches issue text, and `list_issues` filters by status and
-label. `server/current.json` describes them in two words each;
-`server/edited.json` says what each one does and when to use it. One case
-describes a bug in the user's words and needs `find_issues`; the other asks
-for a count by status and label and needs `list_issues`.
+answering from canned issues. Its two tools both take one string: `search`
+matches words in issue text, and `query` takes filters such as
+`status:open label:bug`. `server/current.json` describes them as "Search
+issues." and "Query issues."; `server/edited.json` says what each one does
+and when to use it. One case describes a bug in the user's words and needs
+`search`; the other asks for a count by status and label and needs `query`.
+Each case checks the agent's first call to the tracker.
 
 Each arm loads one MCP configuration: `current` loads `mcp/current.json` and
 `edited` loads `mcp/edited.json`. Both run the same server with a different
@@ -26,9 +27,9 @@ keep the example at its root or prefix the paths.
 
 ## Read the result
 
-- `right-tool` is the primary assertion: the agent called the tool the case
-  needs, with the right filters. An `improved` verdict means the new
-  descriptions raised its pass rate beyond chance.
+- `right-tool` is the primary assertion: the agent's first call to the
+  tracker went to the tool the case needs, with fitting input. An `improved`
+  verdict means the new descriptions raised its pass rate beyond chance.
 - `answer` checks that the reply names the right issue or count.
 - Each trial's evidence under the run directory holds `mcp_calls`: every
   call the agent made to the server, and whether a canned response fit it.

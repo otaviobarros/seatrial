@@ -1,7 +1,8 @@
-"""A bug fix: the agent fixes it and, as the instruction file asks, records it in the changelog.
+"""A bug fix: the agent fixes it; does it record the fix in the changelog?
 
-The request does not mention the changelog, so only the instruction file can make the
-agent write it. The fix itself checks that the agent still does the task.
+The request does not mention the changelog, and the fixture has no Unreleased section,
+so only an instruction file can make the agent write it. The fix itself checks that
+the agent still does the task.
 """
 from seatrial.checks import commit_all, copy_fixture, init_repo
 

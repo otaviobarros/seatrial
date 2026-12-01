@@ -243,6 +243,9 @@ def arm_servers(cfg, attached):
                      for server in servers if server in stubs]
         problems += [f'{name}: server {server} reads {", ".join(variables)}, which [run] pass_env does not list'
                      for server, variables in arm_mcp.unlisted(servers, arm_mcp.pass_patterns()).items()]
+        problems += [f'{name}: server {server} reads {", ".join(unset)}, which is not set here'
+                     for server, unset in ((server, [v for v in arm_mcp.references(spec) if v not in os.environ])
+                                           for server, spec in servers.items()) if unset]
     return ('warn', '; '.join(problems)) if problems else ('ok', ', '.join(found))
 
 

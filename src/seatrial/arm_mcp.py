@@ -84,23 +84,38 @@ def _repository():
         return None
 
 
+def _commit(revision, base):
+    """The commit a revision names in the repository that holds the servers, or ValueError.
+
+    The skills folder may sit in another repository, such as a submodule, so the skills
+    revision's sha cannot be used here."""
+    import subprocess
+    from seatrial import workspace
+    try:
+        return workspace.git('rev-parse', '--verify', revision + '^{commit}', cwd=base)
+    except (subprocess.CalledProcessError, OSError):
+        raise ValueError(f'revision {revision!r} is not a commit in the repository {base}') from None
+
+
 def read(setup):
     """(servers, file bytes) of an arm's configuration at its revision, or ValueError."""
     import subprocess
     from seatrial import config, workspace
     cfg = config.current()
-    path = (cfg.root / setup['mcp']).resolve()
+    path = Path(os.path.normpath(cfg.root / setup['mcp']))  # Lexical: a revision may not hold the checkout's links.
     top = _repository()
     base = top or cfg.root.resolve()
     if not path.is_relative_to(base):
         raise ValueError(f'mcp {setup["mcp"]!r} must be inside the repository {base}')
     if setup['revision'] in (workspace.WORKTREE, workspace.NONE):
+        if not path.resolve().is_relative_to(base):
+            raise ValueError(f'mcp {setup["mcp"]!r} must be inside the repository {base}')
         try:
             raw = path.read_bytes()
         except OSError as error:
             raise ValueError(f'mcp {setup["mcp"]!r}: {error.strerror or error}') from None
     else:
-        sha = workspace.check_revision(setup['revision'])['sha']
+        sha = _commit(setup['revision'], base)
         rel = path.relative_to(base).as_posix()
         try:
             raw = subprocess.run(['git', '-C', str(base), 'show', f'{sha}:{rel}'], check=True,
@@ -139,17 +154,33 @@ def copy_repository(revision, dest):
     cfg = config.current()
     top = _repository()
     base = top or cfg.root.resolve()
+    inputs = []
+    for path in workspace._input_paths(cfg):
+        try:
+            rel = Path(path).resolve().relative_to(base)
+        except ValueError:
+            continue
+        if rel.parts:  # A python_path of the repository root holds the servers too.
+            inputs.append(rel)
+    # Never walk into an input: run state inside the project holds this copy and every earlier run.
+    skipped = {base / rel for rel in inputs}
+    patterns = shutil.ignore_patterns('.git', *workspace.IGNORE)
+
+    def ignore(directory, names):
+        return set(patterns(directory, names)) | {n for n in names if Path(directory, n).resolve() in skipped}
+
     dest.mkdir(parents=True)
     if revision not in (workspace.WORKTREE, workspace.NONE):
-        sha = workspace.check_revision(revision)['sha']
+        sha = _commit(revision, base)
         archive = subprocess.run(['git', '-C', str(base), 'archive', sha], check=True, capture_output=True).stdout
         subprocess.run(['tar', '-x', '-C', str(dest)], input=archive, check=True)
     elif top is None:
-        shutil.copytree(base, dest, symlinks=True, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns('.git', *workspace.IGNORE))
+        shutil.copytree(base, dest, symlinks=True, dirs_exist_ok=True, ignore=ignore)
     else:
         listed = workspace.git('ls-files', '-z', '--cached', '--others', '--exclude-standard', cwd=top, strip=False)
         for rel in sorted({p for p in listed.split('\0') if p}):
+            if any(Path(rel).is_relative_to(i) for i in inputs):
+                continue
             source, target = top / rel, dest / rel
             if not os.path.lexists(source):  # A tracked file deleted in the checkout.
                 continue
@@ -160,14 +191,6 @@ def copy_repository(revision, dest):
                 shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns('.git'))
             else:
                 shutil.copy2(source, target)
-    inputs = []
-    for path in workspace._input_paths(cfg):
-        try:
-            rel = Path(path).resolve().relative_to(base)
-        except ValueError:
-            continue
-        if rel.parts:  # A python_path of the repository root holds the servers too.
-            inputs.append(rel)
     workspace._remove_excluded(dest, inputs, [], base)
 
 
@@ -243,8 +266,8 @@ def run(spec_path, name, log):
     os.chdir(spec['cwd'])
     try:
         os.execvpe(command, [command, *args], env)
-    except OSError as error:
-        sys.exit(f'arm MCP server {name}: cannot start {command}: {error.strerror or error}')
+    except (OSError, ValueError) as error:  # ValueError: a NUL byte, or `=` in an env name.
+        sys.exit(f'arm MCP server {name}: cannot start {command}: {getattr(error, "strerror", None) or error}')
 
 
 if __name__ == '__main__':

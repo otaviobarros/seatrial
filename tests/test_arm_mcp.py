@@ -170,7 +170,12 @@ class ArmMcpCompareTests(ArmMcpProject, unittest.TestCase):
         self.assertIn('with-server: server tracker reads TRACKER_TOKEN, which [run] pass_env does not list',
                       self.cli('doctor', '--no-probe')[1])
         self.cfg.file.write_text(self.cfg.file.read_text().replace('[run]\n', '[run]\npass_env = ["TRACKER_*"]\n'))
-        self.assertIn('with-server (tracker)', self.cli('doctor', '--no-probe')[1])
+        with mock.patch.dict(os.environ):
+            os.environ.pop('TRACKER_TOKEN', None)
+            self.assertIn('with-server: server tracker reads TRACKER_TOKEN, which is not set here',
+                          self.cli('doctor', '--no-probe')[1])
+            os.environ['TRACKER_TOKEN'] = 'token'
+            self.assertIn('with-server (tracker)', self.cli('doctor', '--no-probe')[1])
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             os.environ.pop('TRACKER_TOKEN', None)

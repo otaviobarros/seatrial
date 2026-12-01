@@ -13,6 +13,8 @@ seatrial reports each comparison as one reading built from these methods:
   test, so small gains that no single case can show add up to one result.
 - **An A/A run** measures each case's noise floor: how far two runs of the same
   skills drift apart, and which cases are too unstable to gate on.
+- **A drift test** in `seatrial trend` checks whether a case's latest run moved
+  more than chance allows against the runs before it.
 
 `summary.json` stores the reading under `interpretation` for each case and host,
 the effect and cost note under `decision`, and the cost comparison under
@@ -34,6 +36,7 @@ it, and only the steps marked as gating can change a verdict or an exit code.
 | 6. A/A label and noise | Case and host | Whether both arms mounted identical files on the same models | No | `label`, `aa`, `noise` |
 | 7. `--noise-floor` | Case and host | This run's primary difference against earlier A/A runs | No | `noise_floor`, `noise_reference` |
 | 8. Trend history | Case, host, and arm, across runs | Each finished run's counts and identity hashes | No | `history.jsonl`, read with `seatrial trend` |
+| 9. Drift test | Case, host, and arm, latest run against earlier runs | Step 8 counts, change markers, and A/A rows | Only with `trend --fail-on-drift`: exit 6 on a corrected decline | `drift` on the latest `trend --json` row |
 
 Read them in that order too. Start with the case verdicts and their intervals,
 which are the gate. Then read the pooled verdict for each skill, which can find
@@ -482,6 +485,109 @@ nightly CI lane that runs A/A on alternate nights keeps a fresh floor at the
 cost of half its trials. Use the cheapest model your comparisons use: the
 floor measured on one model does not transfer to another.
 
+## Drift across runs
+
+`seatrial trend` tests each series (one case, host, and arm) for drift: did its
+latest run's primary pass rate move more than chance allows? A compare tests two
+arms within one run; drift tests one arm across runs, so it catches a decline
+that no single compare saw, such as a model update between two nightly runs.
+
+### The baseline
+
+The test compares the latest run with a baseline that pools earlier runs of the
+same series:
+
+- **Within a window.** When the latest run has no change marker, the baseline
+  is the earlier runs since the last change marker (arm setup, MCP servers,
+  skill, case grader, fixture, model, or CLI version), at most the last 10
+  (`--window N`). Runs from before a change never mix into the baseline.
+- **Across a change.** When the latest run is the first after a change marker,
+  the baseline is the window before that change, and the reading names the
+  change: `4/10 against 29/30 over the 3 runs before model m1→m2`. A
+  significant result then points at that change first.
+- **No baseline.** The first run of a series has nothing to test against; its
+  `reason` is `no_baseline`.
+
+The baseline uses the full series: `--since` and `--last` narrow what prints,
+not what the test reads.
+
+### The test
+
+Pooling makes a 2×2 table: baseline passes and failures summed over the
+baseline runs, against the latest run's passes and failures.
+
+| | Pass | Fail |
+|---|---|---|
+| Baseline (k runs pooled) | b | B − b |
+| Latest run | l | L − l |
+
+The p-value is the two-sided Fisher exact test on that table, the same test
+`compare` uses. The effect is the latest rate minus the baseline rate, with its
+95% Newcombe interval, so `−57 pp (−80 to −25)` reads as "the latest run passed
+57 points less often; the true drop is likely between 25 and 80 points".
+
+Pooling raises power: 10 trials against 30 detect a smaller drop than 10
+against 10. The price is an assumption: **trials from different runs behave
+alike** while nothing marked changed. Unmarked changes break it: a provider-side
+model update under the same model name, a rate limit one night, or a network
+dependency in a fixture. The noise floor below checks that assumption.
+
+### Many series
+
+A nightly lane with 300 series runs 300 drift tests, and about 15 reach
+p < 0.05 by chance. `--correction holm` (the default) adjusts the p-values
+across every series tested, keeping the chance of any false alarm at 5%;
+`--correction bh` controls the share of false alarms instead and suits
+screening; `none` reads each test alone. As in `compare`, a test whose margins
+cannot reach p < 0.05, such as 30/30 against 10/10, stays out of the family
+(Tarone) and keeps its raw p-value. A series is `significant` when its adjusted
+p-value is below 0.05 and its rate moved.
+
+### Against the noise floor
+
+The drift test assumes runs differ by binomial chance alone. An A/A run
+measures how far a case drifts with nothing changed. `trend` reads the floor
+from two sources: A/A compares already in the history (rows with `label:
+"a/a"`), and the runs named by `--noise-floor RUN_DIR`. Per case and host the
+floor is the largest A/A primary difference measured on the same case grader.
+Each tested series then gets `noise_floor` with `observed` (the absolute rate
+change) and `within`:
+
+- **Significant, beyond noise**: the move is larger than anything the case did
+  on its own. Act on it.
+- **Significant, within noise**: the case has drifted this far with no change
+  at all, so the pooling assumption does not hold for it. Confirm with another
+  run before you act.
+- **Significant, no floor**: the reading says so. Measure one with
+  `seatrial compare --base REV --head REV` and keep it in the history.
+
+The A/A floor compares two runs of n trials each; the baseline pools more, so
+its own noise is smaller and the floor is a generous bound. The floor never
+changes `significant` or the exit code.
+
+### The gate
+
+Drift is report-only. `--fail-on-drift` exits 6 when any corrected drift test is
+significant in the decline direction. A significant rise is reported under
+"Needs attention" but never fails the gate.
+
+### Reading the summary
+
+`trend --format markdown` prints one row per series: the last five primary
+counts in order (`9/10 → 8/10 → 4/10`), the latest change marker, the latest
+verdict, and the drift result, such as `▼ declined, −57 pp, p adj 0.00069,
+beyond noise`. Series with significant drift come first under "Needs
+attention", each with a reading like this:
+
+> Declined: 4/10 (40%) in the latest run against 29/30 (97%) over the 3 runs
+> before model m1→m2, −57 pp (−80 to −25), Fisher p = 0.000344, Holm-adjusted
+> p = 0.000689. This is the first run after model m1→m2, so that change is the
+> first suspect. In an A/A run the primary pass rate moved up to 20 points with
+> no change; this 57-point move is beyond that noise floor.
+
+`stable` means the test found no drift, not that the case is unchanged: at 10
+trials per run, only large moves are visible, as in `compare`.
+
 ## How to read a result
 
 | `evidence` | Meaning | What to report |
@@ -523,7 +629,9 @@ trials", not as an improvement.
 - The pooled skill verdict assumes a common odds ratio across cases, reads only
   the primary assertions, and is never gated; see
   [what it does not do](#what-the-pooled-verdict-does-not-do).
+- Drift pools trials across runs and assumes they behave alike while nothing
+  marked changed; read it against the noise floor.
 - Verdicts are advisory, not merge gates. `--fail-on-regression` is the only exit
-  code that reads them.
+  code that reads them; `trend --fail-on-drift` reads drift tests, not verdicts.
 
 [Using seatrial from an agent](agents.md) lists the JSON fields.

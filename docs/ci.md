@@ -422,8 +422,18 @@ or set `dry-run: true` for forks.
 Each runner starts empty, so the history that `seatrial trend` reads needs a
 place between runs. With `history: true`, the workflow restores
 `history.jsonl` from the Actions cache before the run, appends the run's rows,
-adds the trend table to the job summary, and saves the file under a new cache
+adds the trend summary to the job summary, and saves the file under a new cache
 key. The run directory artifact holds a copy too.
+
+The trend summary prints one row per case, host, and arm with its drift test,
+puts series with significant drift under "Needs attention", and collapses the
+rest. The per-run tables go to `trend.md` in the run directory, so the artifact
+keeps them while a lane with hundreds of cases stays within the job summary
+limit. Above about 50,000 characters, the collapsed block becomes a pointer to
+`seatrial trend --json` and the artifact. Drift is report-only here; to fail a
+scheduled job on a decline, add a step that runs `seatrial trend
+--fail-on-drift` (exit 6) after the evaluation. See [drift across
+runs](statistics.md#drift-across-runs).
 
 Turn it on for the nightly lane, which runs every case on the same baseline and
 model each night. Leave it off for the pull request lane: its rows come from

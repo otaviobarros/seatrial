@@ -16,7 +16,7 @@ SCHEMA = 1
 # Identity fields whose change `trend` marks, in the order the markers print.
 MARKED = (('setup', 'arm'), ('mcp', 'mcp'), ('skill_tree', 'skill'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
           ('cli_version', 'cli'))
-FORMATS = ('table', 'markdown')
+FORMATS = ('table', 'markdown', 'markdown-tables')
 # Marked fields older rows lack; a row that first carries one is not a change.
 ADDED = ('setup', 'mcp')
 # Marked only in the series of a named arm: an unnamed arm's setup is its revision, already in the row.
@@ -170,8 +170,8 @@ HEADERS = ['Date (UTC)', 'Revision', 'Model', 'Primary pass (95% CI)', 'All pass
            'Changed']
 
 
-def markdown(grouped):
-    """The series as Markdown: one heading and table per case, host, and arm."""
+def markdown_tables(grouped):
+    """The series as Markdown: one heading and table per case, host, and arm, every run a row."""
     if not grouped:
         return 'No trend history for this project yet.'
     lines = []
@@ -184,22 +184,99 @@ def markdown(grouped):
     return '\n'.join(lines).rstrip()
 
 
-def terminal(grouped):
-    """The series as aligned tables for a terminal, with changed rows marked."""
+# Runs per series in the compact summary's pass-count column.
+RECENT = 5
+# Keeps a job summary far below GitHub's 1 MiB step summary limit, as the comment report does.
+DETAILS_LIMIT = 50000
+SUMMARY_HEADERS = ['Case', 'Host', 'Arm', 'Primary pass, recent runs', 'Last change', 'Verdict', 'Drift']
+
+
+def _summary_cells(key, group, found, correction):
+    from seatrial import drift
+    case_id, host, arm = key
+    recent = ' → '.join(f"{r['primary_passes']}/{r['valid']}" for r in group[-RECENT:])
+    if len(group) > RECENT:
+        recent = '… → ' + recent
+    marked = next((r for r in reversed(group) if r.get('changes')), None)
+    change = f"{change_text(marked)} ({marked['date'][:10]})" if marked else '-'
+    verdict = next((r['verdict'] for r in reversed(group) if r.get('verdict')), None)
+    if verdict and next(r for r in reversed(group) if r.get('verdict')).get('label') == 'a/a':
+        verdict = 'A/A ' + verdict
+    return [f'`{case_id}`', host, arm, recent, change, verdict or '-',
+            drift.short(found[key], correction) if key in found else '-']
+
+
+def _summary_table(keys, grouped, found, correction):
+    lines = ['| ' + ' | '.join(SUMMARY_HEADERS) + ' |', '|' + '---|' * len(SUMMARY_HEADERS)]
+    for key in keys:
+        cells = _summary_cells(key, grouped[key], found, correction)
+        lines.append('| ' + ' | '.join(cell.replace('|', '\\|') for cell in cells) + ' |')
+    return '\n'.join(lines)
+
+
+def markdown(grouped, found=None, correction='holm', family=0, window=None, tables=None):
+    """A compact job summary: one row per case, host, and arm, series with significant drift first
+    under "Needs attention" with their readings, every other series in a collapsed block.
+
+    found is drift.analyze()'s result; tables names the file that holds the per-run tables."""
+    if not grouped:
+        return 'No trend history for this project yet.'
+    from seatrial import drift
+    found = found or {}
+    attention = [k for k in grouped if (found.get(k) or {}).get('significant')]
+    attention.sort(key=lambda k: (found[k]['direction'] != 'decline', found[k]['adjusted_p_value']))
+    rest = [k for k in grouped if k not in attention]
+    tested = sum(1 for k in grouped if (found.get(k) or {}).get('p_value') is not None)
+    method = drift.CORRECTION_NAMES.get(correction)
+    lines = [f"**{len(grouped)} series, {len(attention)} with significant drift.** Each series tests its latest "
+             f"run's primary pass count against up to {window or drift.WINDOW} earlier runs since the last change "
+             f"with Fisher's exact test; {tested} tested"
+             + (f', p-values {method}-adjusted across {family} tests' if method and family else '') + '.']
+    if attention:
+        lines += ['', '#### Needs attention', '', _summary_table(attention, grouped, found, correction), '']
+        for key in attention:
+            case_id, host, arm = key
+            lines.append(f"- `{case_id}` on {host}, {arm}: {found[key]['reading']}")
+    if rest:
+        table = _summary_table(rest, grouped, found, correction)
+        if len(table) > DETAILS_LIMIT:
+            table = ('The other series are too many for one summary. Read them with `seatrial trend --json`'
+                     + (f', or in `{tables}`' if tables else '') + '.')
+        title = f'{len(rest)} series without significant drift'
+        lines += ['', '<details>', f'<summary>{title}</summary>', '', table, '', '</details>']
+    if tables:
+        lines += ['', f'Per-run tables: `{tables}`.']
+    return '\n'.join(lines)
+
+
+def terminal(grouped, found=None, correction='holm'):
+    """The series as aligned tables for a terminal, with changed rows marked and the drift reading below."""
     from seatrial import ui
     if not grouped:
         return ui.info('no trend history for this project yet; finished `run` and `compare` commands add it')
+    found = found or {}
     blocks = []
-    for (case_id, host, arm), group in grouped.items():
+    for key, group in grouped.items():
+        case_id, host, arm = key
         rows = []
         for row in group:
             cells = _cells(row)
             if cells[-1]:
                 cells[-1] = ui.style(cells[-1], 'yellow')
             rows.append(cells)
-        blocks.append(ui.style(f'{case_id} {host} {arm}', 'bold') + '\n' + ui.table(HEADERS, rows))
+        block = ui.style(f'{case_id} {host} {arm}', 'bold') + '\n' + ui.table(HEADERS, rows)
+        d = found.get(key)
+        if d:
+            color = 'red' if d['significant'] and d['direction'] == 'decline' else 'green' if d['significant'] else None
+            text = 'drift: ' + d['reading']
+            block += '\n' + (ui.style(text, color) if color else text)
+        blocks.append(block)
     return '\n\n'.join(blocks)
 
 
-def render(grouped, fmt):
-    return markdown(grouped) if fmt == 'markdown' else terminal(grouped)
+def render(grouped, fmt, found=None, correction='holm', family=0, window=None, tables=None):
+    if fmt == 'markdown':
+        return markdown(grouped, found, correction, family, window, tables)
+    if fmt == 'markdown-tables':
+        return markdown_tables(grouped)
+    return terminal(grouped, found, correction)

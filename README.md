@@ -185,7 +185,7 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 | `runs` | List retained run directories, newest first |
 | `report [RUN_DIR\|latest]` | Print a run summary; `--format markdown` for a Markdown table, `--format comment` for a pull request comment or job summary, `--correction` to re-apply a method, `--noise-floor` to read it against an A/A run |
 | `regrade [RUN_DIR\|latest]` | Grade retained trials again with the current case code; no host calls; `--correction` to change the run's method |
-| `trend` | Show each case's results across runs, with arm, skill, case, fixture, model, and CLI changes marked; `--format markdown` for a job summary |
+| `trend` | Show each case's results across runs, with arm, skill, case, fixture, model, and CLI changes marked, and test the latest run for drift; `--format markdown` for a compact job summary, `--fail-on-drift` to exit 6 on a significant decline |
 | `hosts` | List host adapters, models, and CLI versions |
 | `schema` | Print the configuration, case, evidence, and exit-code contract |
 | `interactive` | Menu-driven mode; also the default with no arguments on a terminal |
@@ -451,7 +451,8 @@ differently from one that follows a skill edit:
 ```sh
 seatrial trend --skill my-skill --since 2026-11-01
 seatrial trend --last 10 --format markdown >> "$GITHUB_STEP_SUMMARY"
-seatrial trend --json   # the rows, each with `changes`
+seatrial trend --fail-on-drift   # exit 6 when a case's latest run declined beyond chance
+seatrial trend --json   # the rows, each with `changes`; the latest with `drift`
 ```
 
 Filter with `--case`, `--skill`, `--host`, `--arm` (an arm name, or `run`, `base`, or `head`),
@@ -460,8 +461,20 @@ plugin's shared files as mounted, including non-skill folders under `skills/`, n
 only its own cases. A `WORKTREE` mount copies untracked files too, so a scratch
 file in the skills folder also marks a change. A `run` and the arms of a `compare` are separate series. Like `runs`,
 `trend` shows only the current project's lines when projects share a state
-directory. The trend reports each run's counts; it does not test one run against
-another. To test a change, `compare` the two revisions.
+directory.
+
+Each series also gets a drift test: the latest run's primary pass count against
+up to 10 earlier runs since the last change (`--window N`), with Fisher's exact
+test, corrected across series (`--correction`, default `holm`), and read against
+any A/A noise floor in the history or from `--noise-floor RUN_DIR`. When the
+latest run is the first after a change, it is tested against the runs before
+that change and the reading names it. `--format markdown` prints one row per
+series, with significant drift first under "Needs attention" and the rest
+collapsed, and writes the per-run tables to `trend.md` in the newest run
+directory, so a nightly lane with hundreds of cases fits a job summary. Drift
+is report-only; `--fail-on-drift` exits 6 on a corrected significant decline.
+See [drift across runs](docs/statistics.md#drift-across-runs) for the method.
+To test a change between two revisions, `compare` them.
 Rows from an A/A run show their verdict as `A/A …`, and JSON rows carry
 `label: "a/a"`: that verdict measures noise, not a change. The trend holds case
 results only; pooled skill verdicts stay in each run's `summary.json`.

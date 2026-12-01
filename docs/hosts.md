@@ -35,7 +35,8 @@ trial:
 | `prepare(trial)` | Isolates the host and installs `trial.plugin`; returns the installed path, or `None` when `trial.plugin` is `None` |
 | `command(trial)` | The argument list to launch |
 | `environment(trial, base)` | Optional; the process environment |
-| `collect(trial)` | An evidence dict with every key of `EVIDENCE_KEYS`; add `tools` only when the trace shows tool calls, because an empty list means the agent made none; add `tool_errors`, the count of tool results the host marks as errors, only when the trace marks them |
+| `collect(trial)` | An evidence dict with every key of `EVIDENCE_KEYS`; add `tools` only when the trace shows tool calls, because an empty list means the agent made none; add `tool_errors`, the count of tool results the host marks as errors, only when the trace marks them; add `model`, the session model the trace reports (Claude Code's `init` event), only when the trace names one |
+| `model_matches(requested, reported)` | Optional; whether a reported model is the requested one. The default accepts equal names, a reported name that adds only a date or a context window to the requested one (`claude-haiku-5-5-20261101`, `claude-haiku-5-5@20261101`, `claude-opus-5-5[1m]`), a Bedrock ID of it, and a dash-free alias inside the reported name (`haiku`); `claude-haiku-5` does not match `claude-haiku-5-5`. A completed trial whose reported model does not match gets status `wrong_model` |
 | `release(trial, lock)` | Optional; removes private state such as a copied login |
 | `classify(process, evidence, stderr)` | Optional; maps host errors to statuses such as `usage_limit` |
 | `instruction_files` | A tuple of glob patterns, relative to the project, for the instruction files the CLI reads, such as `('AGENTS.md',)`; a pattern without `/` matches the file name in any folder. `doctor` warns when an arm's `files` match none of them. Default: none |
@@ -49,12 +50,16 @@ trial:
   `prepare` and `command` handle that; otherwise `NONE` is rejected for the host.
   The runner reports every skill a `NONE` trial loads as foreign and marks the
   trial `contaminated`.
-- Load only the stub MCP servers in `trial.mcp`. `stub_mcp.launch(trial)` returns
-  `{name: (command, args)}` for each; allow their tools without approval prompts.
-  Set `supports_mcp = True` once `prepare` and `command` load them; otherwise a case
-  with `[[mcp]]` is rejected for the host.
-  The runner reads the stubs' call logs after `collect`. Name stub tools
-  `mcp__<server>__<tool>` in `tools`, as the built-in adapters do.
+- Load only the case's stub MCP servers (`trial.mcp`) and the arm's servers
+  (`trial.servers`, from [`mcp` under an arm](configuration.md#mcp-servers-per-arm)).
+  `ports.mcp_servers(trial)` returns `{name: (command, args, forward)}` for all of
+  them; allow their tools without approval prompts. `forward` names the variables an
+  arm server reads: a host that starts servers with a filtered environment must pass
+  them through, as Codex does with `env_vars`. Set `supports_mcp = True` once
+  `prepare` and `command` load them; otherwise a case with `[[mcp]]`, or an arm with
+  `mcp`, is rejected for the host. The runner reads the servers' call logs after
+  `collect`. Name MCP tools `mcp__<server>__<tool>` in `tools`, as the built-in
+  adapters do.
 - Build the environment from `HostAdapter.environment`. It passes only `PASS_ENV`
   (`PATH`, `HOME`, locale, proxy, and certificate variables), the adapter's
   `pass_env` patterns, and `[run] pass_env`, and gives Git only repository config and
@@ -101,5 +106,5 @@ Record a trace from a real run, remove personal paths, and save it as
 `seatrial/hosts/samples/<name>/<sample>.jsonl` with a `<sample>.expected.json`
 listing evidence values and the expected status. Optional keys: `foreign_skills`,
 `unknown_skills`, `trial_project`, `trial_plugin` (`null` replays a `NONE`
-trial), and `trial_mcp_log` (stub call log entries, which the replay copies into
-`mcp_calls`). `tests/test_host_contract.py` replays every sample.
+trial), `trial_mcp_log` (stub call log entries, which the replay copies into
+`mcp_calls`), and `trial_servers` (names of the arm's MCP servers). `tests/test_host_contract.py` replays every sample.

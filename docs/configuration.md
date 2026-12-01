@@ -43,6 +43,10 @@ revision = "main"
 
 [arms.candidate]
 revision = "WORKTREE"
+
+[arms.small]
+revision = "main"
+model = { claude = "claude-haiku-5-5" }
 ```
 
 ## Sections
@@ -67,10 +71,14 @@ revision = "WORKTREE"
 | `arms.<name>.revision` | required for each arm | The skills revision the arm mounts: a Git revision, `WORKTREE`, or `NONE`; see [arms](#arms) |
 | `arms.<name>.skills` | `true` | `false` mounts no skills; the revision still supplies `files`; see [instruction files](#instruction-files) |
 | `arms.<name>.files` | none | Instruction files and folders copied from the revision into each trial project; see [instruction files](#instruction-files) |
+| `arms.<name>.mcp` | `false` | An MCP configuration file the arm's trials load, or `false`; see [MCP servers per arm](#mcp-servers-per-arm) |
+| `arms.<name>.model` | the run's model | Model per host for this arm; overrides `--model` and `hosts.models`; see [arms](#arms) |
 
 Each key has one type: a string, a positive integer, a list of strings, or, for
-`hosts.models`, a table of strings. `arms.<name>.revision` is a non-empty string,
-`skills` a boolean, and `files` a list of paths. A value of another type is a configuration error.
+`hosts.models` and `arms.<name>.model`, a table of strings. `arms.<name>.skills` is a
+boolean and `arms.<name>.files` a list of paths. Each other `arms.<name>` key is a
+non-empty string, except `mcp`, which may also be `false`.
+A value of another type is a configuration error.
 
 Keep `state_dir` outside the project. Run directories hold agent traces and
 fictional projects, not source.
@@ -97,9 +105,63 @@ seatrial compare --base current --head candidate --dry-run
 | `revision` | required | The skills folder at a Git revision, `WORKTREE`, or `NONE` |
 | `skills` | `true` | `false` mounts no skills, as `NONE` does, while the revision still supplies `files` |
 | `files` | none | Instruction files and folders taken at the revision and copied into each trial project |
+| `mcp` | `false` | Path, relative to `seatrial.toml`, of an MCP configuration file; `false` loads no arm servers |
+| `model` | the run's model | `{host = "model"}`: the model this arm runs on those hosts |
 
 A field the arm leaves unset inherits the run's defaults, so two arms differ
-only where you say. Later fields (MCP servers, the model) extend the same table.
+only where you say.
+
+### Compare two models
+
+Two arms on one revision with different models compare the models. Each case
+and host gets a verdict with the same statistics as a revision comparison:
+
+```toml
+[arms.current]
+revision = "main"
+model = { claude = "claude-sonnet-5-5" }
+
+[arms.candidate]
+revision = "main"
+model = { claude = "claude-haiku-5-5" }
+```
+
+```sh
+seatrial compare --base current --head candidate
+# The same comparison without configuration:
+seatrial compare --base main --head main --base-model claude=claude-sonnet-5-5 --head-model claude=claude-haiku-5-5
+```
+
+The model of a trial is, from first to last: `--base-model` or `--head-model`,
+the arm's `model`, `--model`, `hosts.models`, then the adapter default. A host
+the arm's table leaves out runs the run's model. `summary.arm_models` records
+the model each arm ran on each host when any arm set its own. A compare whose
+arms differ in model is never labeled `a/a`, and its report says when the model
+is the only difference.
+
+Each trial record keeps the model it asked for (`model`) and, when the host
+reports one, the session model it ran (`reported_model`). A trial whose reported
+model does not match the requested one gets status `wrong_model` and is left out
+of pass rates and verdicts, as a contaminated trial is. A dated name matches
+(`claude-haiku-5-5-20261101` and `claude-haiku-5-5@20261101` match `claude-haiku-5-5`),
+and an alias such as `haiku` matches a full name that contains it; another version
+does not (`claude-haiku-5` does not match `claude-haiku-5-5`). Hosts that do not
+report a model are not checked.
+
+### Measure several models in one run
+
+`run` takes a comma-separated list per host and reports pass rates per model,
+without a verdict:
+
+```sh
+seatrial run --model claude=claude-sonnet-5-5,claude-haiku-5-5 --dry-run
+```
+
+Each model becomes an arm keyed by its name, which runs only on its own host,
+and trials alternate across the models as they do across arms. `--max-runs` and
+`--max-cost-usd` count the whole plan, and `--dry-run` prints the trial count
+per model. `summary.arm_hosts` lists the hosts of each arm. A run on a named arm
+cannot list models for a host whose model the arm sets.
 
 `--base`, `--head`, and `--rev` also take a bare revision, which builds an
 unnamed arm, as before. A configured name wins over a Git ref with the same
@@ -172,6 +234,69 @@ A/B run, never an A/A run.
 host would ignore the change. Each adapter declares the files it reads; Claude
 Code reads `CLAUDE.md` and `.claude/rules/*.md`, and Codex reads `AGENTS.md`
 and `AGENTS.override.md`.
+
+## MCP servers per arm
+
+`mcp` attaches MCP servers to an arm, so a compare can measure a server against
+none, or two versions of a server's tool names, descriptions, and schemas:
+
+```toml
+[arms.with-server]
+revision = "WORKTREE"
+mcp = "evals/mcp.json"
+
+[arms.without-server]
+revision = "WORKTREE"
+mcp = false
+```
+
+The file uses the common `mcpServers` shape. Each server is a stdio server with
+a `command`, optional `args`, and optional `env`:
+
+```json
+{"mcpServers": {"docs": {"command": "node", "args": ["servers/docs/index.js"],
+                         "env": {"DOCS_TOKEN": "${DOCS_TOKEN}"}}}}
+```
+
+1. seatrial reads the file at the arm's revision. `WORKTREE` and `NONE` arms read
+   it from the checkout, so a `NONE` arm can measure servers without skills.
+2. Before the first trial, seatrial copies the repository at that revision, without
+   cases, graders, `seatrial.toml`, or run state. Each server runs from the copy, so
+   relative paths in `command` and `args` resolve from the repository root as the
+   arm's revision holds it. A command in the repository needs a slash, such as
+   `./run-server.sh`; a bare name is looked up on `PATH`. The copy holds the files
+   Git tracks, plus untracked files Git does not ignore for `WORKTREE` and `NONE`.
+   Ignored files, such as `node_modules` or build output, are not copied, so a
+   server that needs them must run them from a path outside the repository.
+3. Each host loads the arm's servers next to the case's [stub MCP servers](cases.md#stub-mcp-servers),
+   with their tools allowed. A server name a case stub also uses is a usage error.
+4. The agent sees each tool as `mcp__<server>__<tool>`, and evidence `tools` marks
+   those calls with `"server"`, so `grade()` can assert on them.
+
+`${NAME}` in `command`, `args`, or `env` reads `NAME` from the trial environment,
+which holds only the variables seatrial passes. List each such variable in
+`[run] pass_env`. A variable that is missing from `pass_env` is a usage error, and
+one that is not set fails the run before its first trial. `doctor` reports both
+problems, and name clashes with case stubs. Three variables need no listing:
+
+| Variable | Value |
+|---|---|
+| `SEATRIAL_PYTHON` | The Python interpreter running seatrial |
+| `SEATRIAL_STUB_MCP` | The bundled [stub server](cases.md#stub-mcp-servers) |
+| `SEATRIAL_MCP_LOG` | The trial's call log for this server; the runner copies it into evidence `mcp_calls` |
+
+With them, the bundled stub can serve an arm. This file gives the `with-server`
+arm a `tracker` server that answers from `evals/mcp/tracker.json`, a
+[response file](cases.md#stub-mcp-servers):
+
+```json
+{"mcpServers": {"tracker": {"command": "${SEATRIAL_PYTHON}",
+  "args": ["-I", "${SEATRIAL_STUB_MCP}", "tracker", "evals/mcp/tracker.json", "${SEATRIAL_MCP_LOG}"]}}}
+```
+
+`summary.revisions.<arm>.mcp` hashes the parsed file and every repository path
+its `command` and `args` name. Two arms that differ in it are never labeled
+A/A, and the trend marks a change to it as `mcp`.
 
 ## Revisions
 

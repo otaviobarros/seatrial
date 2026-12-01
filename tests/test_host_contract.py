@@ -4,7 +4,8 @@ Each adapter needs recorded traces in `src/seatrial/hosts/samples/<host>/`: `<na
 and `<name>.expected.json`, which lists evidence values and the expected status. Optional
 keys: `foreign_skills` and `unknown_skills` (provenance), `trial_project` (the project path),
 `trial_prompt` (the prompt the trial sent), `trial_plugin` (the plugin path; null for a
-NONE trial), and `trial_mcp_log` (stub MCP log entries the trial recorded).
+NONE trial), `trial_mcp_log` (stub MCP log entries the trial recorded), and `trial_servers`
+(names of the arm's MCP servers).
 """
 import json
 import os
@@ -55,10 +56,12 @@ class HostContractTests(ProjectCase, unittest.TestCase):
                 prompt = expected.pop('trial_prompt', 'Check the change.')
                 plugin = expected.pop('trial_plugin', '/plugin')
                 stub_log = expected.pop('trial_mcp_log', [])
+                arm_servers = expected.pop('trial_servers', [])
                 with self.subTest(host=name, sample=sample.name), tempfile.TemporaryDirectory() as tmp:
                     t = trial(Path(tmp), prompt=prompt, project=project, plugin=plugin)
                     t.mcp = [{'name': n, 'responses': Path('/responses.json')}
                              for n in dict.fromkeys(e['server'] for e in stub_log)]
+                    t.servers = [{'name': n, 'spec': '/servers.json', 'forward': []} for n in arm_servers]
                     for entry in stub_log:
                         log = stub_mcp.log_path(t, entry['server'])
                         log.parent.mkdir(exist_ok=True)
@@ -76,6 +79,29 @@ class HostContractTests(ProjectCase, unittest.TestCase):
                     process = {'exit': 0 if status in ('completed', 'trace_incomplete') else 1,
                                'started': 0, 'ended': 1}
                     self.assertEqual(adapter.classify(process, evidence, ''), status)
+
+    def test_arm_servers_load_beside_the_case_stubs(self):
+        for name, adapter in hosts.available().items():
+            with self.subTest(host=name), tempfile.TemporaryDirectory() as tmp:
+                t = trial(Path(tmp))
+                t.mcp = [{'name': 'tracker', 'responses': Path('/responses.json')}]
+                t.servers = [{'name': 'docs', 'spec': '/run/p1-mcp/servers.json', 'forward': ['DOCS_TOKEN']}]
+                t.state['home'] = Path(tmp) / 'home'
+                if name == 'claude':
+                    adapter.prepare(t)
+                    servers = json.loads((Path(tmp) / 'mcp.json').read_text())['mcpServers']
+                    self.assertEqual(list(servers), ['tracker', 'docs'])
+                    self.assertIn('/run/p1-mcp/servers.json', servers['docs']['args'])
+                    command = adapter.command(t)
+                    allowed = command[command.index('--allowedTools') + 1].split(',')
+                    self.assertIn('mcp__tracker', allowed)
+                    self.assertIn('mcp__docs', allowed)
+                else:
+                    command = ' '.join(adapter.command(t))
+                    self.assertIn('mcp_servers.tracker.command=', command)
+                    self.assertIn('mcp_servers.docs.args=', command)
+                    self.assertIn('mcp_servers.docs.env_vars=["DOCS_TOKEN"]', command)
+                    self.assertNotIn('mcp_servers.tracker.env_vars', command)
 
     def test_missing_trace_is_valid_and_not_terminal(self):
         for name, adapter in hosts.available().items():

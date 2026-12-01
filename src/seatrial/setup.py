@@ -206,6 +206,10 @@ def doctor(cfg=None, probe_hosts=True, path=None):
         if clashes:
             add('arm files', 'fail', 'case fixtures write files that arms mount; a trial cannot hold both: '
                 + '; '.join(clashes))
+        attached = {name: arm for name, arm in cfg.arms.items()
+                    if arm.get('mcp') and not any(b.startswith(f'{name}: ') for b in broken)}
+        if attached:
+            add('arm mcp', *arm_servers(cfg, attached))
     try:
         cfg.state.mkdir(parents=True, exist_ok=True)
         add('state', 'ok' if os.access(cfg.state, os.W_OK) else 'fail', str(cfg.state))
@@ -245,6 +249,31 @@ def doctor(cfg=None, probe_hosts=True, path=None):
                     f'({", ".join(files[:5])}{" ..." if len(files) > 5 else ""}); it reads {reads}, so its '
                     'trials ignore the change')
     return results
+
+
+def arm_servers(cfg, attached):
+    """(level, detail) for the MCP servers of the arms that set `mcp`."""
+    from seatrial import arm_mcp
+    try:
+        stubs = {s['name']: c.id for c in case_index.discover().values() for s in c.mcp}
+    except (ValueError, OSError):
+        stubs = {}
+    problems, found = [], []
+    for name, arm in attached.items():
+        try:
+            servers = arm_mcp.read(arm)[0]
+        except ValueError as error:
+            problems.append(f'{name}: {error}')
+            continue
+        found.append(f'{name} ({", ".join(servers)})')
+        problems += [f'{name}: server {server} has the name of a [[mcp]] stub in case {stubs[server]}'
+                     for server in servers if server in stubs]
+        problems += [f'{name}: server {server} reads {", ".join(variables)}, which [run] pass_env does not list'
+                     for server, variables in arm_mcp.unlisted(servers, arm_mcp.pass_patterns()).items()]
+        problems += [f'{name}: server {server} reads {", ".join(unset)}, which is not set here'
+                     for server, unset in ((server, [v for v in arm_mcp.references(spec) if v not in os.environ])
+                                           for server, spec in servers.items()) if unset]
+    return ('warn', '; '.join(problems)) if problems else ('ok', ', '.join(found))
 
 
 def doctor_text(results):

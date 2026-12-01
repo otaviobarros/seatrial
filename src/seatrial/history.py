@@ -14,14 +14,13 @@ from seatrial import arms as named, config, stats
 FILENAME = 'history.jsonl'
 SCHEMA = 1
 # Identity fields whose change `trend` marks, in the order the markers print.
-MARKED = (('setup', 'arm'), ('skill_tree', 'skill'), ('files_sha256', 'files'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
+MARKED = (('setup', 'arm'), ('mcp', 'mcp'), ('skill_tree', 'skill'), ('files_sha256', 'files'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
           ('cli_version', 'cli'))
 FORMATS = ('table', 'markdown')
 # Marked fields older rows lack; a row that first carries one is not a change.
-ADDED = ('setup',)
-# Marked fields that every newer row carries, None when unset: only a row without the key is older,
-# so a change from None, such as an arm that starts mounting files, is marked.
-ADDED_KEYS = ('files_sha256',)
+# Marked fields older rows lack; a row that first carries one is not a change. Newer rows carry
+# every one, None when unset, so a change from None, such as an arm that starts mounting files, is marked.
+ADDED = ('setup', 'mcp', 'files_sha256')
 # Marked only in the series of a named arm: an unnamed arm's setup is its revision, already in the row.
 NAMED_ONLY = ('setup',)
 # Fields trend needs; a row without them is counted as unreadable.
@@ -63,7 +62,9 @@ def rows(summary, records, work, command, date=None):
                     'revision': {k: revision.get(k) for k in ('name', 'sha', 'dirty') if k in revision},
                     'files_sha256': revision.get('instructions'),
                     'skill_tree': (trees.get(arm) or {}).get(entry['skill']),
-                    'model': _first(group, 'model') or (summary.get('models') or {}).get(host),
+                    'mcp': revision.get('mcp'),  # The arm's MCP configuration and server files, hashed.
+                    'model': _first(group, 'model') or ((summary.get('arm_models') or {}).get(arm) or {}).get(host)
+                             or (summary.get('models') or {}).get(host),  # A trial that never started has no model.
                     'cli_version': _first(group, 'cli_version') or (summary.get('cli_versions') or {}).get(host),
                     'effort': _first(group, 'effort'), 'trigger': _first(group, 'trigger'),
                     'trials': s['trials'], 'valid': s['valid'], 'primary': primary,
@@ -133,19 +134,20 @@ def series(found):
             row['changes'] = [] if previous is None else [
                 {'field': key, 'label': label, 'from': previous.get(key), 'to': row.get(key)}
                 for key, label in MARKED if previous.get(key) != row.get(key)
-                and not (key in ADDED and previous.get(key) is None)
-                and not (key in ADDED_KEYS and key not in previous)
+                and not (key in ADDED and key not in previous)  # Absent, not None: None means unset.
                 and not (key in NAMED_ONLY and not row.get('arm_name'))]
             previous = row
     return grouped
 
 
 def _setup_value(value):
-    """One setup field for a trend marker: `files=AGENTS.md+docs`, `skills=false`."""
+    """One setup field for a trend marker: `files=AGENTS.md+docs`, `skills=false`, `model=claude:haiku`."""
     if isinstance(value, bool):
         return str(value).lower()
     if isinstance(value, list):
         return '+'.join(value) or 'none'
+    if isinstance(value, dict):  # A host table such as a setup's model prints as claude:claude-haiku-5-5.
+        return '+'.join(f'{h}:{m}' for h, m in value.items())
     return value
 
 
@@ -156,7 +158,7 @@ def _short(value, key):
         return ','.join(f'{k}={_setup_value(v)}' for k, v in value.items() if v is not None) or 'none'
     if key == 'files_sha256':
         return value.removeprefix('files:')[:8]
-    return value[:8] if key in ('skill_tree', 'grader_sha256', 'fixture_sha256') else str(value)
+    return value[:8] if key in ('skill_tree', 'mcp', 'grader_sha256', 'fixture_sha256') else str(value)
 
 
 def change_text(row):

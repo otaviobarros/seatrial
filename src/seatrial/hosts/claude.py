@@ -1,8 +1,8 @@
 """Claude Code adapter: `claude -p --output-format stream-json` with an inline plugin.
 
-Isolation: no setting sources, no MCP servers except the case's stubs, no session
-persistence, a sandbox that denies network and reads of the evaluated project, and a fixed
-tool list that adds only the stubs' tools. Scheduling tools
+Isolation: no setting sources, no MCP servers except the case's stubs and the arm's
+servers, no session persistence, a sandbox that denies network and reads of the evaluated
+project, and a fixed tool list that adds only those servers' tools. Scheduling tools
 (ScheduleWakeup, CronCreate, Monitor) are not offered, so a trial cannot schedule
 extra turns after its report. Background tasks are disabled: an auto-backgrounded
 shell command kept the CLI alive after its final result until the trial timed out. The plugin loads from a mounted copy with --plugin-dir;
@@ -25,8 +25,8 @@ import shutil
 import subprocess
 import sys
 
-from seatrial.ports import HostAdapter, doctor_check, new_evidence, user_files
-from seatrial import config, stub_mcp, ui
+from seatrial.ports import HostAdapter, doctor_check, mcp_servers, new_evidence, user_files
+from seatrial import config, ui
 
 TOOLS = 'Read,Write,Edit,Glob,Grep,Skill,Agent,Bash'
 EDIT_TOOLS = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'}
@@ -73,12 +73,12 @@ class Claude(HostAdapter):
 
     def prepare(self, trial):
         servers = {name: {'type': 'stdio', 'command': command, 'args': args}
-                   for name, (command, args) in stub_mcp.launch(trial).items()}
+                   for name, (command, args, _) in mcp_servers(trial).items()}  # Servers inherit the CLI's environment.
         (trial.directory / 'mcp.json').write_text(json.dumps({'mcpServers': servers}) + '\n')
         return trial.plugin
 
     def command(self, trial):
-        allowed = ','.join([TOOLS, *(f"mcp__{stub['name']}" for stub in trial.mcp)])
+        allowed = ','.join([TOOLS, *(f'mcp__{name}' for name in mcp_servers(trial))])
         settings = {'sandbox': {'enabled': True, 'allowUnsandboxedCommands': False,
                                 'network': {'allowedDomains': []},
                                 'filesystem': {'denyRead': [str(config.current().root)]}}}

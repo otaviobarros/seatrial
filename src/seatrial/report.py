@@ -387,6 +387,15 @@ def same_skills(summary):
     return any(base.get(k) and base.get(k) == head.get(k) for k in ('files', 'tree'))
 
 
+def mcp_change(summary):
+    """True when the arms of a compare load different MCP servers, or servers on one side only."""
+    pair = arms_pair(summary)
+    if not pair:
+        return False
+    revisions = summary.get('revisions') or {}
+    return (revisions.get(pair[0]) or {}).get('mcp') != (revisions.get(pair[1]) or {}).get('mcp')
+
+
 def model_change(summary):
     """{host: [base model, head model]} for hosts whose model differs between the arms of a compare."""
     pair, found = arms_pair(summary), (summary.get('arm_models') or {})
@@ -411,11 +420,12 @@ def run_models(summary):
 
 
 def label(summary):
-    """'a/a' when both arms ran the same skills on the same models, 'a/b' when they differ, None for one arm."""
+    """'a/a' when both arms ran the same skills and MCP servers on the same models, 'a/b' when they
+    differ, None for one arm."""
     same = same_skills(summary)
     if same is None:
         return None
-    return 'a/a' if same and not model_change(summary) else 'a/b'
+    return 'a/a' if same and not mcp_change(summary) and not model_change(summary) else 'a/b'
 
 
 def model_note(summary):
@@ -424,9 +434,10 @@ def model_note(summary):
     if not changed:
         return None
     models = '; '.join(f'{host}: {base} (base) against {head} (head)' for host, (base, head) in changed.items())
-    if same_skills(summary):
+    if same_skills(summary) and not mcp_change(summary):
         return f'the arms ran the same skills and differ only in model ({models}), so each verdict compares the models'
-    return f'the arms differ in skills and in model ({models}), so a verdict cannot separate the two'
+    other = 'skills' if not same_skills(summary) else 'MCP servers'
+    return f'the arms differ in {other} and in model ({models}), so a verdict cannot separate the two'
 
 
 def noise(entry, result):
@@ -478,7 +489,8 @@ def noise_reference(runs):
         kind = label(summary)
         if kind != 'a/a':
             why = ('it is not a compare of two arms' if kind != 'a/b' else 'its arms ran different skills'
-                   if not same_skills(summary) else 'its arms ran different models')
+                   if not same_skills(summary) else 'its arms ran different MCP servers' if mcp_change(summary)
+                   else 'its arms ran different models')
             raise ValueError(f'{name} is not an A/A run: {why}; '
                              'measure the noise floor with `seatrial compare --base REV --head REV`')
         sizes.append(summary.get('n'))

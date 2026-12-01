@@ -156,15 +156,19 @@ def launch(trial):
 
 
 def attach(trial, evidence):
-    """Copy stub call logs into evidence `mcp_calls` and mark the stubs' calls in `tools`.
+    """Copy MCP call logs into evidence `mcp_calls` and mark MCP servers' calls in `tools`.
 
-    A trace call named `mcp__<server>__<tool>` gets `"server": <server>`. Evidence without
-    `tools` stays without it: the stub log cannot show the host's other calls."""
-    if not trial.mcp:
+    Logs come from the case's stubs and from arm servers that write SEATRIAL_MCP_LOG, such as
+    the bundled stub serving an arm. A trace call named `mcp__<server>__<tool>` of any of the
+    trial's servers gets `"server": <server>`. Evidence without `tools` stays without it: the
+    logs cannot show the host's other calls. `mcp_calls` is present when the case declares
+    stubs or an arm server logged a call."""
+    names = [s['name'] for s in trial.mcp] + [s['name'] for s in getattr(trial, 'servers', [])]
+    if not names:
         return evidence
     calls = []
-    for stub in trial.mcp:
-        path = log_path(trial, stub['name'])
+    for name in names:
+        path = log_path(trial, name)
         lines = path.read_text(errors='replace').splitlines() if path.exists() else []
         for line in lines:
             try:
@@ -173,12 +177,13 @@ def attach(trial, evidence):
                 continue
             if isinstance(entry, dict) and isinstance(entry.get('input'), dict):
                 calls.append(entry)
-    evidence['mcp_calls'] = calls
+    if trial.mcp or calls:
+        evidence['mcp_calls'] = calls
     for call in evidence.get('tools', []):
-        name = call.get('name') if isinstance(call, dict) else None
-        for stub in trial.mcp:
-            if isinstance(name, str) and name.startswith(f"mcp__{stub['name']}__"):
-                call['server'] = stub['name']
+        tool = call.get('name') if isinstance(call, dict) else None
+        for name in names:
+            if isinstance(tool, str) and tool.startswith(f'mcp__{name}__'):
+                call['server'] = name
     return evidence
 
 

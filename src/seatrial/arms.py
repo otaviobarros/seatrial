@@ -1,10 +1,12 @@
 """Compare arms: the setup each side of a run measures.
 
 An arm is a named setup from `[arms.<name>]` in seatrial.toml, or an unnamed one built
-from a bare revision given on the command line. Today a setup holds a `revision`; every
-field the arm leaves unset inherits the run's defaults, so two arms differ only where the
-user says. A `model` table, {host: model}, overrides the run's model for those hosts only,
-so two arms on one revision with different models compare the models. Records, summaries, and the trend history key on the arm's key: its name, or
+from a bare revision given on the command line. A setup holds a `revision` and, optionally,
+`mcp`: a configuration file of MCP servers the arm's trials get (see arm_mcp.py), or false
+for none. A `model` table, {host: model}, overrides the run's model for those hosts only,
+so two arms on one revision with different models compare the models. Every field the arm
+leaves unset inherits the run's defaults, so two arms differ only where the user says.
+Records, summaries, and the trend history key on the arm's key: its name, or
 its role (`base`, `head`, or `run`) when it has none, so a run with bare revisions keeps
 the keys it always had.
 """
@@ -14,7 +16,7 @@ from seatrial import config
 from seatrial.workspace import NONE, WORKTREE, check_revision
 
 # Fields of a setup, in the order --dry-run prints them. Every field feeds the trend markers.
-FIELDS = ('revision', 'model')
+FIELDS = ('revision', 'mcp', 'model')
 REQUIRED = ('revision',)
 # Fields whose value is a table of host names to strings, such as model = { claude = "..." }.
 HOST_TABLES = ('model',)
@@ -42,7 +44,11 @@ def validate(arms, where):
             if key not in setup:
                 raise config.ConfigError(f'{where}: arms.{name}.{key} is required')
         for key, value in setup.items():
-            if key in HOST_TABLES:
+            if key == 'mcp':
+                if value is not False and (not isinstance(value, str) or not value):
+                    raise config.ConfigError(f'{where}: arms.{name}.mcp must be the path of an MCP '
+                                             'configuration file, or false for no servers')
+            elif key in HOST_TABLES:
                 if not isinstance(value, dict) or not value or not all(
                         isinstance(v, str) and v for v in value.values()):
                     raise config.ConfigError(f'{where}: arms.{name}.{key} must be a table of host names to '
@@ -69,6 +75,9 @@ def resolve(value, role, cfg=None):
                                                   for k, v in cfg.arms[value].items()}}
         try:
             check_revision(setup['revision'])
+            if setup.get('mcp'):
+                from seatrial import arm_mcp
+                arm_mcp.read(setup)
         except ValueError as error:
             raise ValueError(f'arm {value!r}: {error}') from None
         return setup
@@ -95,9 +104,9 @@ def keyed(setups):
 def fields(setup):
     """The resolved setup without its name and role: what the arm runs. Trend compares this.
 
-    Fields the arm leaves unset are left out, so a setup recorded before a field existed
-    compares equal to one recorded after."""
-    return {key: setup[key] for key in FIELDS if setup.get(key) is not None}
+    Fields the arm leaves unset, and `mcp = false`, are left out, so a setup recorded before a
+    field existed compares equal to one recorded after."""
+    return {key: setup[key] for key in FIELDS if setup.get(key) not in (None, False)}
 
 
 def with_model(setup, override):

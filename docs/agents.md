@@ -35,9 +35,10 @@ The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `summary.arms` lists the arm keys, base first in a compare, and
 `summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a
 bare revision), `role` (`base`, `head`, or `run`), `revision`, and `model`
-(`{host: model}`) when the arm sets one. `summary.models` is the run-wide model per
+(`{host: model}`) when the arm sets one, and `mcp` when the arm sets it. `summary.models` is the run-wide model per
 host; `summary.arm_models.<arm>` is the model each arm ran per host, present only
-when an arm set its own model or a run listed several. An arm named
+when an arm set its own model or a run listed several. An arm with MCP servers also has `summary.revisions.<arm>.mcp`,
+the hash of its MCP configuration and server files. An arm named
 in `seatrial.toml` is keyed by its name in records, `revisions`, `skill_trees`,
 `cases.<id>.hosts.<host>.arms`, and the trend; a bare revision keeps its role as
 its key. Fields that compare the two arms, such as `efficiency` and
@@ -50,7 +51,7 @@ Each trial record has `model` (requested) and, when the host reports one,
 `reported_model`; status `wrong_model` means they differ, and the trial is
 invalid like any other status outside `completed`. `changes` in the
 trend marks `setup` only in a named arm's series; an unnamed arm's revision is
-in `revision`.
+in `revision`. It marks `mcp` when an arm's MCP configuration or server files change.
 `seatrial schema --json` prints the case, evidence, status, verdict,
 interpretation, and exit-code contract.
 
@@ -121,8 +122,8 @@ deadline, or stopping error skipped. `seatrial schema --json` lists every key
 under `summary_fields`. `--dry-run` counts the trials at most; the run usually
 takes fewer.
 
-`summary.label` is `a/a` when both arms mounted identical files on the same
-models, `a/b` when the arms differ in skills or model, and `null` for a run. An A/A run adds
+`summary.label` is `a/a` when both arms mounted identical files and MCP servers on
+the same models, `a/b` when the arms differ in skills, MCP servers, or model, and `null` for a run. An A/A run adds
 `summary.aa` (`comparisons`, `noisy` as a list of `"<case> <host>"`, and
 `max_difference`) and, per comparison, `noise`: `difference` (absolute primary
 pass-rate difference), `max_difference` and `max_assertion` (the largest over

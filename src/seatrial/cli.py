@@ -25,7 +25,7 @@ import json
 from pathlib import Path
 import sys
 
-from seatrial import __version__, arms, config, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, config, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS
@@ -460,6 +460,27 @@ def resolve_arms(parser, values, overrides=None):
     return setups
 
 
+def check_arm_servers(parser, setups, chosen, hosts):
+    """Exit before any trial when an arm's MCP servers cannot run as configured."""
+    for key, setup in setups.items():
+        if not setup.get('mcp'):
+            continue
+        servers = arm_mcp.read(setup)[0]  # resolve() already read it once, so it parses.
+        for host in hosts:
+            if not registry.get(host).supports_mcp:
+                parser.error(f'{host} does not support MCP servers (arm {key}: mcp = {setup["mcp"]!r})')
+        for case in chosen:
+            clash = sorted({stub['name'] for stub in case.mcp} & set(servers))
+            if clash:
+                parser.error(f'arm {key}: MCP server {", ".join(clash)} has the name of a [[mcp]] stub in '
+                             f'case {case.id}; rename one of them')
+        missing = arm_mcp.unlisted(servers, arm_mcp.pass_patterns())
+        if missing:
+            parser.error(f'arm {key}: ' + '; '.join(f'server {name} reads {", ".join(variables)}'
+                                                    for name, variables in missing.items())
+                         + ', which [run] pass_env does not list, so the trial environment never holds them')
+
+
 def command_trials(parser, args, values):
     overrides = {role: model_overrides(parser, getattr(args, f'{role}_model', None) or [], f'--{role}-model')
                  for role in ('base', 'head')}
@@ -471,6 +492,7 @@ def command_trials(parser, args, values):
             parser.error(f'--{role}-model names {", ".join(unused)}, which this run does not use '
                          f'(hosts: {", ".join(hosts)})')
     revisions = {key: setup['revision'] for key, setup in setups.items()}
+    check_arm_servers(parser, setups, chosen, hosts)
     # Read the A/A runs before any trial, so a wrong --noise-floor fails fast.
     args.noise_reference = noise_reference(parser, args.noise_floor) if getattr(args, 'noise_floor', None) else None
     if args.dry_run:
@@ -711,8 +733,21 @@ def command_schema(parser, args):
         'arms': {'[arms.<name>]': 'a named setup in seatrial.toml; --base, --head, and --rev take its name, '
                                   'which wins over a Git ref of the same name',
                  'fields': {'revision': 'a Git revision, WORKTREE, or NONE (required)',
+                            'mcp': 'path, relative to seatrial.toml, of an MCP configuration file read at the '
+                                   "arm's revision (the checkout for WORKTREE and NONE), or false for no servers "
+                                   '(the default)',
                             'model': '{host: model} (optional); overrides --model, [hosts.models], and the adapter '
                                      'default for those hosts on this arm'},
+                 'mcp_file': {'mcpServers': {'<server name>': {
+                     'command': 'str; relative paths resolve from the repository root at the arm\'s revision',
+                     'args': '[str] (optional)', 'env': '{name: str} (optional)', 'type': '"stdio" (optional)'}},
+                     'server_name': f'pattern {arm_mcp.SERVER_NAME.pattern}; tools appear as mcp__<name>__<tool>; '
+                                    'a name a case [[mcp]] stub also uses is a usage error',
+                     'variables': '${NAME} in command, args, or env reads NAME from the trial environment; '
+                                  'NAME must match [run] pass_env and be set, except the built-in '
+                                  + ', '.join(arm_mcp.BUILT_IN),
+                     'identity': 'summary.revisions.<arm>.mcp hashes the parsed file and every repository path '
+                                 'its command and args name'},
                  'model_flags': {'--base-model HOST=MODEL': "compare: the base arm's model for one host; overrides "
                                                             "the arm's model table; repeatable",
                                  '--head-model HOST=MODEL': 'compare: the same for the head arm',
@@ -737,16 +772,18 @@ def command_schema(parser, args):
                          'max_n': 'the last look was reached'},
         'summary_fields': {
             'arms': '[str]: the arm keys, base first and head second in a compare; ["run"] or [<name>] for a run',
-            'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str, model?: {host: str}}}: '
-                      'each arm\'s resolved setup; name is null for a bare revision; model only when the arm sets one',
+            'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str, mcp?: str|false, '
+                      'model?: {host: str}}}: each arm\'s resolved setup; name is null for a bare revision; mcp and '
+                      'model only when the arm sets them. An arm with MCP servers also has revisions.<arm>.mcp, the '
+                      'hash of its MCP configuration and server files',
             'models': '{host: model}: the run-wide model of each host, for arms without a model of their own',
             'arm_models': '{arm: {host: model}}: the model each arm ran on each of its hosts; present with arm '
                           'models: when an arm set its own model or a run listed several',
             'arm_hosts': '{arm: [host]}: the hosts each arm ran on; present with arm models, for a run over '
                          'several models only',
             'skill_trees': '{arm: {skill: str|None}}: the skill_tree hash of each selected skill as mounted',
-            'label': "'a/a' when both arms mounted the same skills on the same models (a noise-floor run), 'a/b' "
-                     'when they differ in skills or model, null for one arm or a run over several models',
+            'label': "'a/a' when both arms mounted the same skills and MCP servers on the same models (a noise-floor run), "
+                     "'a/b' when they differ in skills, MCP servers, or model, null for one arm or a run over several models",
             'aa': '{comparisons: int, noisy: ["<case> <host>"], max_difference: float|null}; present for A/A runs',
             'cases.<id>.hosts.<host>.noise': '{difference: float|null, max_difference: float|null, '
                                              'max_assertion: str|null, verdict: str, noisy: bool}; absolute '
@@ -854,8 +891,10 @@ def command_schema(parser, args):
             'fixture_sha256': 'str|None: hash of the case fixture and shared folders', 'host': 'str',
             'arm': 'str: the arm name, or run | base | head for an unnamed arm',
             'arm_name': 'str|None: the configured arm name; None for a bare revision',
-            'setup': '{revision: str, model?: {host: str}}|None: the arm\'s resolved setup; None in rows written '
+            'setup': '{revision: str, mcp?: str, model?: {host: str}}|None: the arm\'s resolved setup; None in rows written '
                      'before named arms',
+            'mcp': 'str|None: SHA-256 of the arm\'s MCP configuration and the server files it names; None '
+                   'without arm servers',
             'revision': '{name: str, sha: str|None, dirty: bool (WORKTREE only)}',
             'skill_tree': 'str|None: SHA-256 of the mounted skill folder and shared plugin files, other skills '
                           'left out; None for NONE',
@@ -865,9 +904,10 @@ def command_schema(parser, args):
             'cost_usd_total': 'float|None', 'cost_usd_median': 'float|None',
             'verdict': 'str|None: the comparison verdict, on the head row of a compare',
             'label': "'a/a' | 'a/b' | None: the summary label; an a/a verdict measures noise, not a change",
-            'changes': 'trend --json only: [{field, label, from, to}] for setup, skill_tree, grader_sha256, '
+            'changes': 'trend --json only: [{field, label, from, to}] for setup, mcp, skill_tree, grader_sha256, '
                        'fixture_sha256, model, and cli_version values that differ from the previous row of the series; '
-                       'setup is marked for named arms only, and a setup first recorded after an older row is not a change'},
+                       'setup is marked for named arms only, and a setup or mcp first recorded after an older row is '
+                       'not a change'},
         'host_adapter_methods': [m for m in ('version', 'invocation', 'prepare', 'command', 'environment',
                                              'collect', 'release', 'classify') if hasattr(HostAdapter, m)],
         'exit_codes': EXIT,

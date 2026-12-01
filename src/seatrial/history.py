@@ -14,11 +14,11 @@ from seatrial import arms as named, config, stats
 FILENAME = 'history.jsonl'
 SCHEMA = 1
 # Identity fields whose change `trend` marks, in the order the markers print.
-MARKED = (('setup', 'arm'), ('skill_tree', 'skill'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
+MARKED = (('setup', 'arm'), ('mcp', 'mcp'), ('skill_tree', 'skill'), ('grader_sha256', 'case'), ('fixture_sha256', 'fixture'), ('model', 'model'),
           ('cli_version', 'cli'))
 FORMATS = ('table', 'markdown')
 # Marked fields older rows lack; a row that first carries one is not a change.
-ADDED = ('setup',)
+ADDED = ('setup', 'mcp')
 # Marked only in the series of a named arm: an unnamed arm's setup is its revision, already in the row.
 NAMED_ONLY = ('setup',)
 # Fields trend needs; a row without them is counted as unreadable.
@@ -59,6 +59,7 @@ def rows(summary, records, work, command, date=None):
                     'fixture_sha256': entry['identity'].get('fixture_sha256'), 'host': host, 'arm': arm,
                     'revision': {k: revision.get(k) for k in ('name', 'sha', 'dirty') if k in revision},
                     'skill_tree': (trees.get(arm) or {}).get(entry['skill']),
+                    'mcp': revision.get('mcp'),  # The arm's MCP configuration and server files, hashed.
                     'model': _first(group, 'model') or ((summary.get('arm_models') or {}).get(arm) or {}).get(host)
                              or (summary.get('models') or {}).get(host),  # A trial that never started has no model.
                     'cli_version': _first(group, 'cli_version') or (summary.get('cli_versions') or {}).get(host),
@@ -130,7 +131,7 @@ def series(found):
             row['changes'] = [] if previous is None else [
                 {'field': key, 'label': label, 'from': previous.get(key), 'to': row.get(key)}
                 for key, label in MARKED if previous.get(key) != row.get(key)
-                and not (key in ADDED and previous.get(key) is None)
+                and not (key in ADDED and key not in previous)  # Absent, not None: None means no servers.
                 and not (key in NAMED_ONLY and not row.get('arm_name'))]
             previous = row
     return grouped
@@ -143,7 +144,7 @@ def _short(value, key):
         def text(item):  # A host table such as a setup's model prints as claude:claude-haiku-5-5.
             return '+'.join(f'{h}:{m}' for h, m in item.items()) if isinstance(item, dict) else item
         return ','.join(f'{k}={text(v)}' for k, v in value.items() if v is not None) or 'none'
-    return value[:8] if key in ('skill_tree', 'grader_sha256', 'fixture_sha256') else str(value)
+    return value[:8] if key in ('skill_tree', 'mcp', 'grader_sha256', 'fixture_sha256') else str(value)
 
 
 def change_text(row):

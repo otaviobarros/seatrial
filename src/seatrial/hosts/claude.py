@@ -16,8 +16,8 @@ its own CLAUDE_CONFIG_DIR; a subscription login lives in the user's config, so t
 trials keep it.
 Instruction files: with no setting sources, Claude Code loads no CLAUDE.md. A trial whose
 arm sets `files` runs with the project source instead, so the project's CLAUDE.md,
-.claude/CLAUDE.md, and .claude/rules load, and the fixture's .claude/settings.json with
-them; `claudeMdExcludes` keeps out the CLAUDE.md files of the folders above the trial.
+AGENTS.md, .claude/CLAUDE.md, and .claude/rules load, and the fixture's .claude/settings.json with
+them; `claudeMdExcludes` keeps out the CLAUDE.md and AGENTS.md files of the folders above the trial.
 User memory (~/.claude/CLAUDE.md) stays out, because the user source never loads; managed
 memory applies whatever the sources are, and `doctor` warns when it exists.
 Delegated sessions stream into the same trace, marked with parent_tool_use_id, so
@@ -58,7 +58,7 @@ def managed_memory(platform=sys.platform):
 
 
 # Memory files Claude Code reads in each folder from the working directory up to the root.
-FOLDER_MEMORY = ('CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', '.claude/rules/**')
+FOLDER_MEMORY = ('CLAUDE.md', 'AGENTS.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', '.claude/rules/**')
 
 
 def ancestor_excludes(project):
@@ -90,7 +90,7 @@ class Claude(HostAdapter):
     default_model = 'claude-haiku-5-5'
     supports_no_plugin = True
     supports_mcp = True
-    instruction_files = ('CLAUDE.md', '.claude/rules/*.md')
+    instruction_files = ('CLAUDE.md', 'AGENTS.md', '.claude/rules/*.md')
     pass_env = ('ANTHROPIC_*', 'CLAUDE_CODE_*', 'CLAUDE_CONFIG_DIR', 'AWS_*', 'CLOUD_ML_REGION',
                 'GOOGLE_APPLICATION_CREDENTIALS', 'VERTEX_REGION_*')
 

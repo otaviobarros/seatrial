@@ -118,7 +118,7 @@ seatrial runs on macOS and Linux. Windows is not supported; use WSL.
 
 ```sh
 cd my-project
-seatrial init            # detect skills, write seatrial.toml and an example case
+seatrial init            # detect skills or AGENTS.md, write seatrial.toml and an example case
 seatrial doctor          # check Python, Git, the configuration, cases, and host CLIs
 seatrial list
 seatrial run --dry-run   # print the trial plan; no model calls
@@ -132,7 +132,17 @@ seatrial                 # interactive mode on a terminal
 - `skills`: a plain folder of skills. seatrial mounts it as a generated plugin.
 
 On a terminal, `init` asks which folder, namespace, case folder, and hosts to use.
-With `--yes` or without a terminal, it uses the detected values. See
+With `--yes` or without a terminal, it uses the detected values.
+
+In a project with no `SKILL.md`, `init` writes two arms that turn skills off
+instead, and an example case that names no skill. On a terminal it asks what
+to compare: instruction files, MCP servers, or a model upgrade. With `--yes`,
+it picks instruction files when it finds some, such as `AGENTS.md` or
+`CLAUDE.md`: arm `current` mounts them from `HEAD`, arm `edited` from your
+working tree. Edit a file, then run
+`seatrial compare --base current --head edited`. Without instruction files,
+the arms are the same until you add `files`, `mcp`, or `model` to them; `init`
+says what to add. See
 [configuration](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md) for every key.
 
 ## Workflow

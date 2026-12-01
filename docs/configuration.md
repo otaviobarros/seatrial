@@ -168,6 +168,11 @@ name. A value that is neither fails before the first trial, and the message
 lists the known arms. An arm name uses letters, digits, `.`, `_`, and `-`, and
 cannot be `base`, `head`, `run`, `WORKTREE`, `NONE`, or `HEAD`.
 
+In a project whose skills folder holds no `<name>/SKILL.md`, such as one
+`seatrial init` set up for `AGENTS.md`, a bare revision builds an arm with
+`skills = false`: plain `seatrial run` sends the request alone and mounts no
+plugin.
+
 Records, `run.json`, `summary.json`, and the trend history key each arm on its
 name. An unnamed arm keeps its role as its key (`base`, `head`, or `run`), so a
 compare with bare revisions writes the same `summary.json` keys as before, plus

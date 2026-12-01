@@ -1037,13 +1037,27 @@ def command_init(parser, args):
                             example=not args.no_example, force=args.force, prompt=prompt)
     except (config.ConfigError, ValueError) as error:
         return report_error(str(error), 'config')
-    lines = [ui.ok(f"wrote {setup.relative(result['config'], root)}"),
-             ui.info(f"skills: {setup.relative(result['skills'], root)} ({result['layout']}, "
-                     f"{ui.count(len(result['skills_found']), 'skill')} found, /{result['namespace']}:<skill>)"),
-             ui.info(f"cases: {setup.relative(result['cases'], root)}; hosts: {', '.join(result['hosts'])}")]
+    lines = [ui.ok(f"wrote {setup.relative(result['config'], root)}")]
+    if result['setup'] == 'skills':
+        lines.append(ui.info(f"skills: {setup.relative(result['skills'], root)} ({result['layout']}, "
+                             f"{ui.count(len(result['skills_found']), 'skill')} found, "
+                             f"/{result['namespace']}:<skill>)"))
+    else:
+        base, head = result['arms']
+        lines.append(ui.info(f"no skills found; arms {base} and {head} turn skills off and compare "
+                             f"{setup.SETUPS.get(result['setup'], 'nothing yet').lower()}"
+                             + (f" ({', '.join(result['files'])})" if result['files'] else '')))
+        if result['note']:
+            lines.append(ui.warn(result['note']))
+        lines.append(ui.info('skills somewhere seatrial did not look? run init again with --skills PATH --force'))
+    lines.append(ui.info(f"cases: {setup.relative(result['cases'], root)}; hosts: {', '.join(result['hosts'])}"))
     lines += [ui.ok(f'created {setup.relative(p, root)}') for p in result['written'][1:]]
-    lines += ['', ui.style('Next:', 'bold'), '  seatrial doctor', '  seatrial list',
-              '  seatrial run --dry-run', '  seatrial run --host claude --n 1']
+    lines += ['', ui.style('Next:', 'bold'), '  seatrial doctor', '  seatrial list']
+    if result['setup'] == 'skills':
+        lines += ['  seatrial run --dry-run', '  seatrial run --host claude --n 1']
+    else:
+        lines += [f'  seatrial compare --base {base} --head {head} --dry-run',
+                  f'  seatrial compare --base {base} --head {head} --host claude --n 1']
     emit(args, result, '\n'.join(lines))
     return EXIT['ok']
 

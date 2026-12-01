@@ -1,0 +1,33 @@
+# seatrial configuration. Paths are relative to this file.
+# Do clearer tool descriptions make the agent call the right MCP tool?
+
+[project]
+name = "mcp-example"
+
+[skills]
+# This project has no skills: every arm sets skills = false and attaches an MCP server.
+path = "."
+layout = "skills"
+
+[cases]
+path = "evals/cases"
+hosts = ["claude", "codex"]
+
+[run]
+n = 3
+jobs = 1
+timeout = 300
+
+[hosts]
+models = { claude = "claude-haiku-5-5", codex = "gpt-6-luna" }
+
+# The same stub tracker server; only the tool descriptions differ (server/*.json).
+[arms.current]
+revision = "WORKTREE"
+skills = false
+mcp = "mcp/current.json"
+
+[arms.edited]
+revision = "WORKTREE"
+skills = false
+mcp = "mcp/edited.json"

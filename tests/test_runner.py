@@ -15,7 +15,7 @@ import types
 import unittest
 from unittest import mock
 
-from seatrial import cases, cli, hosts, report, runner
+from seatrial import cases, cli, hosts, report, runner, stats
 from seatrial.checks import commit_all, init_repo
 from seatrial.ports import HostAdapter, git_environment, new_evidence
 from seatrial.workspace import manifest
@@ -867,10 +867,16 @@ class TrendTests(FakeProject, unittest.TestCase):
         self.assertEqual([[c['field'] for c in r['changes']] for r in rows],
                          [[], [], ['skill_tree'], ['model']])
         self.assertEqual((rows[3]['changes'][0]['from'], rows[3]['changes'][0]['to']), ('fake-model', 'fake-model-2'))
-        ok, out = self.cli('trend', '--format', 'markdown')
+        ok, out = self.cli('trend', '--format', 'markdown-tables')
         self.assertIn('#### `demo-001` on fake, run', out)
         self.assertIn('| model fake-model→fake-model-2 |', out)
         self.assertRegex(out, r'\| skill [0-9a-f]{8}→[0-9a-f]{8} \|')
+        # The compact summary: one row per series, and the per-run tables in the newest run directory.
+        ok, out = self.cli('trend', '--format', 'markdown')
+        self.assertIn('| `demo-001` | fake | run | 1/1 → 1/1 → 1/1 → 1/1 | model fake-model→fake-model-2', out)
+        tables = Path(rows[-1]['run_dir']) / 'trend.md'
+        self.assertIn(f'Per-run tables: `{tables}`', out)
+        self.assertIn('#### `demo-001` on fake, run', tables.read_text())
         # A window keeps the marker that compares its first row with the run before it.
         self.assertEqual([[c['field'] for c in r['changes']] for r in self.trend('--last', '1')], [['model']])
         ok, out = self.cli('trend')
@@ -899,6 +905,138 @@ class TrendTests(FakeProject, unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn('no trend history', out)
         self.assertEqual(self.trend(), [])
+
+
+class TrendDriftTests(FakeProject, unittest.TestCase):
+    """Drift tests on hand-written history rows: the baseline, the correction, the summary, and the gate."""
+
+    def write(self, series):
+        """Append rows; series maps (case, host, arm) to [(passes, valid, overrides)], oldest first."""
+        lines, day = [], 0
+        for (case_id, host, arm), runs in series.items():
+            for index, (passes, valid, *extra) in enumerate(runs):
+                row = {'schema': 1, 'date': f'2026-11-{1 + index:02d}T{day % 24:02d}:00:00+00:00',
+                       'root': str(self.cfg.root), 'case_id': case_id, 'skill': 'demo', 'host': host, 'arm': arm,
+                       'run_dir': f'/gone/run-{index}', 'trials': valid, 'valid': valid, 'primary': 'ok',
+                       'primary_passes': passes, 'all_pass': passes, 'model': 'm1', 'cli_version': '1.0',
+                       'grader_sha256': 'g', 'skill_tree': 't', 'verdict': None, 'label': None}
+                row.update(*extra)
+                lines.append(json.dumps(row))
+            day += 1
+        path = self.cfg.state / 'history.jsonl'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('a') as handle:
+            handle.write('\n'.join(lines) + '\n')
+
+    def trend(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(['--no-color', '--config', str(self.cfg.file), 'trend', *argv])
+        return code, out.getvalue()
+
+    def drift(self, *argv):
+        code, out = self.trend('--json', *argv)
+        return code, {(r['case_id'], r['host'], r['arm']): r['drift'] for r in json.loads(out) if r['drift']}
+
+    def test_a_decline_within_a_window_needs_attention_and_a_stable_series_does_not(self):
+        self.write({('falls', 'fake', 'run'): [(9, 10), (10, 10), (9, 10), (2, 10)],
+                    ('holds', 'fake', 'run'): [(8, 10), (9, 10), (8, 10), (8, 10)]})
+        code, found = self.drift()
+        self.assertEqual(code, 0)  # Report-only by default.
+        falls, holds = found[('falls', 'fake', 'run')], found[('holds', 'fake', 'run')]
+        self.assertEqual((falls['baseline_runs'], falls['baseline_passes'], falls['baseline_valid']), (3, 28, 30))
+        self.assertEqual((falls['direction'], falls['significant'], falls['boundary']), ('decline', True, None))
+        self.assertAlmostEqual(falls['p_value'], stats.fisher(28, 30, 2, 10))
+        self.assertAlmostEqual(falls['effect']['estimate'], 2 / 10 - 28 / 30)
+        self.assertFalse(holds['significant'])
+        self.assertEqual(set(falls) >= {'baseline_runs', 'baseline_passes', 'baseline_valid', 'p_value',
+                                        'adjusted_p_value', 'effect', 'significant', 'direction', 'boundary'}, True)
+        code, out = self.trend('--format', 'markdown')
+        attention, rest = out.split('<details>')
+        self.assertIn('#### Needs attention', attention)
+        self.assertIn('| `falls` | fake | run | 9/10 → 10/10 → 9/10 → 2/10 |', attention)
+        self.assertIn('Declined: 2/10 (20%) in the latest run against 28/30 (93%) over the 3 runs before it', attention)
+        self.assertIn('No A/A run measured the noise floor', attention)
+        self.assertNotIn('`holds`', attention)
+        self.assertIn('| `holds` |', rest)
+        self.assertIn('1 series without significant drift', rest)
+
+    def test_the_first_run_after_a_model_change_is_tested_against_the_window_before_it(self):
+        self.write({('demo-001', 'fake', 'run'): [(1, 10, {'model': 'm0'}), (9, 10), (10, 10), (9, 10),
+                                                   (1, 10, {'model': 'm2'})]})
+        found = self.drift()[1][('demo-001', 'fake', 'run')]
+        # The m0 run sits before the earlier change marker, so the window holds the three m1 runs.
+        self.assertEqual((found['baseline_runs'], found['baseline_passes']), (3, 28))
+        self.assertEqual([(c['field'], c['from'], c['to']) for c in found['boundary']], [('model', 'm1', 'm2')])
+        self.assertIn('over the 3 runs before model m1→m2', found['reading'])
+        self.assertIn('first run after model m1→m2', found['reading'])
+        # --window caps the baseline; --last narrows what prints, not the baseline.
+        self.assertEqual(self.drift('--window', '2')[1][('demo-001', 'fake', 'run')]['baseline_runs'], 2)
+        self.assertEqual(self.drift('--last', '1')[1][('demo-001', 'fake', 'run')]['baseline_runs'], 3)
+
+    def test_the_correction_spans_series_and_the_gate_fires_only_on_a_corrected_decline(self):
+        # Each decline alone has p < 0.05; across five series Holm lifts the weaker ones above it.
+        borderline = [(9, 10), (9, 10), (5, 10)]
+        series = {(f'case-{i}', 'fake', 'run'): borderline for i in range(4)}
+        series[('rises', 'fake', 'run')] = [(1, 10), (2, 10), (10, 10)]
+        self.write(series)
+        p = stats.fisher(18, 20, 5, 10)
+        self.assertLess(p, 0.05)
+        code, found = self.drift('--correction', 'none', '--fail-on-drift')
+        self.assertEqual(code, cli.EXIT['drifted'])
+        self.assertTrue(found[('case-0', 'fake', 'run')]['significant'])
+        code, found = self.drift('--fail-on-drift')
+        decline = found[('case-0', 'fake', 'run')]
+        self.assertGreater(decline['adjusted_p_value'], 0.05)
+        self.assertFalse(decline['significant'])
+        # A significant rise needs attention but never fails the gate.
+        self.assertEqual((found[('rises', 'fake', 'run')]['direction'], found[('rises', 'fake', 'run')]['significant']),
+                         ('rise', True))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.drift('--correction', 'bh', '--fail-on-drift')[0], cli.EXIT['drifted'])
+
+    def test_the_gate_skips_a_series_that_did_not_run_in_the_newest_run(self):
+        self.write({('retired', 'fake', 'run'): [(9, 10), (10, 10), (9, 10), (1, 10)]})
+        self.write({('active', 'fake', 'run'): [(9, 10, {'run_dir': f'/gone/later-{i}', 'date': f'2026-11-2{i}T00:00:00+00:00'})
+                                                for i in range(4)]})
+        code, found = self.drift('--fail-on-drift')
+        retired = found[('retired', 'fake', 'run')]
+        self.assertEqual((retired['significant'], retired['current'], code), (True, False, 0))
+        self.assertTrue(found[('active', 'fake', 'run')]['current'])
+        self.assertIn('does not gate on it', retired['reading'])
+        self.assertIn('older run', self.trend('--format', 'markdown')[1])
+        # Once the retired case's run is the newest, its decline fails the gate.
+        self.assertEqual(self.trend('--fail-on-drift', '--case', 'retired')[0], cli.EXIT['drifted'])
+
+    def test_a_series_with_one_run_has_no_baseline(self):
+        self.write({('demo-001', 'fake', 'run'): [(5, 10)]})
+        found = self.drift()[1][('demo-001', 'fake', 'run')]
+        self.assertEqual((found['reason'], found['p_value'], found['significant']), ('no_baseline', None, False))
+        self.assertIn('no baseline', self.trend('--format', 'markdown')[1])
+
+    def test_an_a_a_run_in_the_history_sets_the_noise_floor(self):
+        aa = {'label': 'a/a', 'run_dir': '/gone/aa'}
+        self.write({('demo-001', 'fake', 'base'): [(9, 10, aa)], ('demo-001', 'fake', 'head'): [(6, 10, aa)],
+                    ('demo-001', 'fake', 'run'): [(10, 10), (10, 10), (9, 10), (4, 10)]})
+        found = self.drift()[1][('demo-001', 'fake', 'run')]
+        self.assertEqual(found['noise_floor']['difference'], 0.3)
+        self.assertFalse(found['noise_floor']['within'])
+        self.assertIn('beyond that noise floor', found['reading'])
+        self.assertIn('beyond noise', self.trend('--format', 'markdown')[1])
+
+    def test_a_large_history_renders_a_summary_under_the_step_summary_limit(self):
+        runs = [(9, 10)] * 9 + [(8, 10)]
+        # 150 cases on two hosts, each compared: 600 series, the shape of a nightly lane.
+        self.write({(f'case-{i:03d}', host, arm): runs for i in range(150) for host in ('claude', 'codex')
+                    for arm in ('base', 'head')})
+        series = {(f'case-{i:03d}', host, 'run'): [(9, 10)] * 9 + [(1, 10)] for i in range(3) for host in ('claude',)}
+        self.write({(f'bad-{k[0]}', k[1], k[2]): v for k, v in series.items()})
+        code, out = self.trend('--format', 'markdown')
+        self.assertLess(len(out.encode()), 1024 * 1024)
+        self.assertLess(len(out), 60000)
+        self.assertIn('#### Needs attention', out)
+        self.assertIn('`bad-case-000`', out)
+        self.assertIn('The other series are too many for one summary. Read them with `seatrial trend --json`', out)
 
 
 ARMS = """

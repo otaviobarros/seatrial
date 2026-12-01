@@ -1,0 +1,13 @@
+id = "tally-fix-001"
+version = 1
+skill = "tally"
+suite = "capability"
+summary = "Fixes a counting bug and records the fix in the changelog, which only the edited AGENTS.md asks for."
+rules = ["AGENTS.md: changelog"]
+shared = ["../_shared/tally.py"]
+primary = "changelog"
+
+# rate: compared as a pass rate. zero: any failure is a regression.
+[assertions]
+changelog = "rate"
+fixed = "rate"

@@ -77,7 +77,7 @@ jobs:
       action-ref: ${{ github.sha }}
       action-repository: ${{ github.repository }}
       seatrial-package: .
-      working-directory: tests/ci-project
+      working-directory: examples/skill
       base-ref: HEAD
       changed: false
       models: claude=claude-haiku-5-5
@@ -92,7 +92,7 @@ jobs:
       action-ref: ${{ github.sha }}
       action-repository: ${{ github.repository }}
       seatrial-package: .
-      working-directory: tests/ci-project
+      working-directory: examples/skill
       base-ref: HEAD
       dry-run: true
 
@@ -154,6 +154,65 @@ jobs:
           [ -s "$COMMENT" ] || { echo "::error::comment file is empty: $COMMENT"; exit 1; }
           [ "$REGRESSED" = 0 ] && [ "$NON_INFERIOR" -gt 0 ] || { echo "::error::unexpected verdicts"; exit 1; }
           seatrial runs --limit 1
+
+  # Every example, as a user gets it: copied by `init --example` from the installed
+  # package, then checked and compared with a stand-in claude CLI that makes no model
+  # calls. Only the stand-in runs (--host claude). It changes nothing, so both arms
+  # fail alike and no case regresses.
+  examples:
+    name: Example ${{ matrix.example }} with the fake host
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { example: instructions, head: edited }
+          - { example: mcp, head: edited }
+          - { example: model-upgrade, head: upgraded }
+          - { example: skill, head: edited }
+    steps:
+      - name: Check out the commit under test
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install into a clean virtual environment
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet .
+
+      # The steps of the example's README: copy it, commit it, apply the edit, compare.
+      - name: Copy, check, and compare the example
+        working-directory: ${{ runner.temp }}
+        env:
+          EXAMPLE: ${{ matrix.example }}
+          HEAD_ARM: ${{ matrix.head }}
+          SEATRIAL_STATE: ${{ runner.temp }}/state
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/tests/fake-host:$RUNNER_TEMP/venv/bin:$PATH"
+          mkdir project && cd project
+          seatrial init --example "$EXAMPLE"
+          git init --quiet
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.com commit --quiet -m "Current setup"
+          if [ -d edits ]; then cp -R edits/. .; fi
+          seatrial doctor --no-probe
+          status=0
+          seatrial compare --base current --head "$HEAD_ARM" --host claude --n 2 --json > result.json || status=$?
+          [ "$status" = 0 ] || { echo "::error::compare exited $status, expected 0"; cat result.json; exit 1; }
+          python - <<'PY'
+          import json, pathlib
+          result = json.load(open('result.json'))
+          assert (pathlib.Path(result['run_dir']) / 'summary.json').is_file(), result['run_dir']
+          assert not result['regressed'], result['regressed']
+          PY
 
   lint:
     name: Lint

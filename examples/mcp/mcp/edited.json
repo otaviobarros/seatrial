@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "tracker": {
+      "command": "${SEATRIAL_PYTHON}",
+      "args": [
+        "-I",
+        "${SEATRIAL_STUB_MCP}",
+        "tracker",
+        "server/edited.json",
+        "${SEATRIAL_MCP_LOG}"
+      ]
+    }
+  }
+}

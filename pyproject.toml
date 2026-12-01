@@ -30,8 +30,11 @@ Changelog = "https://github.com/otaviobarros/seatrial/releases"
 [project.scripts]
 seatrial = "seatrial.cli:entry"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+# examples/ ships inside the package, so `seatrial init --example NAME` works from an install.
+[tool.setuptools]
+package-dir = { "" = "src", "seatrial.examples" = "examples" }
+packages = ["seatrial", "seatrial.hosts", "seatrial.examples"]
 
 [tool.setuptools.package-data]
 "seatrial.hosts" = ["samples/**/*"]
+"seatrial.examples" = ["**/*"]

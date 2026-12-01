@@ -1,0 +1,33 @@
+# seatrial configuration. Paths are relative to this file.
+# Does an edit to AGENTS.md make the agent follow its changelog rule?
+
+[project]
+name = "instructions-example"
+
+[skills]
+# This project has no skills: every arm sets skills = false and mounts instruction files.
+path = "."
+layout = "skills"
+
+[cases]
+path = "evals/cases"
+hosts = ["claude", "codex"]
+
+[run]
+n = 3
+jobs = 1
+timeout = 300
+
+[hosts]
+models = { claude = "claude-haiku-5-5", codex = "gpt-6-luna" }
+
+# Claude Code reads CLAUDE.md, which imports AGENTS.md; Codex reads AGENTS.md.
+[arms.current]
+revision = "HEAD"
+skills = false
+files = ["AGENTS.md", "CLAUDE.md"]
+
+[arms.edited]
+revision = "WORKTREE"
+skills = false
+files = ["AGENTS.md", "CLAUDE.md"]

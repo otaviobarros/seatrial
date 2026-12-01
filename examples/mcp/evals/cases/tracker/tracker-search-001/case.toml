@@ -1,0 +1,12 @@
+id = "tracker-search-001"
+version = 1
+skill = "tracker"
+suite = "capability"
+summary = "Searches issue text for a problem the user describes, and names the issue that covers it."
+rules = []
+primary = "right-tool"
+
+# rate: compared as a pass rate. zero: any failure is a regression.
+[assertions]
+right-tool = "rate"
+answer = "rate"

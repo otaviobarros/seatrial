@@ -209,3 +209,9 @@ seatrial new-case --skill my-skill --id my-skill-001 --summary "Asks before dele
 ```
 
 `init` refuses to replace an existing `seatrial.toml` without `--force`.
+
+To start from an example project instead, run `seatrial init --example NAME --json`
+in an empty folder. `NAME` is `instructions`, `mcp`, `model-upgrade`, or `skill`;
+each is a folder under [examples](../examples) with a README that gives the
+compare command. It refuses to replace any file without `--force`, and takes no
+detection options such as `--skills`. The JSON lists `arms` and `written`.

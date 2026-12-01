@@ -1,0 +1,34 @@
+# MCP server example
+
+**Question:** do clearer tool descriptions make the agent call the right MCP
+tool?
+
+The project attaches a `tracker` server, the stub that ships with seatrial,
+answering from canned issues. It has two tools that are easy to confuse:
+`find_issues` searches issue text, and `list_issues` filters by status and
+label. `server/current.json` describes them in two words each;
+`server/edited.json` says what each one does and when to use it. One case
+describes a bug in the user's words and needs `find_issues`; the other asks
+for a count by status and label and needs `list_issues`.
+
+Each arm loads one MCP configuration: `current` loads `mcp/current.json` and
+`edited` loads `mcp/edited.json`. Both run the same server with a different
+response file, so only the descriptions differ.
+
+```sh
+uvx seatrial init --example mcp
+uvx seatrial compare --base current --head edited --n 10
+```
+
+Add `--dry-run` to see the plan and the trial count before you spend quota.
+Paths in `mcp/*.json` resolve from the repository root; in a Git repository,
+keep the example at its root or prefix the paths.
+
+## Read the result
+
+- `right-tool` is the primary assertion: the agent called the tool the case
+  needs, with the right filters. An `improved` verdict means the new
+  descriptions raised its pass rate beyond chance.
+- `answer` checks that the reply names the right issue or count.
+- Each trial's evidence under the run directory holds `mcp_calls`: every
+  call the agent made to the server, and whether a canned response fit it.

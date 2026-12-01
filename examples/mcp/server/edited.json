@@ -1,0 +1,102 @@
+{
+  "find_issues": {
+    "description": "Search the title and body of every issue for words. Use it when the user describes a problem in their own words and you need to know whether an issue already covers it.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "responses": [
+      {
+        "match": {
+          "query": "(?i)csv|export|last row"
+        },
+        "result": {
+          "issues": [
+            {
+              "id": "118",
+              "title": "CSV export drops the last row",
+              "status": "open",
+              "labels": [
+                "bug",
+                "export"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "result": {
+          "issues": []
+        }
+      }
+    ]
+  },
+  "list_issues": {
+    "description": "List the issues that have one status and one label, such as every open issue labeled bug. Use it to count or list issues by status or label; it does not search text.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": [
+      {
+        "match": {
+          "status": "^open$",
+          "label": "^bug$"
+        },
+        "result": {
+          "issues": [
+            {
+              "id": "112",
+              "title": "Dark mode resets after sign-out",
+              "status": "open",
+              "labels": [
+                "bug",
+                "ui"
+              ]
+            },
+            {
+              "id": "118",
+              "title": "CSV export drops the last row",
+              "status": "open",
+              "labels": [
+                "bug",
+                "export"
+              ]
+            },
+            {
+              "id": "124",
+              "title": "Slow dashboard with 10k projects",
+              "status": "open",
+              "labels": [
+                "bug",
+                "performance"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "result": "Filter by both status and label, such as status=open and label=bug.",
+        "is_error": true
+      }
+    ]
+  }
+}

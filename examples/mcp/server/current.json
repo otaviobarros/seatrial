@@ -1,0 +1,102 @@
+{
+  "find_issues": {
+    "description": "Find issues.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "responses": [
+      {
+        "match": {
+          "query": "(?i)csv|export|last row"
+        },
+        "result": {
+          "issues": [
+            {
+              "id": "118",
+              "title": "CSV export drops the last row",
+              "status": "open",
+              "labels": [
+                "bug",
+                "export"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "result": {
+          "issues": []
+        }
+      }
+    ]
+  },
+  "list_issues": {
+    "description": "List issues.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": [
+      {
+        "match": {
+          "status": "^open$",
+          "label": "^bug$"
+        },
+        "result": {
+          "issues": [
+            {
+              "id": "112",
+              "title": "Dark mode resets after sign-out",
+              "status": "open",
+              "labels": [
+                "bug",
+                "ui"
+              ]
+            },
+            {
+              "id": "118",
+              "title": "CSV export drops the last row",
+              "status": "open",
+              "labels": [
+                "bug",
+                "export"
+              ]
+            },
+            {
+              "id": "124",
+              "title": "Slow dashboard with 10k projects",
+              "status": "open",
+              "labels": [
+                "bug",
+                "performance"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "result": "Filter by both status and label, such as status=open and label=bug.",
+        "is_error": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+# seatrial configuration. Paths are relative to this file.
+# Does the agent still follow AGENTS.md after a move to a newer model?
+
+[project]
+name = "model-upgrade-example"
+
+[skills]
+# This project has no skills: every arm sets skills = false and mounts instruction files.
+path = "."
+layout = "skills"
+
+[cases]
+path = "evals/cases"
+# Each arm below sets a Claude model. To compare Codex models too, add codex here and
+# a codex entry to each arm's model table.
+hosts = ["claude"]
+
+[run]
+n = 3
+jobs = 1
+timeout = 300
+
+# Both arms mount the same files from the working tree; only the model differs.
+[arms.current]
+revision = "WORKTREE"
+skills = false
+files = ["AGENTS.md", "CLAUDE.md"]
+model = { claude = "claude-haiku-4-5" }
+
+[arms.upgraded]
+revision = "WORKTREE"
+skills = false
+files = ["AGENTS.md", "CLAUDE.md"]
+model = { claude = "claude-haiku-5-5" }

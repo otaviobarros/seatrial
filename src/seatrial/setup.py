@@ -122,6 +122,44 @@ def init(root, skills=None, layout=None, namespace=None, cases='evals/cases', ho
             'skills_found': names, 'cases': str(cfg.cases), 'hosts': hosts, 'written': written}
 
 
+def examples_root():
+    """The folder of example projects: packaged with seatrial, or examples/ in a source checkout."""
+    package = Path(__file__).resolve().parent
+    installed = package / 'examples'
+    return installed if installed.is_dir() else package.parents[1] / 'examples'
+
+
+def example_names():
+    root = examples_root()
+    return sorted(p.parent.name for p in root.glob(f'*/{config.FILENAME}')) if root.is_dir() else []
+
+
+def init_example(root, name, force=False):
+    """Copy the example project `name` into root. Return a dict describing what was written.
+
+    Refuse to replace a file that exists, unless force is set."""
+    names = example_names()
+    if name not in names:
+        raise config.ConfigError(f'no example named {name!r}; examples: {", ".join(names) or "none installed"}')
+    root, source = Path(root).resolve(), examples_root() / name
+    files = sorted(p for p in source.rglob('*') if p.is_file()
+                   and not any(part == '__pycache__' or part.endswith('.pyc') for part in p.relative_to(source).parts))
+    clashes = [p.relative_to(source).as_posix() for p in files if (root / p.relative_to(source)).exists()]
+    if clashes and not force:
+        raise config.ConfigError(f'{root} already has {", ".join(clashes[:5])}{" ..." if len(clashes) > 5 else ""}; '
+                                 'run in an empty folder, or pass --force to replace them')
+    written = []
+    for path in files:
+        target = root / path.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+        written.append(str(target))
+    target = root / config.FILENAME
+    cfg = config.load(target)
+    return {'example': name, 'config': str(target), 'readme': str(root / 'README.md'),
+            'cases': str(cfg.cases), 'hosts': cfg.hosts, 'arms': sorted(cfg.arms), 'written': written}
+
+
 def new_case(cfg, skill, case_id, summary=None, example=False):
     """Create a case folder; return the written paths."""
     if not case_index.ID.match(case_id):
@@ -168,9 +206,15 @@ def doctor(cfg=None, probe_hosts=True, path=None):
             return results
     add('config', 'ok', str(cfg.file or cfg.root))
     names = skill_names(cfg) if cfg.skills.is_dir() else []
-    add('skills', 'ok' if names else 'fail',
-        f'{ui.count(len(names), "skill")} in {relative(cfg.skills, cfg.root)} ({cfg.layout}, /{cfg.namespace}:<skill>)'
-        if names else f'no <name>/SKILL.md under {cfg.skills}')
+    from seatrial import arms as named
+    # A project that measures instruction files, MCP servers, or models may have no skills.
+    skill_free = not names and bool(cfg.arms) and not any(named.mounts_skills(a) for a in cfg.arms.values())
+    if skill_free:
+        add('skills', 'ok', 'none; every arm sets skills = false or revision = "NONE"')
+    else:
+        add('skills', 'ok' if names else 'fail',
+            f'{ui.count(len(names), "skill")} in {relative(cfg.skills, cfg.root)} ({cfg.layout}, '
+            f'/{cfg.namespace}:<skill>)' if names else f'no <name>/SKILL.md under {cfg.skills}')
     found = {}
     try:
         found = case_index.discover()
@@ -178,7 +222,7 @@ def doctor(cfg=None, probe_hosts=True, path=None):
         add('cases', 'ok' if found else 'warn',
             f'{ui.count(len(found), "case")} in {relative(cfg.cases, cfg.root)}' if found else
             'no cases yet; run `seatrial new-case`')
-        if unknown:
+        if unknown and not skill_free:
             add('case skills', 'warn', 'cases name skills that are not in the skills folder: ' + ', '.join(unknown))
     except (ValueError, OSError) as error:
         add('cases', 'fail', str(error))

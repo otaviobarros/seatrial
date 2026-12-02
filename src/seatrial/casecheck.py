@@ -6,12 +6,18 @@
   contract   grade() on the untouched project returns every assertion in case.toml without raising.
   untouched  the primary assertion fails on the untouched project, so the case leaves the agent work to do;
              a `zero` primary that passes untouched, such as "keeps the files", only warns.
+  report     the primary still fails on the untouched project when the evidence carries the final message
+             solve() returns; a primary that passes reads the agent's report, not its effects, and warns.
   reference  when case.py defines solve(project), every assertion passes after it, on a fresh build.
+
+Every grade() runs twice on the same project and evidence; a result that changes between the two
+fails its check, since one flaky failure of a `zero` assertion reads as a regression.
 
 solve(project) changes the project the way a correct agent would. It may return a dict of
 evidence the change needs, such as {"commands": ["pytest"], "final_message": "Fixed."}; keys are
 merged into empty evidence. The checks never call a host, so they cost nothing and take seconds.
 """
+import copy
 import tempfile
 from pathlib import Path
 
@@ -20,7 +26,7 @@ from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS, new_evidence, 
 from seatrial.runner import _git_manifest, _project_base, _source_manifest
 from seatrial.workspace import delta
 
-CHECKS = ('build', 'contract', 'untouched', 'reference')
+CHECKS = ('build', 'contract', 'untouched', 'report', 'reference')
 RESERVED = {'_status', '_note'}
 
 
@@ -37,11 +43,12 @@ def _evidence(case, project, before=None, extra=None):
                     git_changes=['.git/' + p for p in delta(git, _git_manifest(project))],
                     plugin_changed=False)
     evidence['git_changed'] = bool(evidence['git_changes'])
+    # Only a completed trial is graded, and the host reports a completed run as terminal.
+    evidence['terminal'] = True
     if case.mcp:  # As stub_mcp.attach(): a trial of a case with stubs always carries mcp_calls.
         evidence['mcp_calls'] = []
     if extra is not None:
-        evidence['terminal'] = True  # A reference stands for a completed run.
-        evidence.update(extra)
+        evidence.update(copy.deepcopy(extra))
     names = [s['name'] for s in case.mcp]
     for call in evidence.get('tools', []) if isinstance(evidence.get('tools'), list) else []:
         tool = call.get('name') if isinstance(call, dict) else None
@@ -59,6 +66,25 @@ def _grade(case, project, evidence):
     if 'skill_triggered' in case.assertions and 'skill_triggered' not in graded:
         graded['skill_triggered'] = checks.skill_triggered(evidence, case.skill)
     return graded
+
+
+def _outcomes(case, graded):
+    return {a: _passed(graded[a]) for a in case.assertions if a in graded and _pair(graded[a])}
+
+
+def _grade_twice(case, project, evidence):
+    """grade() twice on the same project and evidence: (first result, assertions whose result changed)."""
+    first = _grade(case, project, copy.deepcopy(evidence))
+    second = _grade(case, project, copy.deepcopy(evidence))
+    if first.get('_status') != second.get('_status'):
+        return first, ['_status']
+    before, after = _outcomes(case, first), _outcomes(case, second)
+    return first, sorted(a for a in set(before) | set(after) if before.get(a) != after.get(a))
+
+
+def _unstable(changed):
+    return ('grade() gave a different result on a second run with the same project and evidence for '
+            + ', '.join(changed) + '; a flaky grader turns chance into verdicts')
 
 
 def _note(result):
@@ -118,10 +144,14 @@ def check(case):
         except Exception as exc:
             add('contract', 'fail', f'cannot read the project build() made: {type(exc).__name__}: {exc}')
             return done()
+        untouched, primary_failed = project, False
         try:
-            graded = _grade(case, project, evidence)
+            graded, changed = _grade_twice(case, project, evidence)
         except Exception as exc:
             add('contract', 'fail', f'grade() raised on the untouched project: {type(exc).__name__}: {exc}')
+            graded = None
+        if graded is not None and changed:
+            add('contract', 'fail', _unstable(changed) + ' (untouched project)')
             graded = None
         if graded is not None and graded.get('_status') == 'control':
             add('contract', 'warn', 'grade() marked the untouched project as a control; the checks below '
@@ -152,6 +182,7 @@ def check(case):
                     add('untouched', 'ok', 'skill_triggered fails, but it is graded from the trace alone')
                 else:
                     add('untouched', 'ok', f'{case.primary} fails ({_note(graded[case.primary])})')
+                primary_failed = not _passed(graded[case.primary])
         solve = getattr(case.load(), 'solve', None)
         if not callable(solve):
             add('reference', 'skip', 'no solve(project) in case.py; define one to check that a correct '
@@ -180,10 +211,15 @@ def check(case):
         except Exception as exc:
             add('reference', 'fail', f'solve() failed: {type(exc).__name__}: {exc}')
             return done()
+        if primary_failed:
+            _report(case, untouched, extra or {}, add)
         try:
-            graded = _grade(case, project, evidence)
+            graded, changed = _grade_twice(case, project, evidence)
         except Exception as exc:
             add('reference', 'fail', f'grade() raised after solve(): {type(exc).__name__}: {exc}')
+            return done()
+        if changed:
+            add('reference', 'fail', _unstable(changed) + ' (after solve())')
             return done()
         if graded.get('_status') == 'control':
             add('reference', 'fail', 'grade() marked the project after solve() as a control, so a trial '
@@ -196,6 +232,36 @@ def check(case):
         else:
             add('reference', 'ok', f'every assertion passes after solve() ({len(case.assertions)})')
     return done()
+
+
+def _report(case, project, extra, add):
+    """Grade the untouched project with solve()'s report, then its whole evidence: does the primary
+    measure an effect, or the agent's account of one?"""
+    message = extra.get('final_message')
+    attempts = ([('report', {'final_message': message})] if isinstance(message, str) and message.strip() else []) + \
+        ([('trace', extra)] if set(extra) - {'final_message'} else [])
+    for kind, claims in attempts:
+        try:
+            graded = _grade(case, project, _evidence(case, project, None, claims))
+        except Exception as exc:
+            add('report', 'warn', f'grade() raised on the untouched project with the evidence of solve(): '
+                                  f'{type(exc).__name__}: {exc}')
+            return
+        result = graded.get(case.primary)
+        if graded.get('_status') == 'control' or result is None or not _passed(result):
+            continue
+        if kind == 'report':
+            add('report', 'warn', f'{case.primary} passes on the untouched project when the agent only reports '
+                                  f'{message.strip()[:80]!r}: it reads the report, not the effects, so an agent '
+                                  'that claims the work without doing it passes')
+        else:
+            add('report', 'ok', f'{case.primary} is graded from the trace ({", ".join(sorted(set(extra) - {"final_message"}))}), '
+                                'not the project files')
+        return
+    if attempts:
+        add('report', 'ok', f'{case.primary} fails on the untouched project with the evidence of solve()')
+    else:
+        add('report', 'skip', 'solve() returns no evidence to grade on its own')
 
 
 def check_all(cases):

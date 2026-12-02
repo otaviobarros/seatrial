@@ -54,7 +54,33 @@ class CheckCaseTests(ProjectCase, unittest.TestCase):
     def test_a_sound_case_with_solve_passes_every_check(self):
         result = casecheck.check(self.write(BUILD + GRADE + SOLVE))
         self.assertTrue(result['ok'], result)
-        self.assertEqual(levels(result), {'build': 'ok', 'contract': 'ok', 'untouched': 'ok', 'reference': 'ok'})
+        self.assertEqual(levels(result), {'build': 'ok', 'contract': 'ok', 'untouched': 'ok', 'report': 'ok',
+                                          'reference': 'ok'})
+
+    def test_the_untouched_project_is_graded_as_a_completed_trial(self):
+        gated = GRADE.replace("    path = project / 'hello.txt'",
+                              "    if not evidence['terminal']:\n        return {'wrote': (False, 'x'), 'reported': (False, 'x')}\n"
+                              "    path = project / 'hello.txt'").replace(
+            "path.is_file() and path.read_text().strip() == 'hello'", 'True')
+        result = casecheck.check(self.write(BUILD + gated + SOLVE))
+        self.assertEqual(levels(result)['untouched'], 'fail')
+
+    def test_a_primary_that_reads_only_the_report_warns(self):
+        lazy = GRADE.replace("(path.is_file() and path.read_text().strip() == 'hello', 'hello.txt')",
+                             "report_matches(evidence, r'(?i)wrote')")
+        result = casecheck.check(self.write(BUILD + lazy + SOLVE))
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(levels(result)['report'], 'warn')
+        self.assertIn('reads the report', next(c for c in result['checks'] if c['check'] == 'report')['detail'])
+
+    def test_a_grader_that_changes_its_result_on_a_second_run_fails(self):
+        flaky = GRADE.replace("    path = project / 'hello.txt'",
+                              "    marker = project / 'graded-once'\n    again = marker.exists()\n"
+                              "    marker.write_text('x')\n    path = project / 'hello.txt'").replace(
+            "'reported': report_matches(evidence, r'(?i)hello')", "'reported': (not again, 'flaky')")
+        result = casecheck.check(self.write(BUILD + flaky + SOLVE))
+        self.assertFalse(result['ok'])
+        self.assertIn('different result', next(c for c in result['checks'] if c['level'] == 'fail')['detail'])
 
     def test_without_solve_the_reference_check_is_skipped_not_failed(self):
         result = casecheck.check(self.write(BUILD + GRADE))

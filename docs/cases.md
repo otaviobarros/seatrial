@@ -251,14 +251,17 @@ seconds, with no host calls. For each selected case, in a temporary folder:
 | `build` | `case.py` loads and `build()` returns a request |
 | `contract` | `grade()` on the untouched project returns every assertion in `case.toml` and raises nothing |
 | `untouched` | The primary assertion fails on the untouched project, so the case leaves the agent work to do; a `zero` primary that passes, such as "keeps the files", only warns: that restraint case can show a regression, never an improvement |
+| `report` | The primary assertion still fails on the untouched project when the evidence carries the final message `solve()` returns; when it passes, the primary reads the agent's report rather than its effects, and the check warns. A primary that passes with the rest of the trace `solve()` returns is graded from the trace, which the detail names |
 | `reference` | After `solve()`, every assertion passes; `skip` when `case.py` has no `solve()` |
 
-`grade()` gets the evidence a trial with no agent actions would produce: empty
-lists, `final_message` set to `None`, `source_changes` empty, and `mcp_calls`
-empty when the case declares stub servers. `solve()` runs on a fresh build, as a
-trial does. After `solve()`, `source_changes` and `git_changes` list what it changed,
-`terminal` is true, and the dict it returns is merged in. Unknown keys and
-wrong types fail the check.
+`grade()` gets the evidence a completed trial with no agent actions would
+produce: empty lists, `final_message` set to `None`, `terminal` true,
+`source_changes` empty, and `mcp_calls` empty when the case declares stub
+servers. `solve()` runs on a fresh build, as a trial does. After `solve()`,
+`source_changes` and `git_changes` list what it changed, and the dict it returns
+is merged in. Unknown keys and wrong types fail the check. Each `grade()` runs
+twice on the same project and evidence; a result that changes fails the check,
+since one flaky failure of a `zero` assertion reads as a regression.
 
 A primary assertion graded from the trace alone, such as `skill_triggered`,
 always fails untouched, so its `untouched` check says little; give such a case a

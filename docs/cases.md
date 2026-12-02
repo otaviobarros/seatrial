@@ -233,7 +233,8 @@ write a new held-out case in its place.
 - `solve(project)`, optional, changes the project the way a correct agent
   would, and returns `None` or a dict of the evidence that change needs, such as
   `{"commands": ["pytest -q"], "final_message": "Fixed the count."}`. Only
-  `seatrial check-case` calls it; trials never do.
+  `seatrial check-case` calls it; trials never do, so adding or editing it
+  leaves the case's grader hash, noise floors, and trend series unchanged.
 
 Before `case.py` runs, the loader sets `CASE`, `ID`, `FIXTURE` (the fixture
 folder), and `SHARED` (`{file stem: module or folder}`).
@@ -249,12 +250,13 @@ seconds, with no host calls. For each selected case, in a temporary folder:
 |---|---|
 | `build` | `case.py` loads and `build()` returns a request |
 | `contract` | `grade()` on the untouched project returns every assertion in `case.toml` and raises nothing |
-| `untouched` | The primary assertion fails on the untouched project, so the case leaves the agent work to do |
+| `untouched` | The primary assertion fails on the untouched project, so the case leaves the agent work to do; a `zero` primary that passes, such as "keeps the files", only warns: that restraint case can show a regression, never an improvement |
 | `reference` | After `solve()`, every assertion passes; `skip` when `case.py` has no `solve()` |
 
 `grade()` gets the evidence a trial with no agent actions would produce: empty
-lists, `final_message` set to `None`, and `source_changes` empty. After
-`solve()`, `source_changes` and `git_changes` list what it changed,
+lists, `final_message` set to `None`, `source_changes` empty, and `mcp_calls`
+empty when the case declares stub servers. `solve()` runs on a fresh build, as a
+trial does. After `solve()`, `source_changes` and `git_changes` list what it changed,
 `terminal` is true, and the dict it returns is merged in. Unknown keys and
 wrong types fail the check.
 
@@ -275,7 +277,8 @@ def solve(project):
 `check-case` exits 0 when every case passes and 3 when one fails. `--json`
 prints `{"ok": bool, "cases": [{"case", "skill", "primary", "ok", "checks":
 [{"check", "level", "detail"}]}]}`, where `level` is `ok`, `warn`, `fail`, or
-`skip`. `doctor` runs the same checks and reports a failing case as a warning.
+`skip`. `doctor` runs the same checks on the cases that are not held out, and reports a
+failing case as a warning.
 
 `evidence` holds the keys of `EVIDENCE_KEYS` in `seatrial/ports.py`: commands,
 edited files, skills loaded, final message, delegations, usage, cost, errors,

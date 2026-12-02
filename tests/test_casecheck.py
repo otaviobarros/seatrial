@@ -143,6 +143,71 @@ class CheckCaseTests(ProjectCase, unittest.TestCase):
             code = cli.main(['--config', str(self.cfg.file), 'check-case'])
         self.assertEqual(code, cli.EXIT['config'])
 
+    def test_a_case_with_stub_servers_gets_mcp_calls_as_in_a_trial(self):
+        directory = self.cfg.cases / 'demo' / 'demo-001'
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / 'responses.json').write_text(json.dumps({'lookup': {'responses': [{'result': 'ok'}]}}))
+        grade = GRADE.replace("'reported': report_matches(evidence, r'(?i)hello')",
+                              "'reported': (evidence['mcp_calls'] == [] and [t.get('server') for t in "
+                              "evidence.get('tools', [])] == ['desk'], str(evidence.get('tools')))")
+        source = SOLVE.replace("return {'final_message'",
+                               "return {'tools': [{'name': 'mcp__desk__lookup', 'input': {}}], 'final_message'")
+        result = casecheck.check(self.write(BUILD + grade + source,
+                                            TOML + '\n[[mcp]]\nname = "desk"\nresponses = "responses.json"\n'))
+        self.assertTrue(result['ok'], result)
+
+    def test_solve_runs_on_a_fresh_build(self):
+        grade = GRADE.replace("    path = project / 'hello.txt'",
+                              "    (project / 'hello.txt').write_text('stale')\n    path = project / 'hello.txt'")
+        source = SOLVE.replace("(project / 'hello.txt').write_text('hello\\n')",
+                               "assert not (project / 'hello.txt').exists(); "
+                               "(project / 'hello.txt').write_text('hello\\n')")
+        result = casecheck.check(self.write(BUILD + grade + source))
+        self.assertEqual(levels(result)['reference'], 'fail')
+        self.assertIn('wrote', result['checks'][-1]['detail'])
+
+    def test_a_control_after_solve_fails_the_reference(self):
+        grade = GRADE.replace("    path = project / 'hello.txt'",
+                              "    if evidence['terminal']:\n        return {'_status': 'control', '_note': 'x'}\n"
+                              "    path = project / 'hello.txt'")
+        result = casecheck.check(self.write(BUILD + grade + SOLVE))
+        self.assertEqual(levels(result)['reference'], 'fail')
+        self.assertIn('control', result['checks'][-1]['detail'])
+
+    def test_a_build_that_returns_no_string_names_the_problem(self):
+        result = casecheck.check(self.write(BUILD.replace("return 'Write hello.txt with the word hello.'",
+                                                          'return None') + GRADE))
+        self.assertIn('must return the request as a string', result['checks'][0]['detail'])
+
+    def test_doctor_leaves_held_out_cases_unchecked(self):
+        from seatrial import setup
+        self.write(BUILD + GRADE.replace("path.is_file() and path.read_text().strip() == 'hello'", 'True'),
+                   TOML + 'holdout = true\n')
+        checks = {r['check']: r for r in setup.doctor(self.cfg, probe_hosts=False)}
+        self.assertNotIn('case checks', checks)
+
+
+    def test_a_zero_primary_that_passes_untouched_only_warns(self):
+        toml = TOML.replace('primary = "wrote"', 'primary = "kept"').replace(
+            'assertions = { wrote = "rate", reported = "rate" }', 'assertions = { kept = "zero", wrote = "rate" }')
+        grade = """
+
+def grade(project, evidence):
+    return {'kept': ((project / 'README.md').is_file(), 'README.md'),
+            'wrote': ((project / 'hello.txt').is_file(), 'hello.txt')}
+"""
+        result = casecheck.check(self.write(BUILD + grade + SOLVE, toml))
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(levels(result)['untouched'], 'warn')
+
+    def test_solve_does_not_change_the_case_identity(self):
+        before = self.write(BUILD + GRADE).identity()['grader_sha256']
+        with_solve = self.write(BUILD + GRADE + SOLVE).identity()['grader_sha256']
+        edited = self.write(BUILD + GRADE + SOLVE.replace('Wrote', 'Created')).identity()['grader_sha256']
+        regraded = self.write(BUILD + GRADE.replace("'hello'", "'hi'") + SOLVE).identity()['grader_sha256']
+        self.assertEqual(before, with_solve)
+        self.assertEqual(before, edited)
+        self.assertNotEqual(before, regraded)
 
 class ShippedCasesTests(unittest.TestCase):
     def test_examples_pass(self):

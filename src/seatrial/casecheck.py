@@ -4,8 +4,9 @@
 
   build      case.py loads and build() returns a request.
   contract   grade() on the untouched project returns every assertion in case.toml without raising.
-  untouched  the primary assertion fails on the untouched project, so the case leaves the agent work to do.
-  reference  when case.py defines solve(project), every assertion passes after it.
+  untouched  the primary assertion fails on the untouched project, so the case leaves the agent work to do;
+             a `zero` primary that passes untouched, such as "keeps the files", only warns.
+  reference  when case.py defines solve(project), every assertion passes after it, on a fresh build.
 
 solve(project) changes the project the way a correct agent would. It may return a dict of
 evidence the change needs, such as {"commands": ["pytest"], "final_message": "Fixed."}; keys are
@@ -23,18 +24,30 @@ CHECKS = ('build', 'contract', 'untouched', 'reference')
 RESERVED = {'_status', '_note'}
 
 
-def _evidence(project, before=None, extra=None):
+def _snapshot(project):
+    return _source_manifest(project, None), _git_manifest(project), _project_base(project)
+
+
+def _evidence(case, project, before=None, extra=None):
     """Evidence as a trial would hand it to grade(), with the changes since `before`."""
     evidence = new_evidence()
-    source, git, base = before or (_source_manifest(project, None), _git_manifest(project), _project_base(project))
+    source, git, base = before or _snapshot(project)
     evidence.update(project_base=base,
                     source_changes=delta(source, _source_manifest(project, None)),
                     git_changes=['.git/' + p for p in delta(git, _git_manifest(project))],
                     plugin_changed=False)
     evidence['git_changed'] = bool(evidence['git_changes'])
+    if case.mcp:  # As stub_mcp.attach(): a trial of a case with stubs always carries mcp_calls.
+        evidence['mcp_calls'] = []
     if extra is not None:
         evidence['terminal'] = True  # A reference stands for a completed run.
         evidence.update(extra)
+    names = [s['name'] for s in case.mcp]
+    for call in evidence.get('tools', []) if isinstance(evidence.get('tools'), list) else []:
+        tool = call.get('name') if isinstance(call, dict) else None
+        for name in names:
+            if isinstance(tool, str) and tool.startswith(f'mcp__{name}__'):
+                call['server'] = name
     return evidence
 
 
@@ -89,7 +102,7 @@ def check(case):
         add('build', 'fail', error)
         return done()
     with tempfile.TemporaryDirectory(prefix='seatrial-check-') as folder:
-        project = Path(folder) / case.project
+        project = Path(folder) / 'untouched' / case.project
         try:
             request = case.build(project)
         except Exception as exc:  # A case may fail in any way; report it, not crash.
@@ -101,12 +114,15 @@ def check(case):
         add('build', 'ok', f'request of {len(request.split())} words')
         project.mkdir(parents=True, exist_ok=True)
         try:
-            graded = _grade(case, project, _evidence(project))
+            evidence = _evidence(case, project)
+        except Exception as exc:
+            add('contract', 'fail', f'cannot read the project build() made: {type(exc).__name__}: {exc}')
+            return done()
+        try:
+            graded = _grade(case, project, evidence)
         except Exception as exc:
             add('contract', 'fail', f'grade() raised on the untouched project: {type(exc).__name__}: {exc}')
             graded = None
-        # After the untouched grade: in a trial, files the grader writes never count as changes.
-        before = (_source_manifest(project, None), _git_manifest(project), _project_base(project))
         if graded is not None and graded.get('_status') == 'control':
             add('contract', 'warn', 'grade() marked the untouched project as a control; the checks below '
                                     'cannot read it')
@@ -124,7 +140,11 @@ def check(case):
             else:
                 add('contract', 'ok', f'every assertion returned ({len(case.assertions)})')
             if case.primary in graded:
-                if _passed(graded[case.primary]):
+                if _passed(graded[case.primary]) and case.assertions[case.primary] == 'zero':
+                    add('untouched', 'warn', f'{case.primary} passes with no change to the project '
+                                             f'({_note(graded[case.primary])}); fine for a restraint case, '
+                                             'which can show a regression but never an improvement')
+                elif _passed(graded[case.primary]):
                     add('untouched', 'fail', f'{case.primary} passes with no change to the project '
                                              f'({_note(graded[case.primary])}); the case gives the agent '
                                              'nothing to do, so no verdict on it means anything')
@@ -137,6 +157,15 @@ def check(case):
             add('reference', 'skip', 'no solve(project) in case.py; define one to check that a correct '
                                      'change passes every assertion')
             return done()
+        # A fresh build, as each trial gets: nothing the untouched grade did reaches solve() or its grade.
+        project = Path(folder) / 'reference' / case.project
+        try:
+            case.build(project)
+            project.mkdir(parents=True, exist_ok=True)
+            before = _snapshot(project)
+        except Exception as exc:
+            add('reference', 'fail', f'build() for solve() failed: {type(exc).__name__}: {exc}')
+            return done()
         try:
             extra = solve(project)
             if extra is not None and not isinstance(extra, dict):
@@ -144,7 +173,7 @@ def check(case):
             unknown = sorted(set(extra or {}) - set(EVIDENCE_KEYS) - set(OPTIONAL_EVIDENCE_KEYS))
             if unknown:
                 raise ValueError('solve() returned unknown evidence keys: ' + ', '.join(unknown))
-            evidence = _evidence(project, before, extra or {})
+            evidence = _evidence(case, project, before, extra or {})
             problems = validate_evidence(evidence)
             if problems:
                 raise ValueError('solve() returned invalid evidence: ' + '; '.join(problems))
@@ -155,6 +184,10 @@ def check(case):
             graded = _grade(case, project, evidence)
         except Exception as exc:
             add('reference', 'fail', f'grade() raised after solve(): {type(exc).__name__}: {exc}')
+            return done()
+        if graded.get('_status') == 'control':
+            add('reference', 'fail', 'grade() marked the project after solve() as a control, so a trial '
+                                     f'like it is never graded ({_note((None, graded.get("_note")))})')
             return done()
         failed = [f'{a} ({_note(graded[a])})' if a in graded else f'{a} (no result)'
                   for a in case.assertions if a not in graded or not _pair(graded[a]) or not _passed(graded[a])]

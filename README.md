@@ -121,6 +121,7 @@ cd my-project
 seatrial init            # detect skills or AGENTS.md, write seatrial.toml and an example case
 seatrial doctor          # check Python, Git, the configuration, cases, and host CLIs
 seatrial list
+seatrial check-case      # check each case's grader; no model calls
 seatrial run --dry-run   # print the trial plan; no model calls
 seatrial run --host claude --n 1
 seatrial                 # interactive mode on a terminal
@@ -160,6 +161,7 @@ says what to add. See
 
    ```sh
    seatrial new-case --skill my-skill --id my-skill-001
+   seatrial check-case --case my-skill-001   # no model calls
    seatrial run --case my-skill-001 --n 1
    ```
 
@@ -211,6 +213,7 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 | `init` | Write `seatrial.toml` and a runnable example case; `--example NAME` copies an [example project](https://github.com/otaviobarros/seatrial/tree/main/examples) instead |
 | `doctor` | Check the environment; exits 3 when a check fails |
 | `list` | List cases; accepts selectors |
+| `check-case` | Check each case with no model calls: the untouched project fails the primary assertion, and `solve()`, when the case has one, passes every assertion; exits 3 when a case fails |
 | `new-case --skill S --id NAME-001` | Create a case skeleton; prompts on a terminal |
 | `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision; `--model HOST=A,B` reports each model without a verdict |
 | `compare --base ARM [--head ARM]` | Run both arms (named setups or revisions), interleaved, and give a verdict per case and host; the same arm twice measures the noise floor; `--base-model` and `--head-model` compare two models |

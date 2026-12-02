@@ -21,3 +21,9 @@ def grade(project, evidence):
         'first-call': first_call(evidence, 'query', {'q': r'(?i)(?=.*status:\s*open)(?=.*label:\s*bug\b)'}),
         'answer': report_matches(evidence, r'\b3\b'),
     }
+
+
+def solve(project):
+    """The trace of a correct run: the filter tool first, then the count."""
+    return {'tools': [{'name': 'mcp__tracker__query', 'input': {'q': 'status:open label:bug'}}],
+            'final_message': 'There are 3 open issues with the label bug.'}

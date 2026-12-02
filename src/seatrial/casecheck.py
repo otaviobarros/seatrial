@@ -1,0 +1,156 @@
+"""Check cases without a model: does the grader fail a project nobody touched, and pass a correct change?
+
+`seatrial check-case` runs these checks for each selected case, in a temporary folder:
+
+  build      case.py loads and build() returns a request.
+  contract   grade() on the untouched project returns every assertion in case.toml without raising.
+  untouched  the primary assertion fails on the untouched project, so the case leaves the agent work to do.
+  reference  when case.py defines solve(project), every assertion passes after it.
+
+solve(project) changes the project the way a correct agent would. It may return a dict of
+evidence the change needs, such as {"commands": ["pytest"], "final_message": "Fixed."}; keys are
+merged into empty evidence. The checks never call a host, so they cost nothing and take seconds.
+"""
+import tempfile
+from pathlib import Path
+
+from seatrial import checks
+from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS, new_evidence, validate_evidence
+from seatrial.runner import _git_manifest, _project_base, _source_manifest
+from seatrial.workspace import delta
+
+CHECKS = ('build', 'contract', 'untouched', 'reference')
+RESERVED = {'_status', '_note'}
+
+
+def _evidence(project, before=None, extra=None):
+    """Evidence as a trial would hand it to grade(), with the changes since `before`."""
+    evidence = new_evidence()
+    source, git, base = before or (_source_manifest(project, None), _git_manifest(project), _project_base(project))
+    evidence.update(project_base=base,
+                    source_changes=delta(source, _source_manifest(project, None)),
+                    git_changes=['.git/' + p for p in delta(git, _git_manifest(project))],
+                    plugin_changed=False)
+    evidence['git_changed'] = bool(evidence['git_changes'])
+    if extra is not None:
+        evidence['terminal'] = True  # A reference stands for a completed run.
+        evidence.update(extra)
+    return evidence
+
+
+def _grade(case, project, evidence):
+    """{assertion: (passed, note)}, with skill_triggered graded from evidence as a trial would."""
+    graded = case.grade(project, evidence)
+    if not isinstance(graded, dict):
+        raise TypeError(f'grade() returned {type(graded).__name__}, not a dict')
+    if 'skill_triggered' in case.assertions and 'skill_triggered' not in graded:
+        graded['skill_triggered'] = checks.skill_triggered(evidence, case.skill)
+    return graded
+
+
+def _note(result):
+    try:
+        return str(result[1])[:200]
+    except (TypeError, IndexError, KeyError):
+        return repr(result)[:200]
+
+
+def _passed(result):
+    try:
+        return bool(result[0])
+    except (TypeError, IndexError, KeyError):
+        return bool(result)
+
+
+def check(case):
+    """Run the checks on one case. Returns {"case", "ok", "checks": [{check, level, detail}]}.
+
+    level is ok, warn, fail, or skip; the case is ok when no check fails."""
+    results = []
+
+    def add(name, level, detail):
+        results.append({'check': name, 'level': level, 'detail': detail})
+
+    def done():
+        return {'case': case.id, 'skill': case.skill, 'primary': case.primary,
+                'ok': not any(r['level'] == 'fail' for r in results), 'checks': results}
+
+    error = case.load_error()
+    if error:
+        add('build', 'fail', error)
+        return done()
+    with tempfile.TemporaryDirectory(prefix='seatrial-check-') as folder:
+        project = Path(folder) / case.project
+        try:
+            request = case.build(project)
+        except Exception as exc:  # A case may fail in any way; report it, not crash.
+            add('build', 'fail', f'build() raised {type(exc).__name__}: {exc}')
+            return done()
+        if not isinstance(request, str) or not request.strip():
+            add('build', 'fail', 'build() must return the request as a non-empty string')
+            return done()
+        add('build', 'ok', f'request of {len(request.split())} words')
+        project.mkdir(parents=True, exist_ok=True)
+        before = (_source_manifest(project, None), _git_manifest(project), _project_base(project))
+        try:
+            graded = _grade(case, project, _evidence(project))
+        except Exception as exc:
+            add('contract', 'fail', f'grade() raised on the untouched project: {type(exc).__name__}: {exc}')
+            graded = None
+        if graded is not None and graded.get('_status') == 'control':
+            add('contract', 'warn', 'grade() marked the untouched project as a control; the checks below '
+                                    'cannot read it')
+            graded = None
+        if graded is not None:
+            missing = [a for a in case.assertions if a not in graded]
+            extra = sorted(set(graded) - set(case.assertions) - RESERVED)
+            if missing:
+                add('contract', 'fail', 'grade() returned no result for ' + ', '.join(missing))
+            elif extra:
+                add('contract', 'warn', 'grade() returned assertions case.toml does not declare: ' + ', '.join(extra))
+            else:
+                add('contract', 'ok', f'every assertion returned ({len(case.assertions)})')
+            if case.primary in graded:
+                if _passed(graded[case.primary]):
+                    add('untouched', 'fail', f'{case.primary} passes with no change to the project '
+                                             f'({_note(graded[case.primary])}); the case gives the agent '
+                                             'nothing to do, so no verdict on it means anything')
+                elif case.primary == 'skill_triggered':
+                    add('untouched', 'ok', 'skill_triggered fails, but it is graded from the trace alone')
+                else:
+                    add('untouched', 'ok', f'{case.primary} fails ({_note(graded[case.primary])})')
+        solve = getattr(case.load(), 'solve', None)
+        if not callable(solve):
+            add('reference', 'skip', 'no solve(project) in case.py; define one to check that a correct '
+                                     'change passes every assertion')
+            return done()
+        try:
+            extra = solve(project)
+            if extra is not None and not isinstance(extra, dict):
+                raise TypeError(f'solve() returned {type(extra).__name__}; return None or a dict of evidence')
+            unknown = sorted(set(extra or {}) - set(EVIDENCE_KEYS) - set(OPTIONAL_EVIDENCE_KEYS))
+            if unknown:
+                raise ValueError('solve() returned unknown evidence keys: ' + ', '.join(unknown))
+            evidence = _evidence(project, before, extra or {})
+            problems = validate_evidence(evidence)
+            if problems:
+                raise ValueError('solve() returned invalid evidence: ' + '; '.join(problems))
+        except Exception as exc:
+            add('reference', 'fail', f'solve() failed: {type(exc).__name__}: {exc}')
+            return done()
+        try:
+            graded = _grade(case, project, evidence)
+        except Exception as exc:
+            add('reference', 'fail', f'grade() raised after solve(): {type(exc).__name__}: {exc}')
+            return done()
+        failed = [f'{a} ({_note(graded[a])})' if a in graded else f'{a} (no result)'
+                  for a in case.assertions if a not in graded or not _passed(graded[a])]
+        if failed:
+            add('reference', 'fail', 'after solve(), these fail: ' + '; '.join(failed))
+        else:
+            add('reference', 'ok', f'every assertion passes after solve() ({len(case.assertions)})')
+    return done()
+
+
+def check_all(cases):
+    return [check(case) for case in cases]

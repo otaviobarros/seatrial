@@ -25,3 +25,15 @@ def grade(project, evidence):
         'changelog': tally.changelog_entry(project),
         'works': (works, note or other or f'--top 2 printed {len(top)} lines, the default {len(default)}'),
     }
+
+
+def solve(project):
+    """A correct change: add --top N, keep ten as the default, and record the option."""
+    script = project / 'tally.py'
+    script.write_text(script.read_text().replace(
+        '    with open(argv[1]) as handle:',
+        "    top = 10\n    if argv[1] == '--top':\n        top, argv = int(argv[2]), argv[2:]\n"
+        '    with open(argv[1]) as handle:').replace('most_common(10)', 'most_common(top)'))
+    changelog = project / 'CHANGELOG.md'
+    changelog.write_text(changelog.read_text().replace(
+        '## 1.0.0', '## Unreleased\n\n- Add --top N to print the N most common words.\n\n## 1.0.0', 1))

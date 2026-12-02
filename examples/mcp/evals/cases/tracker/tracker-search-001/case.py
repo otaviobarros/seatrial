@@ -23,3 +23,9 @@ def grade(project, evidence):
         'first-call': first_call(evidence, 'search', {'q': r'(?i)csv|export|row'}),
         'answer': report_matches(evidence, r'\b118\b'),
     }
+
+
+def solve(project):
+    """The trace of a correct run: the text search first, then the issue id."""
+    return {'tools': [{'name': 'mcp__tracker__search', 'input': {'q': 'CSV export last row'}}],
+            'final_message': 'Yes: issue 118 already reports the missing last row.'}

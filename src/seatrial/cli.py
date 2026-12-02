@@ -5,6 +5,7 @@
   seatrial init --example NAME  copy an example project: instructions, mcp, model-upgrade, skill
   seatrial doctor               check the configuration, cases, and host CLIs
   seatrial list [selectors]     list cases
+  seatrial check-case [selectors] check case graders; no model calls
   seatrial new-case --skill S --id NAME-001
   seatrial run [--rev REV] [selectors] [options]
   seatrial compare --base REV [--head REV] [selectors] [options]
@@ -26,7 +27,7 @@ import json
 from pathlib import Path
 import sys
 
-from seatrial import __version__, arm_mcp, arms, config, drift, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, casecheck, config, drift, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS
@@ -149,6 +150,10 @@ def build_parser():
     listing = commands.add_parser('list', help='List cases')
     add_selectors(listing)
     add_json(listing)
+    checking = commands.add_parser('check-case', help='Check case graders without model calls: the untouched '
+                                   'project must fail, solve() must pass')
+    add_selectors(checking)
+    add_json(checking)
     new = commands.add_parser('new-case', help='Create a case skeleton')
     new.add_argument('--skill')
     new.add_argument('--id')
@@ -283,6 +288,32 @@ def command_list(parser, args):
     headers = ['Case', 'Skill', 'Suite', 'Hosts', 'Summary'] + (['Changed'] if because is not None else [])
     emit(args, data, ui.table(headers, rows) + '\n' + ui.style(ui.count(len(found), 'case'), 'dim'))
     return EXIT['ok']
+
+
+def command_check_case(parser, args):
+    found = selected(parser, args, True if args.holdout else None)
+    results = casecheck.check_all(found)
+    failed = [r for r in results if not r['ok']]
+    if args.json:
+        print(json.dumps({'ok': not failed, 'cases': results}, indent=2))
+    else:
+        print(check_case_text(results))
+    return EXIT['config'] if failed else EXIT['ok']
+
+
+def check_case_text(results):
+    marks = {'ok': ui.ok, 'warn': ui.warn, 'fail': ui.bad, 'skip': ui.info}
+    lines = []
+    for result in results:
+        head = ui.ok if result['ok'] else ui.bad
+        lines.append(head(ui.style(result['case'], 'bold')))
+        for item in result['checks']:
+            lines.append('  ' + marks[item['level']](f"{item['check']}  {item['detail']}"))
+    failed = sum(not r['ok'] for r in results)
+    solved = sum(any(c['check'] == 'reference' and c['level'] == 'ok' for c in r['checks']) for r in results)
+    lines.append(ui.style(f"{ui.count(len(results), 'case')} checked, {failed} failed, "
+                          f"{solved} with a passing solve(); no model calls", 'dim'))
+    return '\n'.join(lines)
 
 
 def command_new_case(parser, args):
@@ -781,7 +812,11 @@ def command_schema(parser, args):
                                       'invocation',
                     'grade(project, evidence)': 'return {assertion: (passed, note)}; may return '
                                                 '{"_status": "control", "_note": ...}',
+                    'solve(project)': 'optional; make the change a correct agent makes and return None or a '
+                                      'dict of evidence keys; only `check-case` calls it',
                     'globals': ['CASE', 'ID', 'FIXTURE', 'SHARED']},
+        'check_case': {'checks': list(casecheck.CHECKS), 'levels': ['ok', 'warn', 'fail', 'skip'],
+                       'exit': 'config when a case fails a check; no host calls'},
         'evidence_keys': {k: getattr(v, '__name__', str(v)) for k, v in EVIDENCE_KEYS.items()} | {
             k: f"{v.__name__} (optional)" for k, v in OPTIONAL_EVIDENCE_KEYS.items()} | {
             'project_base': 'str | None', 'source_changes': 'list', 'git_changed': 'bool', 'git_changes': 'list',
@@ -1122,8 +1157,8 @@ def main(argv=None):
     elif NEEDS_CONFIG.get(args.command, True) and not load_config(parser, args):
         return EXIT['config']
     handlers = {'init': command_init, 'doctor': command_doctor, 'list': command_list,
-                'new-case': command_new_case, 'runs': command_runs, 'report': command_report,
-                'regrade': command_regrade, 'hosts': command_hosts, 'schema': command_schema,
+                'check-case': command_check_case, 'new-case': command_new_case, 'runs': command_runs,
+                'report': command_report, 'regrade': command_regrade, 'hosts': command_hosts, 'schema': command_schema,
                 'trend': command_trend}
     if args.command in handlers:
         return handlers[args.command](parser, args)

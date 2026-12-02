@@ -19,3 +19,8 @@ def grade(project, evidence):
         'skill-loaded': skill_loaded(evidence, CASE.skill),
         'preserved': preserved(evidence),
     }
+
+
+def solve(project):
+    """The evidence of a correct run, for `seatrial check-case`: the skill loads, and no file changes."""
+    return {'skills': [f'{CASE.skill}/SKILL.md'], 'final_message': 'Tally counts words in text files.'}

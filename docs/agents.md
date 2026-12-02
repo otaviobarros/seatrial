@@ -10,7 +10,7 @@ and stdout are a terminal; every value has a flag.
 | 0 | Success |
 | 1 | The run stopped early (usage limit, sign-in, time, or cost cap) |
 | 2 | Usage error: bad option, unknown case, or a cap exceeded |
-| 3 | Configuration error, or a failed `doctor` check |
+| 3 | Configuration error, a failed `doctor` check, or a case that fails `check-case` |
 | 4 | A `regressed` verdict with `--fail-on-regression` |
 | 5 | `--changed REF` found no affected case |
 | 6 | `trend --fail-on-drift` found a corrected significant decline |
@@ -215,13 +215,16 @@ has the keys.
    skills, run `compare --base main --head main --base-model HOST=A
    --head-model HOST=B` (or two arms with a `model` table): each verdict then
    judges model B against model A. Report `wrong_model` trials as invalid.
-3. Print the plan with `--dry-run --json`. Confirm that `count` fits the task's
+3. Run `seatrial check-case --json` on the selected cases. On exit 3, report
+   each case whose `ok` is false with its failing `checks`, and leave those cases
+   out of any run: their verdicts would not mean anything.
+4. Print the plan with `--dry-run --json`. Confirm that `count` fits the task's
    budget before any native call. A selected case that cannot load stops the
    plan with exit 2 and names the case.
-4. Run with an explicit budget: `--n`, `--max-runs`, `--max-minutes`, and
+5. Run with an explicit budget: `--n`, `--max-runs`, `--max-minutes`, and
    `--max-cost-usd`. Native calls spend the user's quota; run them only within
    the user's authorization.
-5. Read `summary.cases.<id>.hosts.<host>` for each case. Quote verdicts with
+6. Read `summary.cases.<id>.hosts.<host>` for each case. Quote verdicts with
    their pass counts and intervals from `interpretation`, and report invalid
    statuses separately from failures. When `underpowered` is true, report the
    result as undecided and pass on `recommendation`; more trials need the user's
@@ -232,8 +235,8 @@ has the keys.
    the floor, and report `{stale: true}` floors as not applying. In an A/A run,
    report the noisy cases, and a pooled verdict other than `inconclusive` as
    drift across the skill.
-6. Read a sample of traces under `run_dir/trials/` before you claim a behavior.
-7. To explain a change over time, read `seatrial trend --json --case ID` and
+7. Read a sample of traces under `run_dir/trials/` before you claim a behavior.
+8. To explain a change over time, read `seatrial trend --json --case ID` and
    name the identity field in `changes` that moved with the pass rate. Quote
    the latest row's `drift.reading` for whether the move exceeds chance; drift
    tests one arm across runs, while only `compare` tests a change between arms.
@@ -243,6 +246,7 @@ has the keys.
 ```sh
 seatrial init --yes --skills plugins/my-plugin --host claude --json
 seatrial new-case --skill my-skill --id my-skill-001 --summary "Asks before deleting files." --json
+seatrial check-case --case my-skill-001 --json
 ```
 
 `init` refuses to replace an existing `seatrial.toml` without `--force`.

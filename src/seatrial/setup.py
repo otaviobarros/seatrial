@@ -358,6 +358,13 @@ def doctor(cfg=None, probe_hosts=True, path=None):
             'no cases yet; run `seatrial new-case`')
         if unknown and not skill_free:
             add('case skills', 'warn', 'cases name skills that are not in the skills folder: ' + ', '.join(unknown))
+        if found:
+            from seatrial import casecheck
+            failed = [r['case'] for r in casecheck.check_all(found.values()) if not r['ok']]
+            add('case checks', 'warn' if failed else 'ok',
+                f'{ui.count(len(failed), "case")} failed with no model calls: {", ".join(failed)}; '
+                'run `seatrial check-case` for details' if failed else
+                f'every case builds, fails untouched, and passes its solve() where it has one')
     except (ValueError, OSError) as error:
         add('cases', 'fail', str(error))
     try:

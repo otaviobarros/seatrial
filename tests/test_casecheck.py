@@ -76,6 +76,32 @@ class CheckCaseTests(ProjectCase, unittest.TestCase):
         self.assertEqual(levels(crash)['contract'], 'fail')
         self.assertIn('AttributeError', crash['checks'][1]['detail'])
 
+    def test_a_result_that_is_not_a_pair_fails_the_contract(self):
+        bare = GRADE.replace("(path.is_file() and path.read_text().strip() == 'hello', 'hello.txt')", 'False')
+        result = casecheck.check(self.write(BUILD + bare + SOLVE))
+        self.assertEqual(levels(result)['contract'], 'fail')
+        self.assertIn('(passed, note)', result['checks'][1]['detail'])
+        self.assertEqual(levels(result)['reference'], 'fail')
+
+    def test_files_the_untouched_grade_writes_are_not_changes_of_solve(self):
+        grade = GRADE.replace("    path = project / 'hello.txt'",
+                              "    (project / 'grader.log').write_text('graded')\n    path = project / 'hello.txt'")
+        grade = grade.replace("'reported': report_matches(evidence, r'(?i)hello')",
+                              "'reported': (evidence['source_changes'] == ['hello.txt'], str(evidence['source_changes']))")
+        result = casecheck.check(self.write(BUILD + grade + SOLVE))
+        self.assertTrue(result['ok'], result)
+
+    def test_cli_leaves_held_out_cases_out_without_holdout(self):
+        self.write(BUILD + GRADE + SOLVE, TOML + 'holdout = true\n')
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                cli.main(['--config', str(self.cfg.file), 'check-case', '--case', 'demo-001'])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(['--config', str(self.cfg.file), 'check-case', '--holdout', '--json'])
+        self.assertEqual(code, cli.EXIT['ok'])
+        self.assertEqual(json.loads(out.getvalue())['cases'][0]['case'], 'demo-001')
+
     def test_a_wrong_solve_fails_and_names_the_assertion(self):
         wrong = SOLVE.replace("write_text('hello", "write_text('goodbye")
         result = casecheck.check(self.write(BUILD + GRADE + wrong))
@@ -119,7 +145,7 @@ class CheckCaseTests(ProjectCase, unittest.TestCase):
 
 
 class ShippedCasesTests(unittest.TestCase):
-    def test_templates_and_examples_pass(self):
+    def test_examples_pass(self):
         from seatrial import config, setup
         for name in setup.example_names():
             cfg = config.activate(config.load(setup.examples_root() / name / config.FILENAME))

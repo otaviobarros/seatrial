@@ -291,7 +291,7 @@ def command_list(parser, args):
 
 
 def command_check_case(parser, args):
-    found = selected(parser, args, True if args.holdout else None)
+    found = selected(parser, args, args.holdout)  # Held-out cases stay unread unless --holdout asks.
     results = casecheck.check_all(found)
     failed = [r for r in results if not r['ok']]
     if args.json:

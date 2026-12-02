@@ -360,11 +360,15 @@ def doctor(cfg=None, probe_hosts=True, path=None):
             add('case skills', 'warn', 'cases name skills that are not in the skills folder: ' + ', '.join(unknown))
         if found:
             from seatrial import casecheck
-            failed = [r['case'] for r in casecheck.check_all(found.values()) if not r['ok']]
+            checked = casecheck.check_all(found.values())
+            failed = [r['case'] for r in checked if not r['ok']]
+            warned = [r['case'] for r in checked if r['ok'] and any(c['level'] == 'warn' for c in r['checks'])]
             add('case checks', 'warn' if failed else 'ok',
                 f'{ui.count(len(failed), "case")} failed with no model calls: {", ".join(failed)}; '
                 'run `seatrial check-case` for details' if failed else
-                f'every case builds, fails untouched, and passes its solve() where it has one')
+                f'no case fails; {ui.count(len(warned), "case")} with warnings: {", ".join(warned)}; '
+                'run `seatrial check-case` for details' if warned else
+                'every case builds, fails untouched, and passes its solve() where it has one')
     except (ValueError, OSError) as error:
         add('cases', 'fail', str(error))
     try:

@@ -55,6 +55,15 @@ def _note(result):
         return repr(result)[:200]
 
 
+def _pair(result):
+    """True when a trial could grade the result: report.grade() reads result[0] and result[1]."""
+    try:
+        result[0], result[1]
+    except (TypeError, IndexError, KeyError):
+        return False
+    return True
+
+
 def _passed(result):
     try:
         return bool(result[0])
@@ -91,21 +100,25 @@ def check(case):
             return done()
         add('build', 'ok', f'request of {len(request.split())} words')
         project.mkdir(parents=True, exist_ok=True)
-        before = (_source_manifest(project, None), _git_manifest(project), _project_base(project))
         try:
             graded = _grade(case, project, _evidence(project))
         except Exception as exc:
             add('contract', 'fail', f'grade() raised on the untouched project: {type(exc).__name__}: {exc}')
             graded = None
+        # After the untouched grade: in a trial, files the grader writes never count as changes.
+        before = (_source_manifest(project, None), _git_manifest(project), _project_base(project))
         if graded is not None and graded.get('_status') == 'control':
             add('contract', 'warn', 'grade() marked the untouched project as a control; the checks below '
                                     'cannot read it')
             graded = None
         if graded is not None:
             missing = [a for a in case.assertions if a not in graded]
+            malformed = [a for a in case.assertions if a in graded and not _pair(graded[a])]
             extra = sorted(set(graded) - set(case.assertions) - RESERVED)
             if missing:
                 add('contract', 'fail', 'grade() returned no result for ' + ', '.join(missing))
+            elif malformed:
+                add('contract', 'fail', 'grade() must return (passed, note) for ' + ', '.join(malformed))
             elif extra:
                 add('contract', 'warn', 'grade() returned assertions case.toml does not declare: ' + ', '.join(extra))
             else:
@@ -144,7 +157,7 @@ def check(case):
             add('reference', 'fail', f'grade() raised after solve(): {type(exc).__name__}: {exc}')
             return done()
         failed = [f'{a} ({_note(graded[a])})' if a in graded else f'{a} (no result)'
-                  for a in case.assertions if a not in graded or not _passed(graded[a])]
+                  for a in case.assertions if a not in graded or not _pair(graded[a]) or not _passed(graded[a])]
         if failed:
             add('reference', 'fail', 'after solve(), these fail: ' + '; '.join(failed))
         else:

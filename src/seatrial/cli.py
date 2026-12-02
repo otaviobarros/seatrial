@@ -26,6 +26,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import tempfile
 
 from seatrial import __version__, arm_mcp, arms, casecheck, config, drift, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
@@ -292,7 +293,11 @@ def command_list(parser, args):
 
 def command_check_case(parser, args):
     found = selected(parser, args, args.holdout)  # Held-out cases stay unread unless --holdout asks.
-    results = casecheck.check_all(found)
+    with tempfile.TemporaryDirectory(prefix='seatrial-layouts-') as work:
+        setups, problems = casecheck.layouts(config.current(), work)
+        for problem in problems:  # doctor reports broken arms; check the cases against the rest.
+            print(ui.warn(f'check-case cannot lay out {problem}'), file=sys.stderr)
+        results = casecheck.check_all(found, setups)
     failed = [r for r in results if not r['ok']]
     if args.json:
         print(json.dumps({'ok': not failed, 'cases': results}, indent=2))

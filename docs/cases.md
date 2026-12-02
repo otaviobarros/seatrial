@@ -248,11 +248,12 @@ seconds, with no host calls. For each selected case, in a temporary folder:
 
 | Check | Passes when |
 |---|---|
-| `build` | `case.py` loads and `build()` returns a request |
-| `contract` | `grade()` on the untouched project returns every assertion in `case.toml` and raises nothing |
+| `build` | `case.py` loads and `build()` returns a request that is not the `new-case` template's `TODO` |
+| `contract` | `grade()` on the untouched project returns every assertion in `case.toml`, raises nothing, and returns no template `TODO` note |
 | `untouched` | The primary assertion fails on the untouched project, so the case leaves the agent work to do; a `zero` primary that passes, such as "keeps the files", only warns: that restraint case can show a regression, never an improvement |
 | `report` | The primary assertion still fails on the untouched project when the evidence carries the final message `solve()` returns; when it passes, the primary reads the agent's report rather than its effects, and the check warns. A primary that passes with the rest of the trace `solve()` returns is graded from the trace, which the detail names |
-| `reference` | After `solve()`, every assertion passes; `skip` when `case.py` has no `solve()` |
+| `reference` | After `solve()`, every assertion passes; a warning when `case.py` has no `solve()`, since nothing then shows that a correct change can pass |
+| `layouts` | The `untouched` and `reference` results hold in the projects trials really get: with each arm's `files` placed (kept out of `git status`, as in a trial) and, for a case that runs on Codex with an arm that mounts skills, the plugin copied to `.agents`, which `git status` shows as untracked. `skip` when no arm changes the project |
 
 `grade()` gets the evidence a completed trial with no agent actions would
 produce: empty lists, `final_message` set to `None`, `terminal` true,
@@ -261,7 +262,14 @@ servers. `solve()` runs on a fresh build, as a trial does. After `solve()`,
 `source_changes` and `git_changes` list what it changed, and the dict it returns
 is merged in. Unknown keys and wrong types fail the check. Each `grade()` runs
 twice on the same project and evidence; a result that changes fails the check,
-since one flaky failure of a `zero` assertion reads as a regression.
+since one flaky failure of a `zero` assertion reads as a regression. Calls in
+`tools` to an MCP server that an arm's `mcp` file names get `"server"`, as in a
+trial.
+
+A grader that reads the whole project, such as one that wants `git status` to
+list only the agent's change, passes on a bare build and fails every Codex trial
+that mounts skills. The `layouts` check catches it; ignore `.agents` and the arm's
+files, as the `checks` helpers do.
 
 A primary assertion graded from the trace alone, such as `skill_triggered`,
 always fails untouched, so its `untouched` check says little; give such a case a

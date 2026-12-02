@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import tempfile
 import unittest
 
 from seatrial import casecheck, cases, cli
@@ -82,10 +83,10 @@ class CheckCaseTests(ProjectCase, unittest.TestCase):
         self.assertFalse(result['ok'])
         self.assertIn('different result', next(c for c in result['checks'] if c['level'] == 'fail')['detail'])
 
-    def test_without_solve_the_reference_check_is_skipped_not_failed(self):
+    def test_without_solve_the_reference_check_warns_not_fails(self):
         result = casecheck.check(self.write(BUILD + GRADE))
         self.assertTrue(result['ok'])
-        self.assertEqual(levels(result)['reference'], 'skip')
+        self.assertEqual(levels(result)['reference'], 'warn')
 
     def test_a_primary_that_passes_untouched_fails(self):
         lax = GRADE.replace("path.is_file() and path.read_text().strip() == 'hello'", 'True')
@@ -235,15 +236,80 @@ def grade(project, evidence):
         self.assertEqual(before, edited)
         self.assertNotEqual(before, regraded)
 
+    def test_the_new_case_template_fails_until_its_todos_are_written(self):
+        from seatrial import templates
+        source = templates.CASE_PY.replace('    copy_fixture(FIXTURE, project)', "    (project / 'README.md').write_text('demo')")
+        toml = TOML.replace('wrote = "rate", reported = "rate"', 'behavior = "rate", preserved = "zero"').replace(
+            'primary = "wrote"', 'primary = "behavior"')
+        result = casecheck.check(self.write(source, toml))
+        self.assertFalse(result['ok'])
+        self.assertEqual(levels(result)['build'], 'fail')
+        written = source.replace("'TODO: the request the agent receives.'", "'Write hello.txt.'")
+        result = casecheck.check(self.write(written, toml))
+        self.assertFalse(result['ok'])
+        self.assertIn('template TODO for behavior',
+                      ' '.join(c['detail'] for c in result['checks'] if c['level'] == 'fail'))
+
+    def test_a_grader_that_wants_a_clean_git_status_fails_with_the_codex_plugin(self):
+        strict = GRADE.replace(
+            "    path = project / 'hello.txt'",
+            "    import subprocess\n    status = subprocess.run(['git', '-C', str(project), 'status', '--porcelain'],\n"
+            "                            capture_output=True, text=True).stdout.split()\n"
+            "    path = project / 'hello.txt'").replace(
+            "path.is_file() and path.read_text().strip() == 'hello'",
+            "path.is_file() and path.read_text().strip() == 'hello' and status == ['??', 'hello.txt']")
+        case = self.write(BUILD + strict + SOLVE)
+        plain = casecheck.check(case)
+        self.assertTrue(plain['ok'], plain)
+        codex = [{'label': 'arm head', 'files': None, 'skills': True, 'servers': []}]
+        result = casecheck.check(case, codex)
+        self.assertFalse(result['ok'])
+        self.assertEqual(levels(result)['layouts'], 'fail')
+        self.assertIn('.agents', next(c for c in result['checks'] if c['check'] == 'layouts')['detail'])
+        claude_only = casecheck.check(self.write(BUILD + strict + SOLVE, TOML + 'hosts = ["claude"]\n'), codex)
+        self.assertEqual(levels(claude_only)['layouts'], 'skip')
+
+    def test_arm_instruction_files_are_placed_and_kept_out_of_git_status(self):
+        files = self.root / 'arm-files'
+        files.mkdir()
+        (files / 'AGENTS.md').write_text('Write a changelog.\n')
+        arm = [{'label': 'arm head', 'files': (files, ['AGENTS.md']), 'skills': False, 'servers': []}]
+        result = casecheck.check(self.write(BUILD + GRADE + SOLVE), arm)
+        self.assertEqual(levels(result)['layouts'], 'ok', result)
+        counting = GRADE.replace("'hello.txt'),", "f'{sorted(p.name for p in project.iterdir())}') if "
+                                 "sorted(p.name for p in project.iterdir()) == ['.git', 'README.md', 'hello.txt'] "
+                                 "else (False, 'extra files'),")
+        result = casecheck.check(self.write(BUILD + counting + SOLVE), arm)
+        self.assertEqual(levels(result)['reference'], 'ok', result)
+        self.assertEqual(levels(result)['layouts'], 'fail', result)
+
+    def test_calls_to_arm_mcp_servers_carry_their_server_as_in_a_trial(self):
+        tagged = GRADE.replace(
+            "    path = project / 'hello.txt'",
+            "    path = project / 'hello.txt'\n    calls = [c for c in evidence['tools'] if c.get('server') == 'tracker']") \
+            .replace("'reported': report_matches(evidence, r'(?i)hello')", "'reported': (bool(calls), str(calls))")
+        solve = SOLVE.replace("return {'final_message': 'Wrote hello.txt.'}",
+                              "return {'final_message': 'Wrote hello.txt.', "
+                              "'tools': [{'name': 'mcp__tracker__search', 'input': {}}]}")
+        case = self.write(BUILD + tagged + solve)
+        self.assertEqual(levels(casecheck.check(case))['reference'], 'fail')
+        arm = [{'label': 'arm head', 'files': None, 'skills': False, 'servers': ['tracker']}]
+        self.assertEqual(levels(casecheck.check(case, arm))['reference'], 'ok')
+
+
 class ShippedCasesTests(unittest.TestCase):
     def test_examples_pass(self):
         from seatrial import config, setup
         for name in setup.example_names():
             cfg = config.activate(config.load(setup.examples_root() / name / config.FILENAME))
             try:
-                for result in casecheck.check_all(cases.discover(cfg.cases).values()):
-                    self.assertTrue(result['ok'], result)
-                    self.assertEqual(result['checks'][-1]['level'], 'ok', result)
+                with tempfile.TemporaryDirectory() as work:
+                    setups, problems = casecheck.layouts(cfg, work)
+                    self.assertEqual(problems, [])
+                    for result in casecheck.check_all(cases.discover(cfg.cases).values(), setups):
+                        self.assertTrue(result['ok'], result)
+                        self.assertEqual(levels(result)['reference'], 'ok', result)
+                        self.assertNotIn('warn', levels(result).values(), result)
             finally:
                 config.deactivate()
 

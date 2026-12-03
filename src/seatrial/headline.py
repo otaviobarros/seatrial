@@ -6,6 +6,8 @@ a verdict. The tables and per-case readings stay underneath for anyone who wants
 from seatrial import report, stats
 
 GRADED = ('regressed', 'improved', 'inconclusive', 'non-inferior')
+# Above this detectable change (as a fraction), a non-inferior run is too small to call a change safe.
+SMALL_RUN = 0.5
 
 
 def _plural(n, word):
@@ -142,7 +144,12 @@ def lines(summary):
             'No assertion dropped by more than two trials, and nothing got significantly worse.')
     better = [r for r in graded if ((r[3].get('interpretation') or {}).get('primary') or {}).get('difference', 0) > 0
               and (r[3].get('interpretation') or {}).get('recommendation')]
-    step = 'Safe to keep: nothing got worse.'
+    # A small run guards only against large drops; say so rather than call the change safe.
+    if detectable and max(detectable) > SMALL_RUN:
+        step = ('Nothing got worse, but this run only catches large drops; run more trials per side if a small '
+                'drop matters.')
+    else:
+        step = 'Safe to keep: nothing got worse.'
     if better:
         advice = better[0][3]['interpretation']['recommendation']
         step += f' To show it helps on {better[0][0]}, {advice[0].lower()}{advice[1:]}'

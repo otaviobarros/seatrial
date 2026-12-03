@@ -607,7 +607,7 @@ and the next step. The rules, in order:
 | Any `regressed` | "made things worse", the first regressed case and its counts | From its `evidence`: certain (zero tolerance), very likely (`strong`), or likely (`significant`) | Do not merge as is |
 | Any `improved` | "helped", the first improved case and its counts | As above | Keep the change; rerun any `inconclusive` case |
 | Any `inconclusive` | "too early to tell", the assertion that dropped | Not settled | The case's `recommendation`, such as `--n 22` |
-| All `non-inferior` | "no sign that it hurt", passes after and before | The drop the run could have missed: the largest `detectable_change` | Safe to keep; how many trials would show a gain |
+| All `non-inferior` | "no sign that it hurt", passes after and before | The drop the run could have missed: the largest `detectable_change` | Safe to keep, or, when the run could miss a drop over 50 points, that it only catches large drops; how many trials would show a gain |
 
 A run with one arm reports its pass rate with a Wilson interval and points to
 `compare`. An A/A run reports how many cases disagreed with themselves. A

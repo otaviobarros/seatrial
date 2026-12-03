@@ -501,7 +501,13 @@ class HeadlineTests(unittest.TestCase):
         what, sure, step = self.lines(headed(similar=comparison(arm(behavior=6), arm(behavior=8))))
         self.assertEqual(what, 'No sign that your change to skills hurt (8/10 after, 6/10 before).')
         self.assertIn('could go unseen', sure)
-        self.assertTrue(step.startswith('Safe to keep: nothing got worse. To show it helps on similar, run about 82'))
+        self.assertTrue(step.startswith('Nothing got worse, but this run only catches large drops'), step)
+        self.assertIn('To show it helps on similar, run about 82', step)
+
+    def test_a_large_no_regression_run_is_called_safe(self):
+        _, sure, step = self.lines(headed(steady=comparison(arm(valid=30, behavior=27), arm(valid=30, behavior=27))))
+        self.assertIn('could go unseen', sure)
+        self.assertEqual(step, 'Safe to keep: nothing got worse.')
 
     def test_the_subject_names_instruction_files_mcp_and_models(self):
         same = {'name': 'main', 'tree': 'a'}

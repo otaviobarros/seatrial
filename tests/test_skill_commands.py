@@ -4,8 +4,8 @@ Every `seatrial ...` command in skills/**/*.md, README.md, and docs/*.md must pa
 argparse parser: no unknown command, no unknown flag, no bad choice. Values that are placeholders,
 such as `--n N` or `--case <id>`, count as valid. No model calls; it runs in CI on every push.
 
-The journey check makes the skill name every command of the journey. It is off until the skill
-rewrite lands: set REQUIRE_JOURNEY to True then. Never edit the skill only to pass this test.
+The journey check makes the skill name every command of the journey. Never edit the skill only to
+pass this test.
 """
 import argparse
 from pathlib import Path
@@ -23,7 +23,7 @@ DOCS = [ROOT / 'README.md', *sorted((ROOT / 'docs').glob('*.md'))]
 # The commands the skill must teach: set up, see where the project is, write and check cases, check a
 # change, and read a result.
 JOURNEY = ('init', 'status', 'new-case', 'check-case', 'check', 'report')
-REQUIRE_JOURNEY = False
+REQUIRE_JOURNEY = True
 
 # A command is a shell segment that starts with `seatrial` (or `uvx seatrial`, pinned or not).
 START = re.compile(r'^(?:uvx\s+)?seatrial(?:@\S+)?(?=\s|$)')

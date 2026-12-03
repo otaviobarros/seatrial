@@ -1,10 +1,12 @@
 """`seatrial check`: detect what the branch changed, pick the cases, compare base with the working tree."""
+import contextlib
+import io
 import json
 import os
 import unittest
 from unittest import mock
 
-from seatrial import check, cli, inventory
+from seatrial import check, cli, hosts, inventory
 from seatrial.checks import git
 from tests.test_runner import FakeProject
 
@@ -20,6 +22,13 @@ class CheckTests(FakeProject, unittest.TestCase):
         ci = mock.patch.dict(os.environ, {'GITHUB_BASE_REF': ''})  # A pull request run sets it.
         ci.start()
         self.addCleanup(ci.stop)
+        # The cases run on the fake host; let it read instruction files as claude and codex do.
+        self.fake = hosts.get('fake')
+        self.fake.instruction_files = ('AGENTS.md', 'CLAUDE.md')
+        real = inventory.adapters
+        reader = mock.patch.object(inventory, 'adapters', lambda cfg=None: [*real(cfg), self.fake])
+        reader.start()
+        self.addCleanup(reader.stop)
 
     def edit(self, relative, text='changed\n'):
         path = self.root / relative
@@ -109,6 +118,40 @@ class CheckTests(FakeProject, unittest.TestCase):
         base, head = check.setups(found)
         self.assertEqual((base['model'], head['model']), ({'claude': default}, {'claude': 'claude-new'}))
 
+    def test_an_instruction_file_the_cases_host_does_not_read_compares_nothing(self):
+        self.fake.instruction_files = ('AGENTS.md',)
+        self.edit('CLAUDE.md', '# Rules\n')
+        ok, data = self.check('--dry-run')
+        self.assertTrue(ok, data)
+        self.assertEqual(data['check']['compared'], [])
+        self.assertIn('Nothing to check', data['message'])
+
+    def test_a_change_that_reaches_some_hosts_runs_trials_on_those_hosts_only(self):
+        found = {'instructions_changed': ['CLAUDE.md'], 'mcp_changed': False, 'mcp': None,
+                 'models': {'codex': ['old', 'new']}}
+        self.assertEqual(check.trial_hosts([], {}, found), ['claude', 'codex', 'fake'])
+        self.assertEqual(check.trial_hosts([], {}, found, ['codex']), ['codex'])
+        found['models'] = {}
+        self.fake.instruction_files = ('AGENTS.md',)
+        self.assertEqual(check.trial_hosts([], {}, found), ['claude'])
+        found['mcp_changed'] = True
+        self.assertIsNone(check.trial_hosts([], {}, found))
+
+    def test_an_unknown_host_is_a_usage_error_not_a_clean_pass(self):
+        self.edit('plugin/skills/demo/SKILL.md', '---\nname: demo\ndescription: Edited.\n---\n')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+            cli.main(['--no-color', '--config', str(self.cfg.file), 'check', '--dry-run', '--host', 'claud'])
+        self.assertEqual(raised.exception.code, cli.EXIT['usage'])
+        self.assertIn('no case runs on claud', err.getvalue())
+
+    def test_a_dry_run_with_nothing_to_compare_reports_a_zero_count(self):
+        toml = self.cfg.cases / 'demo/demo-002/case.toml'
+        self.edit(toml.relative_to(self.root), toml.read_text().replace('A demo case.', 'An edited case.'))
+        ok, data = self.check('--dry-run')
+        self.assertTrue(ok, data)
+        self.assertEqual((data['ok'], data['checked'], data['count']), (True, False, 0))
+
     def test_the_base_branch_prefers_the_pull_request_base(self):
         git(self.root, 'branch', 'release')
         with mock.patch.dict(os.environ, {'GITHUB_BASE_REF': 'release'}):
@@ -130,7 +173,11 @@ class CheckTests(FakeProject, unittest.TestCase):
         found = inventory.snapshot()
         self.assertEqual(found['skills'], ['demo', 'other'])
         self.assertEqual((found['instructions'], found['mcp']), (['AGENTS.md'], ['.mcp.json']))
-        self.assertEqual(set(found['models']), {'claude', 'codex'})
+        self.assertEqual(set(found['models']), {'claude', 'codex', 'fake'})  # fake: added in setUp.
+
+    def test_an_arm_mcp_path_written_with_a_leading_dot_still_matches_its_change(self):
+        with mock.patch.object(inventory, 'mcp_candidates', lambda cfg=None: ['.mcp.json', './mcp/x.json']):
+            self.assertEqual(check.mcp_file(self.cfg, ['mcp/x.json']), ('mcp/x.json', True))
 
     def test_looks_stay_under_the_cap(self):
         self.assertEqual(check.looks(10), [5, 10])

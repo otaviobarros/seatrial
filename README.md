@@ -166,7 +166,8 @@ seatrial check
    included, and sorts it into the setup a trial mounts: a skill folder selects
    that skill's cases; an instruction file a host reads (`AGENTS.md`,
    `CLAUDE.md`, `.claude/rules/*.md`), `.mcp.json`, a file an arm mounts, or a
-   model in `[hosts.models]` selects every case.
+   model in `[hosts.models]` selects every case. An instruction file or a model
+   runs trials only on the hosts that read it or use it.
 3. It runs `check-case` on those cases, with no model calls, and stops with
    exit 3 if a grader is broken.
 4. It compares the merge base with your working tree on each host's configured

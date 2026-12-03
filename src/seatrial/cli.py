@@ -344,9 +344,12 @@ def command_check(parser, args):
     if not cases:
         fail('no cases yet; run `seatrial new-case`, then `seatrial check`', 'no_cases')
     try:
+        # A misspelled host would select nothing and pass as "nothing to check".
+        if args.host and not case_index.select(cases, hosts=args.host, holdout=False):
+            raise ValueError(f'no case runs on {", ".join(args.host)}; run `seatrial list`')
         ref = args.base or check.base_branch()
         found = check.detect(ref)
-        because = check.reasons(cases, found)
+        because = check.reasons(cases, found, args.host)
         chosen = case_index.select(cases, hosts=args.host, holdout=False, changed=because)
     except ValueError as error:
         parser.error(str(error))
@@ -361,7 +364,8 @@ def command_check(parser, args):
     if not chosen:
         message = f'Nothing to check: no change since {against} touches your skills, instruction files, ' \
                   'MCP file, model, or cases.'
-        emit(args, {'ok': True, 'checked': False, 'check': info, 'message': message}, ui.info(message))
+        data = {'ok': True, 'checked': False, 'check': info, 'message': message}
+        emit(args, data | ({'dry_run': True, 'count': 0} if args.dry_run else {}), ui.info(message))
         return EXIT['ok']
     stream = sys.stderr if args.json else chatter(args)
     what = sorted({r for c in chosen for r in because[c.id]})
@@ -393,12 +397,16 @@ def command_check(parser, args):
     elif not compared:
         message = (f'Your agent setup is the same as on {against}; check would run check-case on '
                    f'{ui.count(len(chosen), "affected case")}, with no model calls.')
-        emit(args, {'dry_run': True, 'check': info, 'message': message}, ui.info(message))
+        emit(args, {'ok': True, 'checked': False, 'dry_run': True, 'count': 0, 'check': info, 'message': message},
+             ui.info(message))
         return EXIT['ok']
     try:
         setups = arms.keyed(check.setups(found))
     except ValueError as error:
         parser.error(str(error))
+    hosts = check.trial_hosts(compared, because, found, args.host)
+    if hosts is not None:  # Leave out hosts the change does not reach: their arms would be the same.
+        args.host = hosts
     cap = runner.limits()['max_n']
     looks = check.looks(cap)
     defaults = {'case': [c.id for c in compared], 'skill': [], 'rule': [], 'suite': [], 'holdout': False,
@@ -927,19 +935,22 @@ def command_schema(parser, args):
                   'detects': {'skills': 'a skill folder changed: that skill\'s cases',
                               'instruction files': 'a file a host reads (' + ', '.join(sorted(
                                   {p for a in registry.available().values() for p in a.instruction_files}))
-                                  + ') at the project root, or an arm\'s files path: every case; both arms mount '
-                                    'them, each from its revision',
+                                  + ') at the project root: every case on a host that reads it; another '
+                                    'file under an arm\'s files path: every case; both arms mount them, each '
+                                    'from its revision',
                               'mcp': f'{", ".join(inventory.MCP_FILES)} or an arm\'s mcp file: every case',
-                              'model': '[hosts.models] changed in seatrial.toml: every case; each arm runs its '
-                                       'side\'s model',
+                              'model': '[hosts.models] changed in seatrial.toml: every case on that host, and trials '
+                                       'on that host only; each arm runs its side\'s model',
                               'cases': 'only case files, shared paths, identity_files, or python_path changed: '
                                        'check-case on those cases, no trials'},
                   'run': f'check-case first, then a sequential compare with looks {list(check.LOOKS)} per arm '
                          '(capped at max_n), holm correction, and the configured model of each host',
                   'json': '{check: {base_ref, base, changed, selected_because, compared, validated_only}} beside '
-                          'the compare document; {ok: true, checked: false, message} when nothing needs trials',
+                          'the compare document; {ok: true, checked: false, message} when nothing needs trials, '
+                          'with dry_run: true and count: 0 under --dry-run',
                   'exit': 'ok when nothing changed; config when a case fails check-case; regressed on a '
-                          'regressed verdict; failed when the run stopped early'},
+                          'regressed verdict; failed when the run stopped early; no_cases when the project has '
+                          'no cases; usage on a bad --base or --host'},
         'evidence_keys': {k: getattr(v, '__name__', str(v)) for k, v in EVIDENCE_KEYS.items()} | {
             k: f"{v.__name__} (optional)" for k, v in OPTIONAL_EVIDENCE_KEYS.items()} | {
             'project_base': 'str | None', 'source_changes': 'list', 'git_changed': 'bool', 'git_changes': 'list',

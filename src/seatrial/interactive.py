@@ -117,7 +117,7 @@ def main(config_path=None):
                 run(['new-case'])
             elif action == 'check':
                 if run(['check', '--dry-run']) == cli.EXIT['ok'] and \
-                        ui.confirm('Run the check now? This calls the host CLIs and spends quota.', False):
+                        ui.confirm('Run the check now? If it plans trials, it calls the host CLIs and spends quota.', False):
                     run(['check'])
             elif action in ('run', 'compare'):
                 trials(action)

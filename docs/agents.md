@@ -36,7 +36,8 @@ is the merge-base commit the base arm ran, `changed` lists the setup changes it
 found (instruction files, MCP file, models), and `compared` the cases it ran;
 `validated_only` cases only passed `check-case`, because the setup did not change
 for them. When no case needs trials, it prints `{ok: true, checked: false,
-check, message}` and exits 0. A case that fails `check-case` stops it before any
+check, message}` and exits 0; with `--dry-run` it adds `dry_run: true` and
+`count: 0`. A case that fails `check-case` stops it before any
 trial with exit 3, and the document lists the `cases` results.
 
 The final document of `run`, `compare`, and `regrade` has `run_dir`,

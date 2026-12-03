@@ -10,8 +10,9 @@ Cases are picked by what they depend on: a skill change selects that skill's cas
 to instruction files, the MCP file, or a model selects every case. Changes to cases alone
 leave the setup the same on both sides, so they are checked without model calls.
 """
+from fnmatch import fnmatchcase
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 
 from seatrial import arms, config, inventory, workspace
@@ -99,7 +100,9 @@ def _relative(path, root):
 
 def mcp_file(cfg, rels):
     """(path, changed) of the MCP file to mount: the one the branch changed, else the one every arm shares."""
-    changed = [c for c in inventory.mcp_candidates(cfg) if c in rels]
+    # An arm may write its mcp path as ./mcp/x.json; Git lists it as mcp/x.json.
+    candidates = dict.fromkeys(PurePosixPath(c).as_posix() for c in inventory.mcp_candidates(cfg))
+    changed = [c for c in candidates if c in rels]
     if len(changed) > 1:
         raise ValueError(f'several MCP files changed ({", ".join(changed)}); one check measures one; '
                          'compare them with `seatrial compare` and named arms')
@@ -139,8 +142,10 @@ def _present(revision, path):
     try:
         workspace.arm_files(revision, [path])
         return True
-    except ValueError:
-        return False
+    except ValueError as error:
+        if 'does not exist' in str(error) or 'is not in revision' in str(error):
+            return False
+        raise  # A path that would mount evaluation inputs is an error, not a missing file.
 
 
 def _present_mcp(revision, path):
@@ -156,31 +161,62 @@ def _present_mcp(revision, path):
         raise
 
 
-def reasons(cases, found):
-    """{case id: reasons} for the cases the change affects: cases.affected() plus setup-wide changes."""
+def setup_hosts(found, cfg=None):
+    """[(reason, hosts)] for the changes every case depends on, each with the enabled hosts it reaches.
+
+    An instruction file reaches the hosts that read it; another file an arm mounts with `files`
+    reaches every host; a model change reaches its host; an MCP file reaches every host."""
+    cfg = cfg or config.current()
+    adapters = inventory.adapters(cfg)
+    everyone = {a.name for a in adapters}
+    wide = []
+    if found['instructions_changed']:
+        hosts = set()
+        for rel in found['instructions_changed']:
+            readers = {a.name for a in adapters if any(fnmatchcase(rel, p) for p in a.instruction_files)}
+            hosts |= readers or everyone  # Any host may read a mounted file that is not an instruction file.
+        wide.append(('instruction files ' + ', '.join(found['instructions_changed']), hosts))
+    if found['mcp_changed']:
+        wide.append((f'MCP file {found["mcp"]}', everyone))
+    for host, (old, new) in found['models'].items():
+        wide.append((f'model {host}: {old} -> {new}', {host}))
+    return wide
+
+
+def reasons(cases, found, hosts=()):
+    """{case id: reasons} for the cases the change affects: cases.affected() plus setup-wide changes.
+
+    A setup-wide change selects a case only when it reaches one of the hosts the case runs on,
+    among `hosts` when given."""
     because = case_index.affected(cases, found['paths'], found['top'])
     if not inventory.mounts_skills():  # Trials mount no skills folder, so its files change nothing they run.
         because = {case_id: kept for case_id, found_reasons in because.items()
                    if (kept := [r for r in found_reasons if not r.startswith(SETUP_REASONS)])}
-    every = []
-    if found['instructions_changed']:
-        every.append('instruction files ' + ', '.join(found['instructions_changed']))
-    if found['mcp_changed']:
-        every.append(f'MCP file {found["mcp"]}')
-    for host, (old, new) in found['models'].items():
-        every.append(f'model {host}: {old} -> {new}')
-    if every:
-        for case_id in cases:
+    wide = setup_hosts(found)
+    for case_id, case in cases.items():
+        runs_on = set(case.hosts) & set(hosts) if hosts else set(case.hosts)
+        added = [reason for reason, reached in wide if reached & runs_on]
+        if added:
             because.setdefault(case_id, [])
-            because[case_id] += [r for r in every if r not in because[case_id]]
+            because[case_id] += [r for r in added if r not in because[case_id]]
     return because
 
 
 def setup_changed(reasons_of_case, found):
     """True when a case's reasons include a change to what the trials mount, not only to the case."""
-    if found['instructions_changed'] or found['mcp_changed'] or found['models']:
-        return True
-    return any(r.startswith(SETUP_REASONS) for r in reasons_of_case)
+    wide = {reason for reason, _ in setup_hosts(found)}
+    return any(r in wide or r.startswith(SETUP_REASONS) for r in reasons_of_case)
+
+
+def trial_hosts(compared, because, found, hosts=()):
+    """The hosts the compared cases need, or None for every host they run on.
+
+    A skill or MCP change reaches every host; instruction files and models reach only some, and
+    trials on a host the change does not reach would compare one setup with itself."""
+    if found['mcp_changed'] or any(r.startswith(SETUP_REASONS) for c in compared for r in because[c.id]):
+        return None
+    reached = set().union(*(reached for _, reached in setup_hosts(found)))
+    return sorted(h for h in reached if not hosts or h in hosts)
 
 
 def looks(cap):

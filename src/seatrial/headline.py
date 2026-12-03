@@ -55,9 +55,25 @@ def _counts(result, side):
     return f"{found['passes']}/{found['valid']}" if found else '?'
 
 
+def _assertion_counts(summary, result, assertion, side):
+    """Passes/valid of one assertion in the base or head arm, or '?' when the summary lacks them."""
+    pair = report.arms_pair(summary)
+    s = (result.get('arms') or {}).get(pair[0 if side == 'base' else 1]) if pair else None
+    if not s or assertion not in (s.get('assertion_passes') or {}):
+        return '?'
+    return f"{s['assertion_passes'][assertion]}/{s['valid']}"
+
+
 def _where(case_id, host, summary):
     hosts = {h for _, h, _, _ in _results(summary)}
     return f'case {case_id} on {host}' if len(hosts) > 1 else f'case {case_id}'
+
+
+def _names(found, summary):
+    """Case names for a list of results, once each, with the host when the run used several."""
+    hosts = {h for _, h, _, _ in _results(summary)}
+    names = [f'{c} on {h}' if len(hosts) > 1 else c for c, h, *_ in found]
+    return list(dict.fromkeys(names))
 
 
 def _sure(meaning, alpha):
@@ -91,7 +107,8 @@ def lines(summary):
     graded = [r for r in results if _verdict(r[3]) in GRADED]
     if not graded:
         reasons = sorted({(r[3].get('decision') or {}).get('reason') or 'no decision' for r in results})
-        return [prefix + f'No verdict: none of the {_plural(len(results), "case")} could be compared.',
+        none = 'the case could not' if len(results) == 1 else f'none of the {len(results)} cases could'
+        return [prefix + f'No verdict: {none} be compared.',
                 f"Why: {'; '.join(reasons)[:200]}.",
                 'Fix the causes of the invalid trials (see the table below), then run again.']
     who = subject(summary)
@@ -104,8 +121,12 @@ def lines(summary):
         case_id, host, entry, result = by['regressed'][0]
         meaning = result.get('interpretation') or {}
         where = _where(case_id, host, summary)
+        worse = meaning.get('deciding_assertion')
         if meaning.get('evidence') == 'zero_tolerance':
-            what = f"`{meaning.get('deciding_assertion')}` failed in {where}, which it never did before"
+            what = f"`{worse}` failed in {where}, which it never did before"
+        elif worse and worse != entry['primary']:  # The regression is on another assertion than the primary.
+            what = (f"`{worse}` passed {_assertion_counts(summary, result, worse, 'head')} in {where}, down from "
+                    f"{_assertion_counts(summary, result, worse, 'base')}")
         else:
             what = f"{where} passed {_counts(result, 'head')}, down from {_counts(result, 'base')}"
         count = f" ({len(by['regressed'])} of {total} cases got worse)" if total > 1 else ''
@@ -116,17 +137,24 @@ def lines(summary):
         case_id, host, entry, result = by['improved'][0]
         meaning = result.get('interpretation') or {}
         count = f" ({len(by['improved'])} of {total} cases improved, none significantly worse)" if total > 1 else ''
-        open_cases = by['inconclusive']
-        step = 'Keep the change.' + (f" Before you rely on it, rerun {_join([c for c, *_ in open_cases])} with more "
-                                     'trials: a drop there is not ruled out yet.' if open_cases else '')
+        open_cases = _names(by['inconclusive'], summary)
+        noise = _noise(result)
+        step = ('Keep the change only if a rerun with more trials confirms it.' if noise else 'Keep the change.') \
+            + (f" Before you rely on it, rerun {_join(open_cases)} with more "
+               'trials: a drop there is not ruled out yet.' if open_cases else '')
         return [prefix + f"{who} helped: {_where(case_id, host, summary)} passed {_counts(result, 'head')}, "
                 f"up from {_counts(result, 'base')}{count}." + tail,
-                _sure(meaning, alpha) + _noise(result), step]
+                _sure(meaning, alpha) + noise, step]
     if by['inconclusive']:
         case_id, host, entry, result = by['inconclusive'][0]
         meaning = result.get('interpretation') or {}
         dropped = meaning.get('deciding_assertion') or entry['primary']
         count = f" ({len(by['inconclusive'])} of {total} cases)" if total > 1 else ''
+        if meaning.get('evidence') == 'zero_tolerance':  # Failed on both sides: no drop, and more trials do not help.
+            return [prefix + f'Cannot call {lower} safe: `{dropped}` failed in {_where(case_id, host, summary)} '
+                    f'with and without it{count}.' + tail,
+                    'Settled for now: that assertion is a zero-tolerance rule, and it already failed before the change.',
+                    meaning.get('recommendation') or f'Fix `{dropped}` first, then compare again.']
         return [prefix + f'Too early to tell whether {lower} hurt: `{dropped}` dropped in '
                 f'{_where(case_id, host, summary)}{count}, but the run cannot tell that from chance yet.' + tail,
                 'Not settled: the drop is larger than two trials but not statistically significant.',
@@ -139,20 +167,33 @@ def lines(summary):
             f"{head} passes after, {base} before, across {_plural(total, 'case')}") if trials else ''
     detectable = [m['detectable_change'] for *_, r in graded
                   if (m := r.get('interpretation') or {}).get('detectable_change')]
-    sure = (f'This rules out a large drop, not a small one: with these trials, a drop smaller than about '
-            f'{max(detectable) * 100:.0f} points could go unseen.' if detectable else
-            'No assertion dropped by more than two trials, and nothing got significantly worse.')
+    # A compared case with no detectable change is too small to detect any drop at all.
+    blind = [r for *_, r in graded if (m := r.get('interpretation') or {}).get('detectable_change') is None
+             and (m.get('primary') or {}).get('difference') is not None]
+    if blind:
+        sure = ('This run is too small to rule out a drop: at these pass rates and trial counts, even a large '
+                'drop could go unseen.')
+    elif detectable:
+        sure = (f'This rules out a large drop, not a small one: with these trials, a drop smaller than about '
+                f'{max(detectable) * 100:.0f} points could go unseen.')
+    else:
+        sure = 'No assertion dropped by more than two trials, and nothing got significantly worse.'
     better = [r for r in graded if ((r[3].get('interpretation') or {}).get('primary') or {}).get('difference', 0) > 0
               and (r[3].get('interpretation') or {}).get('recommendation')]
     # A small run guards only against large drops; say so rather than call the change safe.
-    if detectable and max(detectable) > SMALL_RUN:
+    if blind:
+        step = 'Nothing got worse, but this run is too small to show a drop; run more trials per side before you rely on it.'
+    elif detectable and max(detectable) > SMALL_RUN:
         step = ('Nothing got worse, but this run only catches large drops; run more trials per side if a small '
                 'drop matters.')
     else:
         step = 'Safe to keep: nothing got worse.'
     if better:
         advice = better[0][3]['interpretation']['recommendation']
-        step += f' To show it helps on {better[0][0]}, {advice[0].lower()}{advice[1:]}'
+        if advice.startswith('Run '):
+            step += f' To show it helps on {better[0][0]}, {advice[0].lower()}{advice[1:]}'
+        else:  # Such as "A +5-point change needs more than 1000 trials ...".
+            step += f' It may help on {better[0][0]}, but showing it is costly: {advice}'
     return [prefix + f'No sign that {lower} hurt' + (f' ({held}).' if held else '.') + tail, sure, step]
 
 
@@ -160,33 +201,38 @@ def _single(summary, results, prefix):
     """One arm: pass rates, the weakest case, and how to get a before-and-after verdict."""
     passes = valid = 0
     rows = []
+    setups = {arm for *_, result in results for arm in result['arms']}
     for case_id, host, entry, result in results:
-        for s in result['arms'].values():
+        for arm, s in result['arms'].items():
             p, v = s['assertion_passes'][entry['primary']], s['valid']
             passes, valid = passes + p, valid + v
-            rows.append((p / v if v else 0, f'{case_id} ({p}/{v})'))
+            where = f'{case_id} {report.arm_label(summary, arm)}' if len(setups) > 1 else case_id
+            rows.append((p / v if v else 0, f'{where} ({p}/{v})'))
     if not valid:
         return [prefix + f'No valid trials in {_plural(len(results), "case")}.',
                 'There is nothing to measure: every trial was invalid.',
                 'Fix the causes of the invalid trials (see the table below), then run again.']
     low, ci = min(rows), stats.wilson(passes, valid)
     weakest = f' Weakest: {low[1]}.' if len(rows) > 1 and low[0] < 1 else ''
-    return [prefix + f'{_plural(len(results), "case")} ran: the main check passed {passes} of {valid} trials.'
-            + weakest,
+    sure = (f'{len(setups)} setups ran side by side without a base, so these are pass rates (see each setup in '
+            'the table below), not a before-and-after verdict.' if len(setups) > 1 else
             f'One setup only, so this is a pass rate ({ci[0] * 100:.0f}–{ci[1] * 100:.0f}% with 95% confidence), '
-            'not a before-and-after verdict.',
+            'not a before-and-after verdict.')
+    return [prefix + f'{_plural(len(results), "case")} ran: the main check passed {passes} of {valid} trials.'
+            + weakest, sure,
             'To see whether a change helps, compare it with this baseline: `seatrial compare --dry-run`.']
 
 
 def _same(summary, results, prefix):
     """An A/A run: both sides ran the same setup, so any verdict is noise."""
-    noisy = [c for c, _, _, r in results if (r.get('noise') or {}).get('noisy')]
+    found = [r for r in results if (r[3].get('noise') or {}).get('noisy')]
+    noisy = _names(found, summary)
     n = len(results)
     if noisy:
-        return [prefix + f"Both sides ran the same setup, and {len(noisy)} of {n} cases still disagreed: "
+        return [prefix + f"Both sides ran the same setup, and {len(found)} of {n} cases still disagreed: "
                 f"{', '.join(noisy)}.",
-                'An A/A run measures noise, so these differences are chance, and they are large enough to fake '
-                'a verdict.',
+                ('An A/A run measures noise, so these differences are chance, and they are large enough to fake '
+                 'a verdict.'),
                 'Do not gate on the noisy cases until they are stable: tighten their graders or fixtures.']
     return [prefix + 'Both sides ran the same setup, and ' + ('the case agreed.' if n == 1 else f'all {n} cases agreed.'),
             'An A/A run measures noise; none showed enough to fake a verdict.',

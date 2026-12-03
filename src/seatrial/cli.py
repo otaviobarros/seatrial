@@ -361,6 +361,17 @@ def check_case_text(results):
     return '\n'.join(lines)
 
 
+def emit_nothing(args, data, text):
+    """Print a `check` that compared nothing. Badge and HTML still print a `no results` badge or page on
+    stdout, so a file it is redirected to stays valid, and the message goes to stderr."""
+    fmt = getattr(args, 'format', 'table')
+    if args.json or fmt not in ('badge', 'html'):
+        emit(args, data, text)
+        return
+    print(text, file=sys.stderr)
+    print(report.render({'arms': [], 'cases': {}}, fmt))
+
+
 def command_check(parser, args):
     """Detect what the branch changed, pick the affected cases, and compare base with the working tree."""
     try:
@@ -391,7 +402,7 @@ def command_check(parser, args):
         message = f'Nothing to check: no change since {against} touches your skills, instruction files, ' \
                   'MCP file, model, or cases.'
         data = {'ok': True, 'checked': False, 'check': info, 'message': message}
-        emit(args, data | ({'dry_run': True, 'count': 0} if args.dry_run else {}), ui.info(message))
+        emit_nothing(args, data | ({'dry_run': True, 'count': 0} if args.dry_run else {}), ui.info(message))
         return EXIT['ok']
     stream = sys.stderr if args.json else chatter(args)
     what = sorted({r for c in chosen for r in because[c.id]})
@@ -417,14 +428,14 @@ def command_check(parser, args):
             message = (f'Your agent setup is the same as on {against}, so there is no change to compare. '
                        f'{ui.count(len(chosen), "affected case")} passed check-case without model calls; '
                        'run `seatrial run --case ID` to see pass rates.')
-            emit(args, {'ok': True, 'checked': False, 'check': info, 'cases': results, 'message': message},
-                 ui.ok(message))
+            emit_nothing(args, {'ok': True, 'checked': False, 'check': info, 'cases': results, 'message': message},
+                         ui.ok(message))
             return EXIT['ok']
     elif not compared:
         message = (f'Your agent setup is the same as on {against}; check would run check-case on '
                    f'{ui.count(len(chosen), "affected case")}, with no model calls.')
-        emit(args, {'ok': True, 'checked': False, 'dry_run': True, 'count': 0, 'check': info, 'message': message},
-             ui.info(message))
+        emit_nothing(args, {'ok': True, 'checked': False, 'dry_run': True, 'count': 0, 'check': info,
+                            'message': message}, ui.info(message))
         return EXIT['ok']
     try:
         setups = arms.keyed(check.setups(found))

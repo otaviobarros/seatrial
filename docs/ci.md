@@ -121,6 +121,9 @@ seatrial report latest --format badge > .seatrial/badge.json
 ```
 
 After a `compare` or `check`, the same command gives that comparison's verdict.
+When `check` finds nothing to compare, `--format badge` still prints a valid
+`no results` badge, and `--format html` a page saying so, with the reason on
+stderr, so a file you redirect to never holds plain text.
 
 Then add the badge to the README, with the raw URL of that file:
 

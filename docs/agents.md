@@ -266,6 +266,19 @@ seatrial new-case --skill my-skill --id my-skill-001 --summary "Asks before dele
 seatrial check-case --case my-skill-001 --json
 ```
 
+To grade a setup on the repository's own code, draft a case from a commit that
+added tests, then check it:
+
+```sh
+seatrial new-case --from-commit REV --json
+seatrial check-case --case CASE_ID --json
+```
+
+The JSON gives `case`, `commit`, `parent`, `tests`, `command`, `request`, and
+`warnings`. Report each warning. Before a trial, rewrite `REQUEST` in `case.py`
+when it does not name the interface the tests call. On exit 2, the commit has no
+test files, changes only tests, or needs `--test-command`.
+
 `init` refuses to replace an existing `seatrial.toml` without `--force`.
 
 Read `setup` in the JSON to learn what `init` wrote:

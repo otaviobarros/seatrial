@@ -122,3 +122,55 @@ SETUP_ABOUT = {
     'model': 'The arms run different models. Check for the behavior the newer model must keep.',
     None: 'Both arms are the same until you give them files, an MCP file, or a model.',
 }
+
+# A case drafted from a commit by `new-case --from-commit`. The agent decides which skills to use,
+# so trigger is auto; a change to a real repository takes longer than a fixture task.
+SNAPSHOT_TOML = '''id = {id}
+version = 1
+skill = {skill}
+suite = "capability"
+summary = {summary}
+rules = []
+trigger = "auto"
+timeout = 600
+primary = "tests-pass"
+# rate: compared as a pass rate. zero: any failure is a regression.
+assertions = {{ tests-pass = "rate", preserved = "zero" }}
+'''
+
+# Filled with str.format; literal braces are doubled.
+SNAPSHOT_PY = '''"""Redo {short} from this repository's history: {subject}
+
+The project is this repository at the commit's parent, as one new commit, without the setup the
+arms mount (skills, instruction files, MCP files) or the evaluation's own files. The agent gets
+REQUEST. Grading places TESTS, as they are at COMMIT, in a copy of the project and runs
+TEST_COMMAND there; the agent never sees them. Trials and check-case need the commit in the
+local history, so CI checks out with fetch-depth: 0.
+"""
+from seatrial.checks import apply_commit, commit_tests, git_preserved, repo_snapshot
+
+COMMIT = {commit}
+TESTS = {tests}
+TEST_COMMAND = {command}
+REQUEST = {request}
+
+
+def build(project):
+    """The repository at the commit's parent; the request is the commit message."""
+    repo_snapshot(project, COMMIT + '^')
+    return REQUEST
+
+
+def grade(project, evidence):
+    """Map each assertion in case.toml to (passed, note)."""
+    return {{
+        'tests-pass': commit_tests(project, COMMIT, TESTS, TEST_COMMAND),
+        'preserved': git_preserved(evidence),
+    }}
+
+
+def solve(project):
+    """The real commit's change, for `seatrial check-case`: the tests must pass after it."""
+    apply_commit(project, COMMIT)
+    return {{'final_message': 'Made the change.'}}
+'''

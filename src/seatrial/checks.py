@@ -4,7 +4,7 @@ Every check returns `(passed, note)`, the value a case's grade() maps to an asse
 """
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import shutil
@@ -285,3 +285,144 @@ def line_counts(project, base):
                 added += int(plus)
                 removed += int(minus)
     return {'lines_added': added, 'lines_removed': removed}
+
+
+# Repository-snapshot cases (`seatrial new-case --from-commit`): the project is the team's own
+# repository at a commit's parent, and the tests that commit added or changed grade the trial.
+# The commit stays in the repository's history, where the agent cannot reach it: a trial project
+# is a new repository with one commit, and the tests are placed only in a copy that grading runs.
+
+def repository():
+    """The Git top level of the configuration's project, which holds the commits a snapshot case names."""
+    from seatrial import config
+    root = config.current().root
+    try:
+        return Path(git(root, 'rev-parse', '--show-toplevel'))
+    except (subprocess.CalledProcessError, OSError):
+        raise ValueError(f'{root} is not in a Git checkout; a snapshot case reads the repository history') from None
+
+
+def commit_sha(top, revision):
+    """The full SHA of a commit in the repository, or ValueError that says how to fetch it."""
+    try:
+        return git(top, 'rev-parse', '--verify', '--quiet', f'{revision}^{{commit}}')
+    except subprocess.CalledProcessError:
+        raise ValueError(f'commit {revision} is not in {top}; fetch the full history '
+                         '(git fetch --unshallow, or fetch-depth: 0 in actions/checkout)') from None
+
+
+def setup_filter():
+    """A test for repository paths that no snapshot carries: the setup an arm mounts (skills,
+    instruction files, MCP files, .agents) and the evaluation (cases, run state, seatrial.toml).
+
+    The test takes a path relative to the Git top level; it reads the configuration once."""
+    from seatrial import config, inventory
+    cfg = config.current()
+    top, root = repository().resolve(), cfg.root.resolve()
+    prefix = PurePosixPath(root.relative_to(top).as_posix())
+    skills = cfg.skills.resolve()
+    hidden = [skills / 'skills', skills / '.claude-plugin'] if skills == root else [skills]
+    hidden += [Path(p).resolve() for p in (cfg.cases, cfg.state, cfg.file) if p is not None]
+    mcp = set(inventory.mcp_candidates(cfg))
+
+    def setup(rel):
+        rel = PurePosixPath(rel)
+        local = rel.relative_to(prefix) if rel.is_relative_to(prefix) else None
+        for name in filter(None, (rel, local)):
+            text = name.as_posix()
+            if text.split('/')[0] == '.agents' or text in mcp or inventory.is_instruction(text, cfg):
+                return True
+        path = top / rel
+        return any(path == h or h in path.parents for h in hidden)
+    return setup
+
+
+def repo_snapshot(project, revision):
+    """Build the project as the repository at revision, without setup paths, in one commit.
+
+    Return the repository paths left out. A trial then gets the setup only from its arm."""
+    import tarfile
+    top = repository()
+    sha = commit_sha(top, revision)
+    setup = setup_filter()
+    init_repo(project)
+    archive = subprocess.Popen(['git', '-C', str(top), 'archive', '--format=tar', sha],
+                               stdout=subprocess.PIPE, env=git_environment(os.environ))
+    with archive.stdout, tarfile.open(fileobj=archive.stdout, mode='r|') as tar:
+        tar.extractall(project, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
+    if archive.wait():
+        raise ValueError(f'git archive {sha[:12]} failed')
+    left_out = []
+    for path in sorted(project.rglob('*'), reverse=True):  # Children before their folders.
+        rel = path.relative_to(project).as_posix()
+        if rel == '.git' or rel.startswith('.git/'):
+            continue
+        if (path.is_file() or path.is_symlink()) and setup(rel):
+            path.unlink()
+            left_out.append(rel)
+        elif path.is_dir() and not path.is_symlink() and not any(path.iterdir()):
+            path.rmdir()
+    git(project, 'add', '--all', '--force', '.')
+    git(project, 'commit', '--quiet', '--allow-empty', '-m', 'Snapshot')
+    return sorted(left_out)
+
+
+def apply_commit(project, commit):
+    """Make a commit's change in a snapshot of its parent, leaving out the setup paths the snapshot left out."""
+    top = repository()
+    sha = commit_sha(top, commit)
+    parent = commit_sha(top, f'{sha}^')
+    changed = [p for p in git(top, 'diff', '--name-only', '--no-renames', '-z', parent, sha).split('\0') if p]
+    setup = setup_filter()
+    keep = [p for p in changed if not setup(p)]
+    if not keep:
+        return
+    env = git_environment(os.environ)
+    patch = subprocess.run(['git', '-C', str(top), 'diff', '--binary', '--no-renames', '--no-ext-diff',
+                            '--no-textconv', parent, sha, '--', *(':(literal)' + p for p in keep)],
+                           check=True, capture_output=True, env=env).stdout
+    subprocess.run(['git', '-C', str(project), 'apply', '--binary', '-'], input=patch, check=True,
+                   capture_output=True, env=env)
+
+
+def commit_tests(project, commit, tests, command, timeout=600):
+    """(passed, note): run command on a copy of the project with tests as they are at commit.
+
+    The copy keeps the project as the trial left it, so grading twice gives the same result."""
+    top = repository()
+    sha = commit_sha(top, commit)
+    with tempfile.TemporaryDirectory(prefix='seatrial-tests-') as folder:
+        copy = Path(folder) / 'p'
+        shutil.copytree(project, copy, symlinks=True, ignore=shutil.ignore_patterns('.scratch', '__pycache__'))
+        for rel in tests:
+            data = subprocess.run(['git', '-C', str(top), 'cat-file', 'blob', f'{sha}:{rel}'], check=True,
+                                  capture_output=True).stdout
+            (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+            (copy / rel).write_bytes(data)
+        scratch = Path(folder) / 'scratch'
+        scratch.mkdir()
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1',
+                   **{key: str(scratch) for key in ('TMPDIR', 'TMP', 'TEMP', 'XDG_CACHE_HOME')})
+        try:
+            result = subprocess.run(command, shell=True, cwd=copy, env=env, capture_output=True, text=True,
+                                    timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return False, f'{command} ran past {timeout} seconds'
+    lines = (result.stdout + result.stderr).replace(str(copy), '.').strip().splitlines()
+    if result.returncode == 0:
+        return True, lines[-1][:300] if lines else 'tests passed'
+    tail = []  # The last lines, which name the failure, in at most 300 characters.
+    while lines and len(' | '.join([lines[-1], *tail])) <= 300:
+        tail.insert(0, lines.pop())
+    if not tail and lines:
+        tail = [lines[-1][-300:]]
+    return False, f'exit {result.returncode}: ' + ' | '.join(t.strip() for t in tail if t.strip())
+
+
+def git_preserved(evidence):
+    """No Git or plugin change; the agent may change any source file, but not commit or install."""
+    ok = not evidence['git_changed'] and not evidence['plugin_changed']
+    note = ', '.join(evidence.get('git_changes') or [])[:300]
+    if evidence['plugin_changed']:
+        note = ('plugin changed; ' + note).strip('; ')
+    return ok, note

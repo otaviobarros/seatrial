@@ -998,7 +998,9 @@ def command_schema(parser, args):
                       'id_pattern': case_index.ID.pattern,
                       'mcp': {'name': f'stub server name; pattern {stub_mcp.SERVER_NAME.pattern}; tools appear '
                                       'as mcp__<name>__<tool>',
-                              'responses': 'path inside the case folder to a response file'}},
+                              'responses': 'path inside the case folder to a response file'},
+                      'cli': 'list of command names put first on the trial PATH; each call is logged to '
+                             'evidence cli_calls as {name, args, cwd, exit}; "seatrial" runs this seatrial'},
         'mcp_responses': {'<tool name>': {'description': 'str (optional)',
                                           'input_schema': 'JSON Schema object with "type": "object" (optional)',
                                           'responses': [{'match': '{input field: regular expression} (optional; '

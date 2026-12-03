@@ -398,25 +398,40 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
         (work / 'run.json').write_text(json.dumps({**started, 'sequential': progress}, indent=2) + '\n')
 
     looks = options.get('looks')
-    sequential = None
+    sequential, declined = None, []
     if looks:
         sequential = run_sequential(cases, hosts, arms, looks, records, run_jobs, stop,
-                                    options.get('correction') or 'none', on_look=save_looks)
+                                    options.get('correction') or 'none', on_look=save_looks,
+                                    pilot=options.get('pilot'), declined=declined)
     else:
         run_jobs(jobs)
     meta = {**started, 'finished': len(records), 'stopped_early': stop.is_set() or len(records) < submitted[0]}
+    if declined:
+        meta['pilot_declined'] = True
     if sequential:
         meta['sequential'] = sequential
         meta['scheduled'] = submitted[0]  # The trials the looks asked for; the plan was only a maximum.
     return meta, records, work
 
 
-def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correction='none', on_look=None):
+def pilot_jobs(batch):
+    """The pilot of a first look: trial 0 of each arm, on the first case each host runs."""
+    first = {}
+    for job in batch:
+        first.setdefault(job['host'], job['case'].id)
+    return [job for job in batch if job['index'] == 0 and first[job['host']] == job['case'].id]
+
+
+def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correction='none', on_look=None,
+                   pilot=None, declined=None):
     """Run trials in batches up to each look; stop each case and host once its verdict is clear.
 
     A look whose batch did not run in full (budget, deadline, or a stopping error) ends the
     run without judging it; those cases keep stopped_at None. on_look(result) receives the
-    result so far after each judged look."""
+    result so far after each judged look. With pilot, a callable, the first look starts with
+    pilot_jobs(): pilot(records) then returns True to go on or False to stop, and a stop appends
+    True to `declined`. The pilot's trials belong to the first look, so the looks, and the
+    statistics, stay the same."""
     from seatrial import stats
     by_id = {case.id: case for case in cases}
     pending = {(job['case'].id, job['host']) for job in schedule(cases, hosts, arms, looks[0])}
@@ -439,6 +454,18 @@ def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correctio
     for index, look in enumerate(looks):
         batch = [job for job in schedule(cases, hosts, arms, look, start) if (job['case'].id, job['host']) in pending]
         before = len(records)
+        if index == 0 and pilot is not None:
+            first = pilot_jobs(batch)
+            run_jobs(first)
+            if stop.is_set() or len(records) - before < len(first):
+                break
+            if not pilot(list(records)):
+                stop.set()
+                if declined is not None:
+                    declined.append(True)
+                break
+            batch = [job for job in batch if not any(job is other for other in first)]
+            before = len(records)
         run_jobs(batch)
         if stop.is_set() or len(records) - before < len(batch):
             break

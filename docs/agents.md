@@ -283,7 +283,11 @@ seatrial check-case --case my-skill-001 --json
   `cases`, `hosts`, `models`, `looks`, `trials` (the most the sequential compare
   runs), and `cost_usd` (an estimate from past runs, or `null` when no past run
   on the model reported a cost; Codex reports none). `command` runs exactly
-  that plan. Ask the user before you run it, and say the trial count and cost.
+  that plan, starting with a pilot (`--pilot`): one trial per arm and host,
+  whose cost and projected total print on stderr. Without a terminal the pilot
+  goes on, unless you add `--max-cost-usd` and the projection is above it; then
+  the run stops after the pilot, exits 0, and adds no trend rows. Ask the user
+  before you run it, and say the trial count and cost.
   When `ready` is false, relay `reason`: no case of the project's own yet (the
   example case does not count), equal arms, a host CLI missing, no host that
   reads the mounted instruction files, or a check the compare would fail before

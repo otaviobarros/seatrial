@@ -146,13 +146,18 @@ It writes two arms into `seatrial.toml`: `current` mounts all of that from
 your setup beat no setup at all, on your own cases?
 
 ```sh
-seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm
+seatrial compare --base no-setup --head current --sequential --pilot --looks 5,10 --correction holm
 ```
 
 Before it spends anything, `init` prints the plan: the cases, the hosts and
 their models, the most trials the sequential compare can run, and a cost
-estimate from the median trial cost of past runs. On a terminal it asks before
-running; `--baseline` runs it without asking, `--no-baseline` skips it, and
+estimate from the median trial cost of past runs. A new install has no past
+runs, so the baseline starts with a pilot: one trial per arm and host. It
+prints what they cost and the projected total, asks before the rest on a
+terminal, and stops there when the projection is above `--max-cost-usd`. The
+pilot trials are the first trials of the first look, so nothing is spent twice
+and the statistics do not change. On a terminal `init` asks before the pilot
+too; `--baseline` runs it without asking, `--no-baseline` skips it, and
 `--max-cost-usd` caps it. Trials run each host's default model, the cheapest;
 `init` writes the models your settings choose as commented `[hosts.models]`
 lines to opt in. The baseline skips the example case `init` writes, because a
@@ -414,6 +419,7 @@ and exits 5.
 | `--trigger explicit\|auto`; `auto` sends the request without the skill invocation | case `trigger`, `explicit` | none |
 | `--correction none\|holm\|bh`; adjusts Fisher p-values across the run | `none` | none |
 | `--sequential` with `--looks 5,10`; `compare` only | off; looks every 5 trials up to `--n` | last look at most `max_n` |
+| `--pilot` with `--sequential`: one trial per arm and host first, then the projected cost; stops when above `--max-cost-usd`, asks on a terminal | off | none |
 | `--noise-floor RUN_DIR`, repeatable; `compare` and `report` | none | none |
 
 </details>

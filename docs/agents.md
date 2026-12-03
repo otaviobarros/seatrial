@@ -42,9 +42,20 @@ trial with exit 3, and the document lists the `cases` results.
 
 The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `stopped_early`, `headline`, `regressed` and `underpowered` (lists of `"<case> <host>"`), and
-`summary`. `headline` is `{result, certainty, next}`: three plain sentences that
-say what happened, how sure the run is, and what to do next, read from the
-verdicts below without changing them. `report --json` has it too. `summary` is
+`summary`. `headline` is `{result, certainty, next, next_command}`: three plain
+sentences that say what happened, how sure the run is, and what to do next, read
+from the verdicts below without changing them, and `next_command`, the exact
+seatrial command that carries out `next`. `next_command` repeats the run (the
+same `check`, `compare`, or `run`, with the same arms, cases, hosts, and the
+flags that shape a trial), narrowed to the open cases and raised to the trials
+they need when `next` asks for more trials. It is `null` when the next step is
+not a seatrial command (keep the change, tighten a grader) or needs more trials
+than `[limits] max_n` allows; then report `next` and ask before raising the
+limit. Run it only after doing what `next` says first, such as fixing a
+regression. `report --json` has the headline too. `summary.invocation` records
+how the run was started (`command`, and `base_ref` and `hosts` for `check`,
+else `flags` and `sequential`); runs from before it existed rebuild the command
+from `summary.arms` and `summary.setups`. `summary` is
 the full result, whose `revisions` maps each arm to the revision it ran.
 `summary.arms` lists the arm keys, base first in a compare, and
 `summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a

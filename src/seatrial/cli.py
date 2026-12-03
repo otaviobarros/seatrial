@@ -169,6 +169,9 @@ def build_parser():
                          help='Branch to compare against (default: the pull request base in CI, else origin/HEAD, '
                               'main, or master); the base arm is its merge base with HEAD')
     verdict.add_argument('--host', action='append', default=[], help='Host adapter; repeatable')
+    verdict.add_argument('--n', type=int, default=None,
+                         help=f'Most trials per side; the run stops at {check.LOOKS[0]} when the verdict is clear '
+                              f'(default {check.LOOKS[-1]}, capped at max_n)')
     verdict.add_argument('--max-runs', type=int, default=None, help='Refuse plans with more trials')
     verdict.add_argument('--max-cost-usd', type=float, default=None,
                          help='Stop scheduling once host-reported cost reaches this total')
@@ -362,6 +365,9 @@ def check_case_text(results):
 
 def command_check(parser, args):
     """Detect what the branch changed, pick the affected cases, and compare base with the working tree."""
+    cap = runner.limits()['max_n']
+    if args.n is not None and not 1 <= args.n <= cap:
+        parser.error(f'--n must be between 1 and {cap} (limits in {config.FILENAME})')
     try:
         cases = case_index.discover()
     except ValueError as error:
@@ -429,11 +435,11 @@ def command_check(parser, args):
         setups = arms.keyed(check.setups(found))
     except ValueError as error:
         parser.error(str(error))
+    args.check_hosts = list(args.host)  # As given, so a rerun selects the same; the plan narrows args.host.
     hosts = check.trial_hosts(compared, because, found, args.host)
     if hosts is not None:  # Leave out hosts the change does not reach: their arms would be the same.
         args.host = hosts
-    cap = runner.limits()['max_n']
-    looks = check.looks(cap)
+    looks = check.looks(runner.limits()['max_n'], args.n)
     defaults = {'case': [c.id for c in compared], 'skill': [], 'rule': [], 'suite': [], 'holdout': False,
                 'changed': None, 'n': None, 'model': [], 'effort': None, 'trigger': None, 'timeout': None,
                 'jobs': None, 'max_minutes': None, 'budget_usd': None, 'fail_on_regression': True,
@@ -722,7 +728,7 @@ def command_trials(parser, args, values, setups=None):
     options = {'n': values['n'], 'models': models, 'effort': args.effort, 'timeout': args.timeout,
                'jobs': values['jobs'], 'max_minutes': values['max_minutes'], 'max_cost_usd': args.max_cost_usd,
                'budget_usd': args.budget_usd, 'trigger': args.trigger, 'correction': args.correction,
-               'looks': values['looks'], 'arm_hosts': arm_hosts}
+               'looks': values['looks'], 'arm_hosts': arm_hosts, 'invocation': invocation(args, values)}
     if not args.json:
         print(ui.banner('seatrial', f'{len(jobs)} trials' + (' at most' if values['looks'] else '') +
                         f' on {", ".join(hosts)}'), file=chatter(args))
@@ -731,6 +737,26 @@ def command_trials(parser, args, values, setups=None):
     except SystemExit as error:
         return report_error(str(error), 'failed')
     return publish(args, meta, records, chosen, work, command=args.command)
+
+
+def invocation(args, values):
+    """What the headline needs to repeat this run: the command, its arm values, and the flags that shape
+    what a trial measures. Selection and n come from the summary itself."""
+    found = {'command': args.command}
+    if args.command == 'check':
+        found['base_ref'] = (args.check_info or {}).get('base_ref')
+        found['hosts'] = list(getattr(args, 'check_hosts', None) or [])
+        return found
+    flags = []
+    for name in headline.KEPT_FLAGS:
+        value = getattr(args, name[2:].replace('-', '_'), None)
+        if name == '--correction' and value == 'none':
+            continue
+        for item in value if isinstance(value, list) else [value] if value is not None else []:
+            flags += [name, str(item)]
+    found['flags'] = flags
+    found['sequential'] = bool(values.get('looks'))
+    return found
 
 
 def publish(args, meta, records, chosen, work, name='summary.json', command=None):
@@ -1068,6 +1094,8 @@ def command_schema(parser, args):
                          'futility': 'the remaining trials could not reach a significant result',
                          'max_n': 'the last look was reached'},
         'summary_fields': {
+            'invocation': '{command: "run"|"compare"|"check", base_ref?, hosts?, flags?, sequential?}: how the '
+                          'run started, so headline.next_command can repeat it; absent in older runs',
             'arms': '[str]: the arm keys, base first and head second in a compare; ["run"] or [<name>] for a run',
             'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str, skills?: bool, '
                       'files?: [str], mcp?: str|false, model?: {host: str}}}: each arm\'s resolved setup; name is '
@@ -1184,9 +1212,10 @@ def command_schema(parser, args):
                      'per-look threshold of a sequential run), divided by family_size under a correction',
             'explanation': 'str', 'recommendation': 'str | None'},
         'report_formats': list(report.FORMATS),
-        'headline': '{result, certainty, next}: three plain-language sentences that open every report and '
-                    'appear in the --json output of run, compare, and report; read from the verdicts, never '
-                    'changing them',
+        'headline': '{result, certainty, next, next_command}: three plain-language sentences that open every '
+                    'report and appear in the --json output of run, compare, check, and report; read from the '
+                    'verdicts, never changing them. next_command is the exact seatrial command that carries out '
+                    'next, or null when next is not a seatrial command or needs more than max_n trials',
         'history_file': f'<state>/{history.FILENAME}; one JSON row per case, host, and arm of each finished run '
                         'or compare; `trend` reads the rows whose root is this project',
         'history_fields': {

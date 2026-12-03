@@ -465,6 +465,60 @@ def headed(revisions=None, **hosts):
     return data
 
 
+class NextCommandTests(unittest.TestCase):
+    """headline.next_command: the exact seatrial command behind the third line, or None."""
+
+    def command(self, data, **invocation):
+        from seatrial import headline
+        data.setdefault('n', 10)
+        data.setdefault('setups', {'base': {'name': None, 'revision': 'main'}, 'head': {'name': None, 'revision': 'WORKTREE'}})
+        if invocation:
+            data['invocation'] = invocation
+        return headline.as_dict(data)['next_command']
+
+    def test_a_regression_reruns_the_same_comparison(self):
+        found = self.command(headed(worse=comparison(arm(behavior=9), arm(behavior=2))))
+        self.assertEqual(found, 'seatrial compare --base main --head WORKTREE --case worse --host fake --n 10')
+
+    def test_a_clear_improvement_needs_no_command(self):
+        self.assertIsNone(self.command(headed(better=comparison(arm(behavior=2), arm(behavior=9)))))
+
+    def test_an_unsettled_drop_reruns_that_case_with_the_trials_it_needs(self):
+        data = headed(unclear=comparison(arm(), arm(behavior=7)), fine=comparison(arm(), arm()))
+        with mock.patch('seatrial.runner.limits', return_value={'max_n': 50}):
+            found = self.command(data)
+        self.assertEqual(found, 'seatrial compare --base main --head WORKTREE --case unclear --host fake --n 22')
+
+    def test_no_command_when_the_trials_needed_exceed_max_n(self):
+        with mock.patch('seatrial.runner.limits', return_value={'max_n': 10}):
+            self.assertIsNone(self.command(headed(unclear=comparison(arm(), arm(behavior=7)))))
+
+    def test_a_check_run_reruns_check_with_its_base_and_n(self):
+        data = headed(unclear=comparison(arm(), arm(behavior=7)))
+        with mock.patch('seatrial.runner.limits', return_value={'max_n': 30}):
+            found = self.command(data, command='check', base_ref='origin/main', hosts=[])
+        self.assertEqual(found, 'seatrial check --base origin/main --n 22')
+
+    def test_named_arms_and_kept_flags_carry_over(self):
+        data = headed(worse=comparison(arm(behavior=9), arm(behavior=2)))
+        found = self.command(data, command='compare', flags=['--model', 'fake=small'], sequential=True)
+        self.assertEqual(found, 'seatrial compare --base main --head WORKTREE --case worse --host fake '
+                                '--model fake=small --sequential --n 10')
+        data['setups']['head']['name'] = 'candidate'
+        self.assertIn('--head candidate', self.command(data))
+
+    def test_every_next_command_parses(self):
+        import shlex
+        from seatrial import cli
+        parser = cli.build_parser()
+        for data in (headed(worse=comparison(arm(behavior=9), arm(behavior=2))),
+                     headed(similar=comparison(arm(behavior=6), arm(behavior=8)))):
+            with mock.patch('seatrial.runner.limits', return_value={'max_n': 200}):
+                found = self.command(data)
+            self.assertIsNotNone(found)
+            parser.parse_args(shlex.split(found)[1:])
+
+
 class HeadlineTests(unittest.TestCase):
     """The three plain-language lines: what happened, how sure it is, what to do next."""
 
@@ -575,7 +629,15 @@ class HeadlineTests(unittest.TestCase):
                                               other={'arms': {'head': arm()}}))
         self.assertEqual(what, '2 cases ran: the main check passed 17 of 20 trials. Weakest: solo (7/10).')
         self.assertIn('not a before-and-after verdict', sure)
-        self.assertIn('seatrial compare', step)
+        self.assertIn('`seatrial check --dry-run`', step)
+
+    def test_a_one_arm_run_of_a_revision_offers_a_runnable_compare(self):
+        from seatrial import headline
+        data = summary(solo={'arms': {'run': arm(behavior=7)}})
+        data.update(arms=['run'], n=10, setups={'run': {'name': None, 'role': 'run', 'revision': 'main'}})
+        found = headline.as_dict(data)
+        self.assertEqual(found['next_command'], 'seatrial compare --base main --case solo --host fake --dry-run')
+        self.assertIn(f"`{found['next_command']}`", found['next'])
 
     def test_a_run_across_models_names_the_weakest_setup_and_pools_no_interval(self):
         data = summary(x={'arms': {'small': arm(behavior=2), 'large': arm()}})

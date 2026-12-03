@@ -338,6 +338,8 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
                'max_cost_usd': options['max_cost_usd'], 'budget_usd': options['budget_usd'],
                'scheduled': len(jobs), 'correction': options.get('correction'),
                'looks': options.get('looks')}
+    if options.get('invocation'):  # How to repeat the run; the headline builds its next command from it.
+        started['invocation'] = options['invocation']
     # Present only when an arm runs a model of its own, so a run without one keeps its summary shape.
     if arm_hosts is not None or any(models != run_models for models in arm_models.values()):
         started['arm_models'] = arm_models

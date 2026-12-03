@@ -189,7 +189,8 @@ seatrial check
    exit 3 if a grader is broken.
 4. It compares the merge base with your working tree on each host's configured
    model: 5 trials per side, and 10 only for a case whose result is still open
-   (a sequential compare with a Holm correction).
+   (a sequential compare with a Holm correction). `--n N` raises or lowers
+   that most, up to `max_n`.
 5. It prints the verdict as three plain sentences, then the tables, and exits 4
    on a `regressed` verdict.
 

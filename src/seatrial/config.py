@@ -171,7 +171,7 @@ def render(name, skills, layout, namespace, cases, hosts, models=None, arms=''):
 
     Without a namespace, the project has no skills: `arms` is the TOML of arms that turn skills off."""
     if namespace is None:
-        folder = ['[skills]', '# This project has no skills: every arm below sets skills = false.',
+        folder = ['[skills]', '# This project has no skills: the arms below mount none.',
                   '# To evaluate skills later, point path at the folder that holds them.',
                   f'path = {json.dumps(skills)}', f'layout = {json.dumps(layout)}', '']
     else:

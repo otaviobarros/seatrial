@@ -168,6 +168,14 @@ name. A value that is neither fails before the first trial, and the message
 lists the known arms. An arm name uses letters, digits, `.`, `_`, and `-`, and
 cannot be `base`, `head`, `run`, `WORKTREE`, `NONE`, or `HEAD`.
 
+`seatrial init` writes two arms: `current`, which mounts the setup it found
+(skills, the instruction files a registered host reads and the docs they point
+to, and `.mcp.json`), and `no-setup`, with `revision = "NONE"`. Run
+`seatrial compare --base no-setup --head current --sequential` to grade the
+setup against none at all. `seatrial check` mounts the `files` of every arm on
+both sides of its compare, so a change to a doc that `current` lists is a
+change to the setup.
+
 In a project whose skills folder holds no `<name>/SKILL.md`, such as one
 `seatrial init` set up for `AGENTS.md`, a bare revision builds an arm with
 `skills = false`: plain `seatrial run` sends the request alone and mounts no

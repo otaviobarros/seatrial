@@ -1,7 +1,7 @@
 """seatrial: run evaluation cases for agent skills on agent CLIs and compare revisions.
 
   seatrial                      interactive mode on a terminal
-  seatrial init                 set up seatrial.toml and an example case
+  seatrial init                 take stock of the agent setup, write seatrial.toml, offer a baseline
   seatrial init --example NAME  copy an example project: instructions, mcp, model-upgrade, skill
   seatrial doctor               check the configuration, cases, and host CLIs
   seatrial list [selectors]     list cases
@@ -145,6 +145,13 @@ def build_parser():
                       help=f"Copy an example project into this folder instead: {', '.join(setup.example_names())}")
     init.add_argument('--force', action='store_true', help='Replace an existing seatrial.toml')
     init.add_argument('--yes', '-y', action='store_true', help='Accept detected values; never prompt')
+    baseline = init.add_mutually_exclusive_group()
+    baseline.add_argument('--baseline', action='store_true',
+                          help='Grade the baseline now without asking: compare arm current with arm no-setup '
+                               'on your cases; calls the host CLIs and spends quota')
+    baseline.add_argument('--no-baseline', action='store_true', help='Do not offer to grade the baseline')
+    init.add_argument('--max-cost-usd', type=float, default=None,
+                      help='Stop the baseline once host-reported cost reaches this total')
     add_json(init)
     doctor = commands.add_parser('doctor', help='Check the configuration, cases, and host CLIs')
     doctor.add_argument('--no-probe', action='store_true', help='Skip host CLI version calls')
@@ -1200,6 +1207,9 @@ def command_init(parser, args):
     root = (args.config.parent if args.config else Path.cwd())
     if args.example:
         return init_example(parser, args, root)
+    if args.json and args.baseline:
+        parser.error('--baseline runs trials and prints their report; with --json, run init, then the compare '
+                     'in baseline.command')
     prompt = ui.interactive() and not args.yes and not args.json
     if prompt:
         print(ui.banner('seatrial init', 'set up evaluations for this project'))
@@ -1209,29 +1219,129 @@ def command_init(parser, args):
                             example=not args.no_example, force=args.force, prompt=prompt)
     except (config.ConfigError, ValueError) as error:
         return report_error(str(error), 'config')
-    lines = [ui.ok(f"wrote {setup.relative(result['config'], root)}")]
+    plan = baseline_plan(result, probe=not args.json)
+    result['baseline'] = plan
+    if args.json:
+        print(json.dumps(result, indent=2, default=str))
+        return EXIT['ok']
+    print('\n'.join(init_lines(result, root)))
+    print('\n'.join(baseline_lines(plan)))
+    run = plan['ready'] and not args.no_baseline and (
+        args.baseline or (prompt and ui.confirm('Grade the baseline now? It calls the host CLIs and spends quota.',
+                                                False)))
+    if not run:
+        print('\n' + '\n'.join([ui.style('Next:', 'bold'), '  seatrial doctor', '  seatrial check-case',
+                                 *([f"  {plan['command']}"] if plan['ready'] else
+                                   ['  seatrial new-case   # a case from real work, where the setup should matter',
+                                    f"  {plan['command']}"] if plan['command'] else []),
+                                 '  seatrial check      # after each change: did it help?']))
+        return EXIT['ok']
+    argv = ['--config', result['config'], *(['--no-color'] if args.no_color else []), 'compare',
+            '--base', setup.BASELINE[0], '--head', setup.BASELINE[1], '--sequential', '--looks',
+            ','.join(map(str, plan['looks'])), '--correction', 'holm',
+            *[flag for case in plan['cases'] for flag in ('--case', case)],
+            *[flag for host in plan['hosts'] for flag in ('--host', host)],
+            *(['--max-cost-usd', str(args.max_cost_usd)] if args.max_cost_usd is not None else [])]
+    print('', flush=True)
+    return main(argv)
+
+
+def init_lines(result, root):
+    """What init wrote and found, for the terminal."""
+    found = result['inventory']
+    lines = [ui.ok(f"wrote {setup.relative(result['config'], root)}"), ui.style('Your agent setup:', 'bold')]
     if result['setup'] == 'skills':
-        lines.append(ui.info(f"skills: {setup.relative(result['skills'], root)} ({result['layout']}, "
-                             f"{ui.count(len(result['skills_found']), 'skill')} found, "
+        lines.append(ui.info(f"skills: {', '.join(result['skills_found']) or 'none'} in "
+                             f"{setup.relative(result['skills'], root)} ({result['layout']}, "
                              f"/{result['namespace']}:<skill>)"))
     else:
-        base, head = result['arms']
-        lines.append(ui.info(f"no skills found; arms {base} and {head} turn skills off and compare "
-                             f"{setup.SETUPS.get(result['setup'], 'nothing yet').lower()}"
-                             + (f" ({', '.join(result['files'])})" if result['files'] else '')))
-        if result['note']:
-            lines.append(ui.warn(result['note']))
-        lines.append(ui.info('skills somewhere seatrial did not look? run init again with --skills PATH --force'))
+        lines.append(ui.info('skills: none; run init again with --skills PATH --force if they live elsewhere'))
+    lines.append(ui.info('instruction files: ' + (', '.join(found['instructions']) or 'none')))
+    if found['docs']:
+        shown = found['docs'][:5]
+        lines.append(ui.info(f"docs they point to: {', '.join(shown)}"
+                             + (f" and {len(found['docs']) - len(shown)} more" if len(found['docs']) > 5 else '')))
+    lines.append(ui.info('MCP servers: ' + (', '.join(found['mcp']) or 'none')))
+    for host, model in found['models'].items():
+        own = found['project_models'].get(host)
+        lines.append(ui.info(f'{host} model: {model}' + (f' (your {host} settings choose {own}; see the '
+                                                          '[hosts.models] comment)' if own and own != model else '')))
+    lines.append(ui.info(f"arms: {result['arms'][1]} mounts this setup, {result['arms'][0]} mounts none of it"))
+    if result['note']:
+        lines.append(ui.warn(result['note']))
     lines.append(ui.info(f"cases: {setup.relative(result['cases'], root)}; hosts: {', '.join(result['hosts'])}"))
     lines += [ui.ok(f'created {setup.relative(p, root)}') for p in result['written'][1:]]
-    lines += ['', ui.style('Next:', 'bold'), '  seatrial doctor', '  seatrial list']
-    if result['setup'] == 'skills':
-        lines += ['  seatrial run --dry-run', '  seatrial run --host claude --n 1']
+    return lines
+
+
+def baseline_plan(result, probe=True):
+    """The baseline compare init offers: {ready, reason, cases, hosts, looks, trials, cost_usd, command}.
+
+    It uses the project's cases except the example init just wrote: a smoke case passes with or without
+    the setup. Hosts are the enabled ones whose CLI answers (every enabled host when probe is False).
+    The cost is the median cost per trial from past runs in this state directory, times the most
+    trials the sequential compare can run, or None when no past run used the model."""
+    plan = {'ready': False, 'reason': None, 'cases': [], 'hosts': [], 'looks': check.looks(runner.limits()['max_n']),
+            'trials': 0, 'models': {}, 'cost_usd': None, 'cost_known': [], 'command': None}
+    hosts = [h for h in result['hosts'] if not probe or registry.get(h).version()]
+    try:
+        cases = case_index.discover()
+        chosen = [c for c in case_index.select(cases, hosts=hosts, holdout=False)
+                  if c.id != result['example_case'] and c.load_error() is None] if hosts else []
+    except ValueError as error:
+        plan['reason'] = f'cases cannot be read: {error}'
+        return plan
+    if not hosts:
+        plan['reason'] = f"no host CLI answers ({', '.join(result['hosts'])}); install one, then run `seatrial doctor`"
+        return plan
+    if not chosen:
+        plan['reason'] = ('no cases to grade it on yet: a smoke case passes with or without your setup. Write a '
+                          'case from real work, where the setup should make the difference')
+        plan['command'] = setup.baseline_command()
+        return plan
+    if result['note'] and 'commit the setup' in result['note']:
+        plan['reason'] = 'arm current mounts HEAD, which lacks the setup: commit it first'
+        return plan
+    with tempfile.TemporaryDirectory(prefix='seatrial-layouts-') as work:
+        layouts = casecheck.layouts(config.current(), work)[0]
+        checked = casecheck.check_all(chosen, layouts)
+    broken = {r['case'] for r in checked if not r['ok']}
+    plan['skipped'] = sorted(broken)
+    chosen = [c for c in chosen if c.id not in broken]
+    if not chosen:
+        plan['reason'] = f"every case fails check-case ({', '.join(sorted(broken))}); `seatrial check-case` shows why"
+        return plan
+    hosts = sorted({h for c in chosen for h in c.hosts} & set(hosts))
+    per_host = {h: sum(1 for c in chosen if h in c.hosts) * 2 * plan['looks'][-1] for h in hosts}
+    models = {h: registry.model(h) for h in hosts}
+    costs = {h: history.typical_cost(h, models[h]) for h in hosts}
+    known = [h for h in hosts if costs[h] is not None]
+    plan.update(ready=True, cases=[c.id for c in chosen], hosts=hosts, trials=sum(per_host.values()), models=models,
+                cost_known=known, cost_usd=round(sum(per_host[h] * costs[h] for h in known), 2) if known else None,
+                command=setup.baseline_command(*[f for c in chosen for f in ('--case', c.id)]))
+    return plan
+
+
+def baseline_lines(plan):
+    """The baseline plan, its cost, and why it cannot run yet, for the terminal."""
+    lines = ['', ui.style('Baseline:', 'bold') + ' does your setup beat no setup at all?']
+    if not plan['ready']:
+        return lines + [ui.info(plan['reason'] + '.')]
+    for case in plan.get('skipped') or ():
+        lines.append(ui.warn(f'{case} fails check-case, so the baseline leaves it out'))
+    looks = plan['looks']
+    lines.append(ui.info(f"{ui.count(len(plan['cases']), 'case')} on "
+                         + ', '.join(f'{h} ({m})' for h, m in plan['models'].items())
+                         + f": at most {plan['trials']} trials. Each case stops at {looks[0]} trials per arm when "
+                           f'the verdict is clear, else goes on to {looks[-1]}.'))
+    unknown = [h for h in plan['hosts'] if h not in plan['cost_known']]
+    if plan['cost_usd'] is not None:
+        lines.append(ui.info(f"cost: at most about {plan['cost_usd']:.2f} USD, from the median trial cost of past runs"
+                             + (f"; {', '.join(unknown)} not counted, no past runs" if unknown else '')))
     else:
-        lines += [f'  seatrial compare --base {base} --head {head} --dry-run',
-                  f'  seatrial compare --base {base} --head {head} --host claude --n 1']
-    emit(args, result, '\n'.join(lines))
-    return EXIT['ok']
+        lines.append(ui.info('cost: unknown until the first trials, since no past run used these models; '
+                             'cap it with --max-cost-usd'))
+    return lines
 
 
 def init_example(parser, args, root):

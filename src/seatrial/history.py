@@ -86,6 +86,28 @@ def append(found):
     return target
 
 
+def typical_cost(host, model):
+    """The median host-reported cost of one trial of `model` on `host` in past runs of any project in this
+    state directory, or None without such runs. Each row holds its arm's median; this is their median."""
+    target = path()
+    if not target.is_file():
+        return None
+    found = []
+    for line in target.read_text(encoding='utf-8').splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        cost = row.get('cost_usd_median') if isinstance(row, dict) else None
+        if row.get('host') == host and row.get('model') == model and isinstance(cost, (int, float)):
+            found.append(cost)
+    found.sort()
+    if not found:
+        return None
+    middle = len(found) // 2
+    return found[middle] if len(found) % 2 else (found[middle - 1] + found[middle]) / 2
+
+
 def parse_since(value):
     """A date or ISO date-time as an aware datetime; a value without a zone is UTC."""
     moment = datetime.datetime.fromisoformat(value)

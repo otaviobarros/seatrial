@@ -40,6 +40,7 @@ trial:
 | `release(trial, lock)` | Optional; removes private state such as a copied login |
 | `classify(process, evidence, stderr)` | Optional; maps host errors to statuses such as `usage_limit` |
 | `instruction_files` | A tuple of glob patterns, relative to the project, for the instruction files the CLI reads, such as `('AGENTS.md',)`; a pattern without `/` matches the file name in any folder. `doctor` warns when an arm's `files` match none of them. Default: none |
+| `project_model(root)` | Optional; the model the project's own settings choose for this CLI, such as `model` in `.claude/settings.json` or `.codex/config.toml`, or `None`. `init` reports it and writes it as a commented `[hosts.models]` line; trials keep the configured model. Default: `None` |
 | `doctor_checks()` | Optional; rows for `seatrial doctor`, built with `doctor_check(check, level, detail)`, that say which user-level files on this machine can or cannot load into trials; `user_files(folder, pattern)` lists them. Called once per configured host, not per trial |
 
 ## Isolation

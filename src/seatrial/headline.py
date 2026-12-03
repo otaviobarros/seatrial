@@ -24,6 +24,8 @@ def subject(summary):
         return None
     if not summary.get('revisions'):  # Older or hand-made summaries cannot say what changed.
         return 'Your change'
+    if _bare_base(summary):  # The baseline `init` writes: the whole setup against none of it.
+        return 'Your agent setup'
     parts = [name for name, changed in (('skills', not report.same_skills(summary)),
                                         ('instruction files', report.files_change(summary)),
                                         ('MCP servers', report.mcp_change(summary))) if changed]
@@ -37,6 +39,22 @@ def subject(summary):
     if models:
         parts.append('the model')
     return f'Your change to {_join(parts)}' if parts else 'Your change'
+
+
+def _bare_base(summary):
+    """True when the base is a named arm that mounts no skills, files, or MCP servers, such as init's
+    `no-setup`, and the head arm mounts some. A bare NONE revision keeps naming what the head changed."""
+    from seatrial import arms
+    pair = arms.pair(summary)
+    setups = summary.get('setups') or {}
+    if not pair or not all(key in setups for key in pair):
+        return False
+    base, head = (setups[key] for key in pair)
+    if not base.get('name'):
+        return False
+    def mounts(setup):
+        return arms.mounts_skills(setup) or bool(setup.get('files')) or bool(setup.get('mcp'))
+    return not mounts(base) and mounts(head) and (base.get('model') or None) == (head.get('model') or None)
 
 
 def _results(summary):

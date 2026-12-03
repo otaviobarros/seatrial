@@ -102,16 +102,20 @@ class InitTests(unittest.TestCase):
             self.assertEqual(code, cli.EXIT['usage'])
             self.assertIn('needs the skills folder in a Git checkout', err)
 
-    def test_init_in_a_skills_project_writes_the_same_config_as_before(self):
+    def test_init_in_a_skills_project_writes_the_baseline_arms(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve() / 'greeter'
             (root / 'skills/greet').mkdir(parents=True)
             (root / 'skills/greet/SKILL.md').write_text('---\nname: greet\ndescription: Greets.\n---\n')
-            (root / 'AGENTS.md').write_text('# Rules\n')  # Skills win; instruction files do not matter.
+            (root / 'AGENTS.md').write_text('# Rules\n')
             code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--host', 'claude', '--json')
             self.assertEqual(code, 0, err)
-            self.assertEqual((json.loads(out)['setup'], json.loads(out)['arms']), ('skills', []))
-            self.assertEqual((root / config.FILENAME).read_text(), '''# seatrial configuration. Paths are relative to this file.
+            result = json.loads(out)
+            self.assertEqual((result['setup'], result['arms'], result['files']),
+                             ('skills', ['no-setup', 'current'], ['AGENTS.md']))
+            self.assertIn('not a Git checkout', result['note'])
+            text = (root / config.FILENAME).read_text()
+            self.assertTrue(text.startswith('''# seatrial configuration. Paths are relative to this file.
 
 [project]
 name = "greeter"
@@ -119,48 +123,21 @@ name = "greeter"
 [skills]
 # The folder under evaluation. Compare mounts it from Git revisions.
 path = "skills"
-# "plugin": a Claude Code plugin root with skills/. "skills": a folder of <name>/SKILL.md.
-layout = "skills"
-# Claude invokes skills as /<namespace>:<skill>.
-namespace = "greeter"
+'''), text)
+            self.assertIn('''
+[arms.no-setup]
+# No skills, instruction files, docs, or MCP servers.
+revision = "NONE"
 
-[cases]
-path = "evals/cases"
-hosts = ["claude"]
-# Folders added to sys.path for case.py imports, and files hashed into every case identity.
-python_path = []
-identity_files = []
-
-[run]
-n = 3
-jobs = 1
-timeout = 180
-''')
+[arms.current]
+# Skills: greet.
+# Instruction files: AGENTS.md.
+revision = "WORKTREE"
+files = ["AGENTS.md"]
+''', text)
+            self.assertEqual(config.load(root / config.FILENAME).arms,
+                             {'no-setup': {'revision': 'NONE'}, 'current': {'revision': 'WORKTREE', 'files': ['AGENTS.md']}})
             self.assertTrue((root / 'evals/cases/greet/greet-smoke-001/case.py').is_file())
-
-
-    def test_find_skills_looks_inside_dot_folders(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / 'p/linked').mkdir(parents=True)
-            (Path(tmp) / 'p/linked/.git').write_text('gitdir: /repo/.git/worktrees/linked\n')
-            (Path(tmp) / 'p/vendor').mkdir()
-            (Path(tmp) / 'p/vendor/.git').write_text('gitdir: ../.git/modules/vendor\n')
-            for folder in ('.claude/skills/greet', '.worktrees/copy/.claude/skills/greet', '.scratch/skills/greet',
-                           '.claude/worktrees/wt/skills/greet', 'linked/skills/greet', 'vendor/skills/greet',
-                           'vendor/skills/wave'):
-                skill = Path(tmp) / 'p' / folder
-                skill.mkdir(parents=True)
-                (skill / 'SKILL.md').write_text('---\nname: greet\ndescription: Greets.\n---\n')
-            found = setup.find_skills(Path(tmp) / 'p')
-            base = (Path(tmp) / 'p').resolve()
-            self.assertEqual([f['path'] for f in found], [base / 'vendor/skills', base / '.claude/skills'])
-
-    def test_find_skills_prefers_a_plugin_root(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            make_project(Path(tmp) / 'p')
-            found = setup.find_skills(Path(tmp) / 'p')
-            self.assertEqual(found[0]['layout'], 'plugin')
-            self.assertEqual(found[0]['skills'], ['demo', 'other'])
 
 
 class CommandTests(ProjectCase, unittest.TestCase):
@@ -453,8 +430,8 @@ def git_project(root, files):
     return root
 
 
-class InitWithoutSkillsTests(unittest.TestCase):
-    """`init` in a project with no SKILL.md writes arms that turn skills off."""
+class InitBaselineTests(unittest.TestCase):
+    """`init` takes an inventory of the agent setup and writes arms current and no-setup."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -475,21 +452,27 @@ class InitWithoutSkillsTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return {c['check']: c for c in json.loads(out)['checks']}
 
-    def test_agents_md_project_gets_instruction_arms_that_doctor_and_compare_accept(self):
-        root = git_project(self.tmp / 'notes', {'AGENTS.md': '# Rules\n\nKeep a changelog.\n'})
+    def test_agents_md_project_gets_baseline_arms_that_doctor_and_compare_accept(self):
+        root = git_project(self.tmp / 'notes', {'AGENTS.md': '# Rules\n\nKeep a changelog. See [style](style.md).\n',
+                                                'style.md': '# Style\n'})
         result = self.init(root, '--yes')
         self.assertEqual((result['setup'], result['arms'], result['files'], result['skills_found']),
-                         ('instructions', ['current', 'edited'], ['AGENTS.md'], []))
+                         ('instructions', ['no-setup', 'current'], ['AGENTS.md', 'style.md'], []))
+        self.assertEqual((result['inventory']['instructions'], result['inventory']['docs']), (['AGENTS.md'], ['style.md']))
         cfg = config.load(root / config.FILENAME)
-        self.assertEqual(cfg.arms, {'current': {'revision': 'HEAD', 'skills': False, 'files': ['AGENTS.md']},
-                                    'edited': {'revision': 'WORKTREE', 'skills': False, 'files': ['AGENTS.md']}})
+        self.assertEqual(cfg.arms, {'no-setup': {'revision': 'NONE'},
+                                    'current': {'revision': 'HEAD', 'skills': False, 'files': ['AGENTS.md', 'style.md']}})
         self.assertEqual(cfg.skills, root)
         self.assertIsNone(result['note'])  # Claude Code and Codex both read AGENTS.md.
+        # The smoke case passes with or without the setup, so it grades nothing; init offers no baseline yet.
+        self.assertEqual((result['example_case'], result['baseline']['ready'], result['baseline']['command']),
+                         ('agent-smoke-001', False, 'seatrial compare --base no-setup --head current --sequential'))
         checks = self.doctor(root)
         self.assertEqual(checks['skills']['level'], 'ok')
         case = (root / 'evals/cases/agent/agent-smoke-001/case.py').read_text()
-        self.assertNotIn('skill', case)
-        self.assert_fake_host_passes(root, 'compare', '--base', 'current', '--head', 'edited', arms={'current', 'edited'})
+        self.assertNotIn('skill', case.replace('skills', ''))
+        self.assert_fake_host_passes(root, 'compare', '--base', 'no-setup', '--head', 'current',
+                                     arms={'no-setup', 'current'})
         # A bare revision mounts no skills either: the project root is not a plugin, and no skill is invoked.
         self.assert_fake_host_passes(root, 'run', arms={'run'})
 
@@ -510,17 +493,16 @@ class InitWithoutSkillsTests(unittest.TestCase):
         records = [json.loads(line) for line in (run / 'records.jsonl').read_text().splitlines()]
         self.assertEqual(len(records), 2 * len(arms))
         for record in records:
-            self.assertEqual((record['revision']['skills'], record['revision']['tree'], record['pass']),
+            self.assertEqual((record['revision'].get('skills', False), record['revision'].get('tree'), record['pass']),
                              (False, None, True), record)
 
-    def test_a_project_without_instruction_files_gets_bare_arms_and_a_note(self):
+    def test_a_project_without_a_setup_gets_equal_arms_and_a_note(self):
         root = git_project(self.tmp / 'bare', {'README.md': '# Bare\n'})
         result = self.init(root, '--yes', '--host', 'codex')
-        self.assertEqual((result['setup'], result['files']), ('none', []))
-        self.assertIn('no instruction files found', result['note'])
+        self.assertEqual((result['setup'], result['files'], result['mcp']), ('none', [], None))
+        self.assertIn('no agent setup found', result['note'])
         cfg = config.load(root / config.FILENAME)
-        self.assertEqual(sorted(cfg.arms), ['current', 'edited'])
-        self.assertTrue(all('files' not in arm and arm['skills'] is False for arm in cfg.arms.values()))
+        self.assertEqual(cfg.arms, {'no-setup': {'revision': 'NONE'}, 'current': {'revision': 'HEAD', 'skills': False}})
         self.doctor(root)
 
     def test_instruction_files_missing_at_head_get_a_note(self):
@@ -529,38 +511,103 @@ class InitWithoutSkillsTests(unittest.TestCase):
         result = self.init(root, '--yes', '--host', 'codex')
         self.assertEqual(result['setup'], 'instructions')
         self.assertIn("files path 'AGENTS.md' is not in revision 'HEAD'", result['note'])
-        self.assertIn('commit the project', result['note'])
+        self.assertIn('commit the setup', result['note'])
 
-    def test_a_skills_project_reports_files_and_note_too(self):
-        root = self.tmp / 'greeter'
-        (root / 'skills/greet').mkdir(parents=True)
-        (root / 'skills/greet/SKILL.md').write_text('---\nname: greet\ndescription: Greets.\n---\n')
-        result = self.init(root, '--yes', '--host', 'claude')
-        self.assertEqual((result['files'], result['note']), ([], None))
+    def test_a_host_that_reads_none_of_the_files_gets_a_note(self):
+        root = git_project(self.tmp / 'claude-only', {'CLAUDE.md': '# Rules\n'})
+        result = self.init(root, '--yes', '--host', 'codex')
+        self.assertIn('codex reads none of CLAUDE.md', result['note'])
 
-    def test_on_a_terminal_the_user_picks_mcp_or_model_arms(self):
-        for chosen, head, key in (('mcp', 'edited', 'mcp'), ('model', 'upgraded', 'model')):
-            with self.subTest(chosen):
-                root = git_project(self.tmp / chosen, {'AGENTS.md': '# Rules\n', 'CLAUDE.md': '@AGENTS.md\n'})
-                with mock.patch.object(setup.ui, 'choose', return_value=chosen), \
-                        mock.patch.object(setup.ui, 'ask', side_effect=lambda question, default: default), \
-                        mock.patch.object(setup.ui, 'choose_many', return_value=['claude', 'codex']), \
-                        mock.patch.object(setup.ui, 'confirm', return_value=True), \
-                        contextlib.redirect_stdout(io.StringIO()):
-                    result = setup.init(root, prompt=True)
-                self.assertEqual((result['setup'], result['arms']), (chosen, ['current', head]))
-                text = (root / config.FILENAME).read_text()
-                cfg = config.load(root / config.FILENAME)
-                for arm in cfg.arms.values():
-                    self.assertEqual((arm['revision'], arm['skills'], arm['files']),
-                                     ('WORKTREE', False, ['AGENTS.md', 'CLAUDE.md']))
-                if chosen == 'model':
-                    self.assertEqual(set(cfg.arms['upgraded']['model']), {'claude', 'codex'})
-                    self.assertIn('set the newer model', result['note'])
-                else:
-                    self.assertIn('# mcp = "mcp/edited.json"', text)
-                    self.assertIn('set mcp in each arm', result['note'])
-                self.doctor(root)
+    def test_docs_follow_imports_and_one_hop_of_links(self):
+        root = git_project(self.tmp / 'docs', {
+            'AGENTS.md': ('# Rules\nRead [the guide](docs/guide.md#start), @docs/style.md, and [the site](https://x.y/a.md).\n'
+                          'Code: [main](src/main.py). Up: [x](../outside.md). Mail me@docs/mail.md.\n'
+                          '```\n@docs/fenced.md\n```\nCases: [c](evals/cases/notes.md).\n'),
+            'CLAUDE.md': '@AGENTS.md\n'})
+        for name, text in (('docs/guide.md', '[deeper](deeper.md)\n'), ('docs/style.md', 'See @nested.md.\n'),
+                           ('docs/nested.md', '@last.md\n'), ('docs/last.md', 'x\n'), ('docs/deeper.md', 'x\n'),
+                           ('docs/fenced.md', 'x\n'), ('docs/mail.md', 'x\n'), ('src/main.py', 'x\n'),
+                           ('evals/cases/notes.md', 'x\n')):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        (self.tmp / 'outside.md').write_text('x\n')
+        result = self.init(root, '--yes', '--host', 'claude', '--no-example')
+        # Imports go deep (style -> nested -> last); a link goes one hop (guide, not deeper).
+        self.assertEqual(result['inventory']['docs'],
+                         ['docs/guide.md', 'docs/last.md', 'docs/nested.md', 'docs/style.md'])
+        self.assertEqual(result['files'], ['AGENTS.md', 'CLAUDE.md', 'docs/guide.md', 'docs/last.md', 'docs/nested.md',
+                                           'docs/style.md'])
+
+    def test_the_mcp_file_and_project_models_join_the_inventory(self):
+        root = git_project(self.tmp / 'mcp', {
+            '.mcp.json': json.dumps({'mcpServers': {'search': {'command': 'search-server',
+                                                              'env': {'TOKEN': '${SEARCH_TOKEN}'}}}})})
+        (root / '.claude').mkdir()
+        (root / '.claude/settings.json').write_text('{"model": "big-model"}\n')
+        (root / '.codex').mkdir()
+        (root / '.codex/config.toml').write_text('model = "codex-big"\n')
+        result = self.init(root, '--yes')
+        self.assertEqual((result['setup'], result['mcp'], result['inventory']['mcp']), ('mcp', '.mcp.json', ['.mcp.json']))
+        self.assertIn('MCP server search in .mcp.json reads SEARCH_TOKEN', result['note'])
+        self.assertEqual(result['inventory']['project_models'], {'codex': 'codex-big', 'claude': 'big-model'})
+        text = (root / config.FILENAME).read_text()
+        self.assertIn('# [hosts.models]\n# codex = "codex-big"\n# claude = "big-model"\n', text)
+        cfg = config.load(root / config.FILENAME)
+        self.assertEqual(cfg.models, {})  # Trials keep the cheapest default models until the user opts in.
+        self.assertEqual(cfg.arms['current'], {'revision': 'HEAD', 'skills': False, 'mcp': '.mcp.json'})
+
+    def real_case(self, root):
+        """Turn the smoke case into a case of the project's own, which the baseline grades."""
+        source = root / 'evals/cases/agent/agent-smoke-001'
+        target = source.parent / 'agent-real-001'
+        source.rename(target)
+        toml = target / 'case.toml'
+        toml.write_text(toml.read_text().replace('agent-smoke-001', 'agent-real-001'))
+
+    def test_init_grades_the_baseline_on_the_projects_own_cases(self):
+        root = git_project(self.tmp / 'graded', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        fake = mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'})
+        with fake:
+            result = self.init(root, '--yes', '--host', 'claude', '--force', '--no-example')
+        plan = result['baseline']
+        self.assertEqual((plan['ready'], plan['cases'], plan['hosts'], plan['trials'], plan['cost_usd']),
+                         (True, ['agent-real-001'], ['claude'], 20, None))
+        self.assertEqual(plan['command'], 'seatrial compare --base no-setup --head current --sequential '
+                                          '--case agent-real-001')
+        code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--force', '--baseline', '--json')
+        self.assertEqual(code, cli.EXIT['usage'])
+        self.assertIn('baseline.command', out + err)
+        with fake:
+            code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--force', '--no-example',
+                                  '--host', 'claude', '--baseline')
+        self.assertEqual(code, 0, out + err)
+        self.assertIn('Baseline: does your setup beat no setup at all?', out)
+        self.assertIn('cost: unknown until the first trials', out)
+        self.assertIn('No sign that your agent setup hurt', out)
+        code, out, _ = call('--config', str(root / config.FILENAME), 'trend', '--json')
+        self.assertEqual({row['arm'] for row in json.loads(out)}, {'no-setup', 'current'})
+        with fake:  # The fake host reports a cost of 0, so the next estimate has data.
+            result = self.init(root, '--yes', '--host', 'claude', '--force', '--no-example')
+        self.assertEqual((result['baseline']['cost_usd'], result['baseline']['cost_known']), (0, ['claude']))
+
+    def test_on_a_terminal_init_asks_before_the_baseline(self):
+        root = git_project(self.tmp / 'asked', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        for answer in (False, True):
+            with self.subTest(answer=answer), \
+                    mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'}), \
+                    mock.patch.object(cli.ui, 'interactive', return_value=True), \
+                    mock.patch.object(setup.ui, 'ask', side_effect=lambda question, default: default), \
+                    mock.patch.object(setup.ui, 'choose_many', return_value=['claude']), \
+                    mock.patch.object(setup.ui, 'confirm', side_effect=[False, answer]) as confirm:
+                code, out, err = call('--config', str(root / config.FILENAME), 'init', '--force')
+            self.assertEqual(code, 0, out + err)
+            self.assertIn('Grade the baseline now?', confirm.call_args_list[-1].args[0])
+            self.assertEqual('seatrial compare --base no-setup --head current' in out, not answer)
+            self.assertEqual('No sign that your agent setup hurt' in out, answer)
 
 
 if __name__ == '__main__':

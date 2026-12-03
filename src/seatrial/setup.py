@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tomllib
 
-from seatrial import config, ui
+from seatrial import config, inventory, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import doctor_check, reads_instructions
@@ -72,25 +72,29 @@ def relative(path, root):
         return str(path)
 
 
-# What a project without skills can compare, for the init question. A fourth answer, None,
-# writes arms that differ in nothing yet.
-SETUPS = {'instructions': 'Instruction files', 'mcp': 'MCP servers', 'model': 'Model upgrade'}
 SMOKE_GROUP = 'agent'  # The case group of the skill-free smoke case; no skill has this name.
+# The baseline arms init writes: no setup at all against the setup the project has.
+BASELINE = ('no-setup', 'current')
+
+
+def baseline_command(*extra):
+    """The compare that grades the baseline, as a command line."""
+    return ' '.join(['seatrial compare --base', BASELINE[0], '--head', BASELINE[1], '--sequential', *extra])
 
 
 def init(root, skills=None, layout=None, namespace=None, cases='evals/cases', hosts=None,
          name=None, example=True, force=False, prompt=False):
-    """Write seatrial.toml and an example case. Return a dict describing what was written.
+    """Write seatrial.toml with the baseline arms, and an example case. Return a dict describing what was written.
 
-    Without skills to find, write arms that turn skills off instead: see init_without_skills."""
+    The inventory of the project's agent setup (skills, instruction files and the docs they point to,
+    the MCP file, and each host's model) becomes arm `current`; arm `no-setup` mounts none of it.
+    Without skills to find, both arms turn skills off."""
     root = Path(root).resolve()
     target = root / config.FILENAME
     if target.exists() and not force:
         raise config.ConfigError(f'{target} exists; pass --force to replace it')
     candidates = find_skills(root)
-    if skills is None:
-        if not candidates:
-            return init_without_skills(root, cases, hosts, name, example, prompt)
+    if skills is None and candidates:
         chosen = candidates[0]
         if prompt and len(candidates) > 1:
             chosen = ui.choose('Which folder holds the skills to evaluate?',
@@ -98,30 +102,55 @@ def init(root, skills=None, layout=None, namespace=None, cases='evals/cases', ho
                                     f"{ui.style(str(len(c['skills'])) + ' skills', 'dim')}") for c in candidates])
         skills, layout = relative(chosen['path'], root), layout or chosen['layout']
         namespace = namespace or chosen['namespace']
-    path = (root / skills).resolve()
-    if not path.is_dir():
-        raise config.ConfigError(f'skills folder {path} does not exist')
-    if layout is None:
-        layout = 'plugin' if (path / 'skills').is_dir() else 'skills'
-    namespace = namespace or config.plugin_name(path, layout) or path.name
+    if skills is not None:
+        path = (root / skills).resolve()
+        if not path.is_dir():
+            raise config.ConfigError(f'skills folder {path} does not exist')
+        if layout is None:
+            layout = 'plugin' if (path / 'skills').is_dir() else 'skills'
+        namespace = namespace or config.plugin_name(path, layout) or path.name
     available = sorted(registry.available())
     hosts = hosts or [h for h in ('codex', 'claude') if h in available]
     if prompt:
-        namespace = ui.ask('Plugin namespace for Claude (/<namespace>:<skill>)', namespace)
+        if skills is None:
+            print(ui.info(f'No SKILL.md under {root}. The baseline compares your other agent setup, or run init '
+                          'again with --skills PATH if your skills live elsewhere.'))
+        else:
+            namespace = ui.ask('Plugin namespace for Claude (/<namespace>:<skill>)', namespace)
         cases, hosts, example = ask_common(cases, hosts, example, available)
     check_hosts(hosts, available)
-    target.write_text(config.render(name or root.name, skills, layout, namespace, cases, hosts))
+    text = config.render(name or root.name, skills or '.', layout or 'skills', namespace if skills else None,
+                         cases, hosts)
+    # Activate the file before writing it: the inventory leaves out evaluation inputs, which it names.
+    cfg = config.activate(config.from_dict(tomllib.loads(text), root, target))
+    found = inventory.snapshot(cfg, every_host=True)  # A file no enabled host reads gets a note.
+    current, notes = current_arm(cfg, found)
+    target.write_text(text + models_comment(found) + arms_text(current, found))
     written = [str(target)]
     cfg = config.activate(config.load(target))
+    notes.append(head_problem(cfg, current.get('files')))
+    notes += deaf_hosts(hosts, found['instructions'])
     cfg.cases.mkdir(parents=True, exist_ok=True)
-    names = skill_names(cfg)
-    example_id = f'{names[0]}-smoke-001' if names else None
-    if (example and names and case_index.ID.match(example_id)
-            and example_id not in case_index.discover(cfg.cases)):
-        written += new_case(cfg, names[0], example_id, example=True)
-    return {'config': str(target), 'setup': 'skills', 'skills': str(path), 'layout': layout, 'namespace': namespace,
-            'skills_found': names, 'cases': str(cfg.cases), 'hosts': hosts, 'arms': [], 'files': [],
-            'note': None, 'written': written}
+    names = skill_names(cfg) if skills else []
+    if skills:
+        example_id = f'{names[0]}-smoke-001' if names else None
+        if (example and names and case_index.ID.match(example_id)
+                and example_id not in case_index.discover(cfg.cases)):
+            written += new_case(cfg, names[0], example_id, example=True)
+    else:
+        example_id = f'{SMOKE_GROUP}-smoke-001'
+        if (example and example_id not in case_index.discover(cfg.cases)
+                and not (cfg.cases / SMOKE_GROUP / example_id).exists()):
+            written += setup_case(cfg, example_id)
+    kind = 'skills' if skills else 'instructions' if current.get('files') else 'mcp' if current.get('mcp') else 'none'
+    if kind == 'none':
+        notes.append('no agent setup found (no skills, instruction files, or .mcp.json), so arms current and '
+                     'no-setup are the same; add AGENTS.md or another setup file and run init again with --force')
+    return {'config': str(target), 'setup': kind, 'skills': str(cfg.skills), 'layout': cfg.layout if skills else 'skills',
+            'namespace': namespace if skills else None, 'skills_found': names, 'cases': str(cfg.cases),
+            'hosts': hosts, 'arms': list(BASELINE), 'files': current.get('files') or [], 'mcp': current.get('mcp'),
+            'inventory': found, 'note': '; '.join(filter(None, notes)) or None,
+            'example_case': example_id if len(written) > 1 else None, 'written': written}
 
 
 def ask_common(cases, hosts, example, available):
@@ -142,107 +171,94 @@ def check_hosts(hosts, available):
         raise config.ConfigError(f'unknown hosts {unknown}; registered: {available}')
 
 
-def instruction_files(root):
-    """Instruction files in root that some registered host reads, such as AGENTS.md, sorted."""
-    patterns = dict.fromkeys(p for a in registry.available().values() for p in a.instruction_files)
-    return sorted({p.relative_to(root).as_posix() for pattern in patterns for p in root.glob(pattern)
-                   if p.is_file()})
+def current_arm(cfg, found):
+    """(arm current as {field: value}, notes) from the inventory: everything a trial can mount."""
+    notes = []
+    try:
+        workspace.git('rev-parse', '--show-toplevel', cwd=cfg.root)
+        revision = 'HEAD'
+    except (subprocess.CalledProcessError, OSError):
+        revision = 'WORKTREE'
+        notes.append('not a Git checkout: arm current mounts the working tree, so a later edit changes the '
+                     'baseline; run git init and init again with --force to pin it to HEAD')
+    arm = {'revision': revision}
+    if not found['skills']:
+        arm['skills'] = False
+    files = found['instructions'] + found['docs']
+    if files:
+        arm['files'] = files
+    if found['mcp']:
+        arm['mcp'] = found['mcp'][0]
+        from seatrial import arm_mcp
+        try:
+            servers = arm_mcp.read({'revision': 'WORKTREE', 'mcp': arm['mcp']})[0]
+            missing = arm_mcp.unlisted(servers, arm_mcp.pass_patterns())
+            notes += [f'MCP server {server} in {arm["mcp"]} reads {", ".join(names)}; list them under [run] '
+                      'pass_env before the baseline' for server, names in missing.items()]
+        except ValueError as error:
+            notes.append(f'{arm["mcp"]}: {error}')
+    if len(found['docs']) >= inventory.MAX_DOCS:
+        notes.append(f'the instruction files point to more than {inventory.MAX_DOCS} docs; arm current mounts '
+                     f'the first {inventory.MAX_DOCS}')
+    return arm, notes
 
 
-def init_without_skills(root, cases, hosts, name, example, prompt):
-    """Write a seatrial.toml for a project with no SKILL.md: two arms with skills off.
+def arms_text(current, found):
+    """The TOML of the baseline arms."""
+    def value(item):
+        if isinstance(item, bool):
+            return str(item).lower()
+        if isinstance(item, list):
+            return '[' + ', '.join(toml_string(v) for v in item) + ']'
+        return toml_string(item)
+    lines = ['', '# The baseline: the agent setup init found (current) against no setup at all (no-setup).',
+             f'# Grade it: {baseline_command()}',
+             '# After that, `seatrial check` compares each change against your base branch.',
+             '', f'[arms.{BASELINE[0]}]', '# No skills, instruction files, docs, or MCP servers.',
+             'revision = "NONE"', '', f'[arms.{BASELINE[1]}]']
+    found_in = {'skills': f'# Skills: {", ".join(found["skills"])}.' if found['skills'] else None,
+                'files': (f'# Instruction files: {", ".join(found["instructions"])}.' if found['instructions'] else '')
+                + (f' Docs they point to: {len(found["docs"])}.' if found['docs'] else '')}
+    lines += [line for line in found_in.values() if line]
+    lines += [f'{key} = {value(item)}' for key, item in current.items()]
+    return '\n'.join(lines) + '\n'
 
-    The setup is what the arms compare: instruction files, MCP servers, or models. On a
-    terminal the user picks it; otherwise it is instruction files when root has some."""
-    files = instruction_files(root)
-    available = sorted(registry.available())
-    hosts = hosts or [h for h in ('codex', 'claude') if h in available]
-    chosen = 'instructions' if files else None
-    if prompt:
-        print(ui.info(f'No SKILL.md under {root}. seatrial can compare other agent setups instead, '
-                      'or run init again with --skills PATH if your skills live elsewhere.'))
-        found = ui.style('  ' + ', '.join(files) if files else '  none found', 'dim')
-        chosen = ui.choose('What do you want to compare?',
-                           [('instructions', SETUPS['instructions'] + found), ('mcp', SETUPS['mcp']),
-                            ('model', SETUPS['model'])])
-        cases, hosts, example = ask_common(cases, hosts, example, available)
-    check_hosts(hosts, available)
-    if chosen == 'instructions' and not files:
-        chosen = None
-    arms, text, note = skill_free_arms(chosen, files, hosts)
-    target = root / config.FILENAME
-    target.write_text(config.render(name or root.name, '.', 'skills', None, cases, hosts, arms=text))
-    written = [str(target)]
-    cfg = config.activate(config.load(target))
-    note = '; '.join(filter(None, [note, head_problem(cfg, files)]))
-    cfg.cases.mkdir(parents=True, exist_ok=True)
-    case_id = f'{SMOKE_GROUP}-smoke-001'
-    if (example and case_id not in case_index.discover(cfg.cases)
-            and not (cfg.cases / SMOKE_GROUP / case_id).exists()):
-        written += setup_case(cfg, case_id, chosen)
-    return {'config': str(target), 'setup': chosen or 'none', 'skills': str(cfg.skills), 'layout': 'skills',
-            'namespace': None, 'skills_found': [], 'cases': str(cfg.cases), 'hosts': hosts, 'arms': arms,
-            'files': files, 'note': note or None, 'written': written}
+
+def models_comment(found):
+    """Commented [hosts.models] lines for the models the project's own host settings choose, or ''."""
+    chosen = {host: model for host, model in found['project_models'].items()
+              if model and model != found['models'].get(host)}
+    if not chosen:
+        return ''
+    return '\n'.join(['', "# Your host settings choose these models. Trials run each host's default, the cheapest;",
+                      '# uncomment to grade on your own models, at their price.', '# [hosts.models]',
+                      *(f'# {host} = {toml_string(model)}' for host, model in chosen.items())]) + '\n'
 
 
 def head_problem(cfg, files):
-    """Why an arm on HEAD cannot run yet, such as files not committed or no Git checkout; else None."""
-    if not any(arm['revision'] == 'HEAD' for arm in cfg.arms.values()):
+    """Why arm current cannot run on HEAD yet, such as files not committed; else None."""
+    if cfg.arms[BASELINE[1]]['revision'] != 'HEAD':
         return None
-    from seatrial import workspace
     try:
         workspace.check_revision('HEAD')
         if files:
             workspace.arm_files('HEAD', files)
     except ValueError as error:
-        return f'arm current mounts HEAD: {error}; commit the project before a compare'
+        return f'arm current mounts HEAD: {error}; commit the setup before the baseline'
     return None
 
 
-def skill_free_arms(chosen, files, hosts):
-    """(arm names, their TOML, a note on what to add or None) for a setup without skills."""
-    listed = f'files = [{", ".join(toml_string(f) for f in files)}]' if files else None
-    note = None
-    if chosen == 'mcp':
-        names = ['current', 'edited']
-        lines = ['# Each arm loads an MCP configuration file ({"mcpServers": {...}}), relative to this file.',
-                 '# Set mcp in both arms, then compare: seatrial compare --base current --head edited']
-        extra = {'current': ['# mcp = "mcp/current.json"'], 'edited': ['# mcp = "mcp/edited.json"']}
-        revisions = {'current': 'WORKTREE', 'edited': 'WORKTREE'}
-        note = 'set mcp in each arm of seatrial.toml to an MCP configuration file'
-    elif chosen == 'model':
-        names = ['current', 'upgraded']
-        models = '{ ' + ', '.join(f'{h} = {toml_string(registry.get(h).default_model)}' for h in hosts) + ' }'
-        lines = ['# Both arms mount the same setup; only the model differs.',
-                 '# Compare: seatrial compare --base current --head upgraded']
-        extra = {'current': [f'model = {models}'],
-                 'upgraded': ['# Set the newer model for each host.', f'model = {models}']}
-        revisions = {'current': 'WORKTREE', 'upgraded': 'WORKTREE'}
-        note = 'set the newer model in arms.upgraded of seatrial.toml'
-    else:
-        names = ['current', 'edited']
-        lines = ['# current mounts the committed files; edited mounts the ones in your working tree.',
-                 '# Edit a file, then compare: seatrial compare --base current --head edited']
-        extra = {'current': [], 'edited': []}
-        revisions = {'current': 'HEAD', 'edited': 'WORKTREE'}
-        if chosen is None:
-            lines.append('# Give both arms what to compare: files = [...], mcp = "...", or model = { host = "..." }.')
-            note = ('no instruction files found; add files, mcp, or model to both arms of seatrial.toml, '
-                    'or create AGENTS.md and run init again with --force')
-    for arm in names:
-        lines += ['', f'[arms.{arm}]', f'revision = "{revisions[arm]}"', 'skills = false',
-                  *([listed] if listed else []), *extra[arm]]
-    if files:  # The same check doctor makes; say it now, before the first compare.
-        adapters = registry.available()
-        deaf = [h for h in hosts if not any(reads_instructions(adapters[h], f) for f in files)]
-        for host in deaf:
-            reads = ', '.join(adapters[host].instruction_files) or 'no instruction files'
-            note = '; '.join(filter(None, [note, f'{host} reads none of {", ".join(files)} (it reads {reads}), '
-                                           'so its trials ignore them']))
-    return names, '\n' + '\n'.join(lines) + '\n', note
+def deaf_hosts(hosts, files):
+    """A note for each host that reads none of the instruction files: its trials ignore them."""
+    if not files:
+        return []
+    adapters = registry.available()
+    return [f'{host} reads none of {", ".join(files)} (it reads '
+            f'{", ".join(adapters[host].instruction_files) or "no instruction files"}), so its trials ignore them'
+            for host in hosts if not any(reads_instructions(adapters[host], f) for f in files)]
 
 
-def setup_case(cfg, case_id, chosen):
+def setup_case(cfg, case_id):
     """Write the skill-free smoke case; return the written paths."""
     summary = 'The agent answers and leaves the project unchanged.'
     text = CASE_TOML.format(id=toml_string(case_id), skill=toml_string(SMOKE_GROUP),
@@ -251,7 +267,7 @@ def setup_case(cfg, case_id, chosen):
     directory = cfg.cases / SMOKE_GROUP / case_id
     (directory / 'fixture').mkdir(parents=True)
     (directory / 'case.toml').write_text(text)
-    (directory / 'case.py').write_text(SETUP_PY.replace('{about}', SETUP_ABOUT[chosen]))
+    (directory / 'case.py').write_text(SETUP_PY.replace('{about}', SETUP_ABOUT))
     (directory / 'fixture/README.md').write_text(FIXTURE_README)
     return [str(directory / name) for name in ('case.toml', 'case.py', 'fixture/README.md')]
 

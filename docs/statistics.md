@@ -613,6 +613,8 @@ A run with one arm reports its pass rate with a Wilson interval and points to
 `compare`; a run across several models names each setup and pools no interval.
 An improvement within the case's noise floor is kept only if a rerun confirms it. An A/A run reports how many cases disagreed with themselves. A
 regression leads even when another case improved, so a gain can never hide it.
+The README badge (`--format badge`) follows the same order, one word per
+outcome; [Badge and shareable page](ci.md#badge-and-shareable-page) lists them.
 
 | `evidence` | Meaning | What to report |
 |---|---|---|

@@ -169,6 +169,14 @@ class RunnerTests(FakeProject, unittest.TestCase):
         ok, out = self.cli('report', json.loads(self.cli('runs', '--json')[1])[0]['path'], '--format', 'markdown')
         self.assertIn('A/A run: both arms ran the same skills, so every difference is noise; 0 of 2 comparisons '
                       'noisy; largest primary difference 0 points.', out)
+        # The badge and the page render from the same saved run, and the page names no local path.
+        run = json.loads(self.cli('runs', '--json')[1])[0]['path']
+        ok, out = self.cli('report', run, '--format', 'badge')
+        self.assertEqual(json.loads(out)['message'], 'A/A stable')
+        ok, out = self.cli('report', run, '--format', 'html')
+        self.assertTrue(ok, out)
+        self.assertIn('data-status="stable"', out)
+        self.assertNotIn(str(self.root), out)
 
     def test_seeded_random_outcomes_mark_a_noisy_case_and_report_lists_it_first(self):
         class Coin(Fake):  # Each trial fails with probability 0.5, seeded per arm, case, and trial.

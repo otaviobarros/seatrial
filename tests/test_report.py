@@ -593,3 +593,100 @@ class HeadlineTests(unittest.TestCase):
         self.assertTrue(report.markdown(data).startswith(f'**{first}**'))
         self.assertNotIn(first, report.markdown(data, notes=False))
         self.assertTrue(report.terminal(data).splitlines()[0].endswith(first))
+
+
+class BadgeTests(unittest.TestCase):
+    """The shields.io endpoint badge: one word per outcome, the same order as the headline."""
+
+    def badge(self, data):
+        from seatrial import share
+        found = share.badge(data)
+        self.assertEqual((found['schemaVersion'], found['label']), (1, 'agent setup'))
+        self.assertEqual(set(found), {'schemaVersion', 'label', 'message', 'color'})  # Only keys shields.io reads.
+        return found['message'], found['color']
+
+    def test_each_verdict_has_its_message_and_color(self):
+        self.assertEqual(self.badge(headed(x=comparison(arm(behavior=2), arm(behavior=9)))), ('improved', 'brightgreen'))
+        self.assertEqual(self.badge(headed(x=comparison(arm(), arm(behavior=7)))), ('inconclusive', 'yellow'))
+        self.assertEqual(self.badge(headed(x=comparison(arm(), arm()))), ('no regression', 'green'))
+
+    def test_a_regression_wins_over_an_improvement(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)),
+                      worse=comparison(arm(behavior=9), arm(behavior=2)))
+        self.assertEqual(self.badge(data), ('regressed', 'red'))
+
+    def test_one_arm_shows_the_pass_rate(self):
+        data = {'arms': ['head'], 'cases': {'x': {'primary': 'behavior', 'hosts': {'fake': {'arms': {'head': arm(behavior=7)}}}}}}
+        self.assertEqual(self.badge(data), ('70% pass (7/10)', 'yellow'))
+        data['stopped_early'] = True
+        self.assertEqual(self.badge(data)[0], '70% pass (7/10) (partial)')
+
+    def test_an_aa_run_shows_whether_it_is_stable(self):
+        data = headed({'base': {'name': 'main', 'tree': 'a'}, 'head': {'name': 'main', 'tree': 'a'}},
+                      x=comparison(arm(), arm()))
+        self.assertEqual(self.badge(data), ('A/A stable', 'green'))
+        data['cases']['x']['hosts']['fake']['noise'] = {'noisy': True}
+        self.assertEqual(self.badge(data), ('A/A noisy', 'orange'))
+
+    def test_no_results_and_no_comparison_are_grey(self):
+        self.assertEqual(self.badge(headed()), ('no results', 'lightgrey'))
+        data = headed(x=comparison(arm(), arm()))
+        data['cases']['x']['hosts']['fake']['decision'] = {'verdict': 'inconclusive', 'reason': 'too few valid trials'}
+        self.assertEqual(self.badge(data), ('no verdict', 'lightgrey'))
+
+    def test_render_prints_json(self):
+        data = headed(x=comparison(arm(behavior=2), arm(behavior=9)))
+        self.assertEqual(json.loads(report.render(data, 'badge'))['message'], 'improved')
+
+
+class HtmlTests(unittest.TestCase):
+    """The standalone page: the headline, the table, and the reading, with nothing loaded from elsewhere."""
+
+    def page(self, data):
+        return report.render(data, 'html')
+
+    def test_the_page_opens_with_the_headline_and_shows_every_arm(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)))
+        text = self.page(data)
+        self.assertTrue(text.startswith('<!doctype html>'))
+        self.assertIn('<p class="sr-result">Your change to skills helped: case better passed 9/10, up from 2/10.</p>',
+                      text)
+        self.assertIn('<strong>Next:</strong> Keep the change.', text)
+        self.assertIn('<span class="sr-verdict" data-verdict="improved">improved</span>', text)
+        self.assertIn('data-case="better" data-host="fake" data-arm="head" data-verdict="improved"', text)
+        self.assertIn('<article class="seatrial-report" data-status="improved" data-badge="improved">', text)
+        self.assertEqual(text.count('<svg class="sr-ci"'), 2)
+        self.assertIn('How to read this report', text)
+
+    def test_the_page_is_self_contained_and_leaves_out_local_paths(self):
+        data = headed(x=comparison(arm(), arm()))
+        data.update(root='/home/someone/secret-project', project='demo', created_at='20261203-120000')
+        text = self.page(data)
+        self.assertNotIn('<script', text)
+        self.assertNotIn('<link', text)
+        self.assertNotIn(' src=', text)
+        self.assertNotIn('secret-project', text)
+        self.assertIn('<title>seatrial: demo 20261203-120000</title>', text)
+
+    def test_text_from_the_summary_is_escaped(self):
+        data = headed(**{'<b>x</b>': comparison(arm(behavior=2), arm(behavior=9))})
+        text = self.page(data)
+        self.assertNotIn('<b>x</b>', text)
+        self.assertIn('&lt;b&gt;x&lt;/b&gt;', text)
+
+    def test_the_fragment_embeds_without_page_wrappers_or_global_styles(self):
+        from seatrial import share
+        text = share.fragment(headed(x=comparison(arm(), arm())))
+        self.assertTrue(text.startswith('<style>'))
+        self.assertNotIn('<html', text)
+        self.assertNotIn('<body', text)
+        style = text[len('<style>'):text.index('</style>')]
+        # Every selector is scoped to the report, so it cannot restyle the page around it.
+        rules = [r.split('{')[0].strip() for r in style.replace('}}', '}').split('}') if '{' in r]
+        for selector in (s.strip() for rule in rules if not rule.startswith('@') for s in rule.split(',')):
+            self.assertTrue(selector.startswith('.seatrial-report'), selector)
+
+    def test_an_empty_run_still_renders(self):
+        text = self.page(headed())
+        self.assertIn('No results: no case ran.', text)
+        self.assertNotIn('<table', text)

@@ -8,6 +8,8 @@ outputs that work anywhere:
 | Comment Markdown on stdout | `--format comment` | Post as a pull request or merge request comment |
 | Comment Markdown appended to a file | `--summary-file PATH` | Fill a job summary, or keep as an artifact |
 | One JSON document on stdout | `--json` | Parse verdicts and readings in scripts |
+| Badge JSON on stdout | `--format badge` | Show the latest result in a README through a shields.io endpoint badge |
+| One HTML page on stdout | `--format html` | Share a run as a standalone page, or embed it in a site |
 
 The exit code gates the job: `--fail-on-regression` exits 4 on any `regressed`
 verdict. [Exit codes](agents.md#exit-codes) lists the rest.
@@ -72,6 +74,96 @@ seatrial report latest --json | jq -e '[.summary.cases[].hosts[].interpretation 
 
 [Using seatrial from an agent](agents.md#json-output) lists the `interpretation`
 fields.
+
+## Badge and shareable page
+
+`--format badge` and `--format html` work on `run`, `compare`, `check`, and
+`report`. Both read only the stored summary, so `seatrial report RUN_DIR`
+renders them from any saved run, including runs made before these formats
+existed. Neither changes a verdict or an exit code.
+
+### README badge
+
+`--format badge` prints a [shields.io endpoint](https://shields.io/badges/endpoint-badge)
+document:
+
+```json
+{"schemaVersion": 1, "label": "agent setup", "message": "no regression", "color": "green"}
+```
+
+The message follows the headline, so the badge and the report never disagree.
+The first row that matches wins:
+
+| The run | Message | Color |
+|---|---|---|
+| No case ran | `no results` | grey |
+| One arm, or several arms without a base | `85% pass (17/20)`: primary passes over valid trials, all cases pooled | green at 90% and up, through yellow at 50%, to red under 25% |
+| Both arms ran the same setup (A/A), and a case was noisy | `A/A noisy` | orange |
+| A/A, and every case agreed | `A/A stable` | green |
+| Any case `regressed` | `regressed` | red |
+| Any case `improved` | `improved` | bright green |
+| Any case `inconclusive` | `inconclusive` | yellow |
+| Every compared case `non-inferior` | `no regression` | green |
+| No case could be compared | `no verdict` | grey |
+
+A run that stopped early adds `(partial)`. A pass-rate badge is a rate, not a
+verdict: it pools every case, so read the report for the weakest one.
+
+shields.io fetches the JSON itself, so publish it at a public URL: commit it to
+a public repository, a gist, or GitHub Pages. For example, in a nightly job on
+the default branch, a one-arm run gives a pass-rate badge:
+
+```sh
+seatrial run --n 10 --max-cost-usd 5 || true
+seatrial report latest --format badge > .seatrial/badge.json
+```
+
+After a `compare` or `check`, the same command gives that comparison's verdict.
+
+Then add the badge to the README, with the raw URL of that file:
+
+```markdown
+![agent setup](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/main/.seatrial/badge.json)
+```
+
+Override the label with shields.io's own query parameter, such as
+`&label=skills`.
+
+### Shareable HTML page
+
+`--format html` prints one self-contained page: inline CSS, no scripts, no
+fonts or images to load, and no local paths. It works offline, as a CI
+artifact, or on any static host.
+
+```sh
+seatrial report latest --format html > seatrial-report.html
+```
+
+The page holds, in order:
+
+1. The headline, with a color bar for the outcome and one chip per verdict count.
+2. The run: project, run name, arms, hosts, models, trials per side, and cost.
+3. The results table. Each arm shows its primary pass count with the 95%
+   Wilson interval, drawn as a bar on a 0-100% scale, so overlapping intervals
+   are visible at a glance. The head arm carries the effect with its Newcombe
+   interval and the verdict.
+4. The reading of every verdict: evidence, p-value, and, when the run was too
+   small, how many trials would decide it.
+5. Pooled skill verdicts and run notes (invalid trials, model changes, noise
+   floor, correction, sequential stops), when the run has them.
+6. A short guide to reading each column, linking to
+   [Statistics](statistics.md#how-to-read-a-result).
+
+The page follows the reader's light or dark setting. To embed the report in
+another site, take the `<style>` block and the `<article class="seatrial-report">`
+element that follows it: every CSS rule is scoped to `.seatrial-report`, so it
+neither leaks into nor inherits from the host page's classes. To restyle it,
+override the `--sr-` custom properties, such as `--sr-accent` or `--sr-font`, on
+`.seatrial-report`. Set `data-theme="light"` or `data-theme="dark"` on the
+article to fix the theme. The article carries `data-status` (the badge's
+outcome, such as `regressed` or `pass-rate`) and `data-badge` (its message);
+each table row carries `data-case`, `data-host`, `data-arm`, and, on the head
+arm, `data-verdict`, so a host page can filter or highlight rows with CSS alone.
 
 ## Host CLIs in CI
 

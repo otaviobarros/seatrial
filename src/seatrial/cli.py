@@ -109,8 +109,9 @@ def add_correction(parser, default='none'):
 
 def add_format(parser):
     parser.add_argument('--format', choices=report.FORMATS, default='table',
-                        help='Summary text: an aligned table, a Markdown table, or comment Markdown for a pull '
-                             'request or job summary')
+                        help='Summary text: an aligned table, a Markdown table, comment Markdown for a pull '
+                             'request or job summary, badge JSON for a shields.io endpoint badge, or a '
+                             'self-contained HTML page to share')
     parser.add_argument('--summary-file', metavar='PATH',
                         help='Also append the comment Markdown to PATH, such as a CI job summary file; works with '
                              'any --format and with --json')

@@ -824,6 +824,20 @@ class InitBaselineTests(unittest.TestCase):
                                 ['path']) / 'records.jsonl').read_text().splitlines()
                 self.assertEqual(len(records), 2)
 
+    def test_init_baseline_on_a_terminal_does_not_ask_after_the_pilot(self):
+        root = git_project(self.tmp / 'unasked', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        with mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'}), \
+                mock.patch.object(cli.ui, 'interactive', return_value=True), \
+                mock.patch.object(cli.ui, 'confirm') as confirm:
+            code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--force', '--no-example',
+                                  '--host', 'claude', '--baseline')
+        self.assertEqual(code, 0, out + err)
+        confirm.assert_not_called()
+        self.assertIn('Pilot:', out)
+        self.assertIn('No sign that your agent setup hurt', out)
+
     def test_the_pilot_stops_when_its_projection_exceeds_the_cap(self):
         root = git_project(self.tmp / 'capped', {'AGENTS.md': '# Rules\n'})
         self.init(root, '--yes', '--host', 'claude')

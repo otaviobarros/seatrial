@@ -345,12 +345,12 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
         started['arm_hosts'] = {arm: list(found) for arm, found in arm_hosts.items()}
     (work / 'run.json').write_text(json.dumps(started, indent=2) + '\n')
     stop, records, lock = threading.Event(), [], threading.Lock()
-    deadline = time.monotonic() + options['max_minutes'] * 60
+    deadline = [time.monotonic() + options['max_minutes'] * 60]
     out = work / 'records.jsonl'
     spent = [0.0]
 
     def worker(job):
-        if stop.is_set() or time.monotonic() + trial_timeout(job['case'], context) > deadline:
+        if stop.is_set() or time.monotonic() + trial_timeout(job['case'], context) > deadline[0]:
             return
         if options['max_cost_usd'] is not None and spent[0] >= options['max_cost_usd']:
             stop.set()
@@ -397,17 +397,29 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     def save_looks(progress):  # An interrupted run keeps its stops for regrade.
         (work / 'run.json').write_text(json.dumps({**started, 'sequential': progress}, indent=2) + '\n')
 
+    pilot = options.get('pilot')
+    if pilot is not None:
+        def paused(found, decide=pilot):  # Time spent deciding, at a prompt, is not trial time.
+            began = time.monotonic()
+            try:
+                return decide(found)
+            finally:
+                deadline[0] += time.monotonic() - began
+        pilot = paused
+
     looks = options.get('looks')
     sequential, declined = None, []
     if looks:
         sequential = run_sequential(cases, hosts, arms, looks, records, run_jobs, stop,
                                     options.get('correction') or 'none', on_look=save_looks,
-                                    pilot=options.get('pilot'), declined=declined)
+                                    pilot=pilot, declined=declined)
     else:
         run_jobs(jobs)
     meta = {**started, 'finished': len(records), 'stopped_early': stop.is_set() or len(records) < submitted[0]}
     if declined:
-        meta['pilot_declined'] = True
+        meta['pilot_only'] = True  # Only pilot trials ran: they judge nothing.
+        if 'declined' in declined:
+            meta['pilot_declined'] = True
     if sequential:
         meta['sequential'] = sequential
         meta['scheduled'] = submitted[0]  # The trials the looks asked for; the plan was only a maximum.
@@ -430,8 +442,8 @@ def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correctio
     run without judging it; those cases keep stopped_at None. on_look(result) receives the
     result so far after each judged look. With pilot, a callable, the first look starts with
     pilot_jobs(): pilot(records) then returns True to go on or False to stop, and a stop appends
-    True to `declined`. The pilot's trials belong to the first look, so the looks, and the
-    statistics, stay the same."""
+    'declined' to `declined`; a pilot that did not run in full appends 'incomplete'. The pilot's
+    trials belong to the first look, so the looks, and the statistics, stay the same."""
     from seatrial import stats
     by_id = {case.id: case for case in cases}
     pending = {(job['case'].id, job['host']) for job in schedule(cases, hosts, arms, looks[0])}
@@ -458,11 +470,13 @@ def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correctio
             first = pilot_jobs(batch)
             run_jobs(first)
             if stop.is_set() or len(records) - before < len(first):
+                if declined is not None:
+                    declined.append('incomplete')
                 break
             if not pilot(list(records)):
                 stop.set()
                 if declined is not None:
-                    declined.append(True)
+                    declined.append('declined')
                 break
             batch = [job for job in batch if not any(job is other for other in first)]
             before = len(records)

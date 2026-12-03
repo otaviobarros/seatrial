@@ -154,7 +154,8 @@ their models, the most trials the sequential compare can run, and a cost
 estimate from the median trial cost of past runs. A new install has no past
 runs, so the baseline starts with a pilot: one trial per arm and host. It
 prints what they cost and the projected total, asks before the rest on a
-terminal, and stops there when the projection is above `--max-cost-usd`. The
+terminal (unless you passed `--baseline` or `--yes`), and stops there when the
+projection is above `--max-cost-usd`, which counts the hosts that report a cost. The
 pilot trials are the first trials of the first look, so nothing is spent twice
 and the statistics do not change. On a terminal `init` asks before the pilot
 too; `--baseline` runs it without asking, `--no-baseline` skips it, and

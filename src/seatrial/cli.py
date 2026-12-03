@@ -3,6 +3,7 @@
   seatrial                      interactive mode on a terminal
   seatrial init                 take stock of the agent setup, write seatrial.toml, offer a baseline
   seatrial init --example NAME  copy an example project: instructions, mcp, model-upgrade, skill
+  seatrial status               where the project is in the journey, and the command to run next
   seatrial doctor               check the configuration, cases, and host CLIs
   seatrial list [selectors]     list cases
   seatrial check                what this branch changed: affected cases, base against working tree, verdict
@@ -33,7 +34,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, report, runner, setup, stats, status, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS, reads_instructions
@@ -41,7 +42,7 @@ from seatrial.workspace import NONE, WORKTREE
 
 # Exit codes. Agents and CI can branch on them.
 EXIT = {'ok': 0, 'failed': 1, 'usage': 2, 'config': 3, 'regressed': 4, 'no_cases': 5, 'drifted': 6}
-NEEDS_CONFIG = {'doctor': False, 'init': False, 'schema': False}
+NEEDS_CONFIG = {'doctor': False, 'init': False, 'schema': False, 'status': False}
 
 
 class Parser(argparse.ArgumentParser):
@@ -157,6 +158,9 @@ def build_parser():
     init.add_argument('--max-cost-usd', type=float, default=None,
                       help='Stop the baseline once host-reported cost reaches this total')
     add_json(init)
+    state = commands.add_parser('status', help='Where this project is: no config, no cases, no baseline, a change '
+                                'to check, a stale baseline, or up to date; and the command to run next. No model calls')
+    add_json(state)
     doctor = commands.add_parser('doctor', help='Check the configuration, cases, and host CLIs')
     doctor.add_argument('--no-probe', action='store_true', help='Skip host CLI version calls')
     add_json(doctor)
@@ -1282,6 +1286,16 @@ def command_schema(parser, args):
     return EXIT['ok']
 
 
+def command_status(parser, args):
+    """Report the journey state and the next command; never spends quota."""
+    found = status.read(config.active())
+    lines = [f"state: {found['state']}" if found.get('state') else ui.bad(found.get('error', '')), found['next']]
+    if found.get('next_command'):
+        lines.append(f"next: {found['next_command']}")
+    emit(args, found, '\n'.join(lines))
+    return EXIT['ok'] if found['ok'] else EXIT['config']
+
+
 def command_init(parser, args):
     root = (args.config.parent if args.config else Path.cwd())
     if args.example:
@@ -1562,14 +1576,14 @@ def main(argv=None):
             return EXIT['usage']
         from seatrial import interactive
         return interactive.main(args.config)
-    if args.command == 'doctor' and (args.config or config.find()):
+    if args.command in ('doctor', 'status') and (args.config or config.find()):
         load_config(parser, args)
     elif NEEDS_CONFIG.get(args.command, True) and not load_config(parser, args):
         return EXIT['config']
     handlers = {'init': command_init, 'doctor': command_doctor, 'list': command_list,
                 'check': command_check, 'check-case': command_check_case, 'new-case': command_new_case, 'runs': command_runs,
                 'report': command_report, 'regrade': command_regrade, 'hosts': command_hosts, 'schema': command_schema,
-                'trend': command_trend}
+                'trend': command_trend, 'status': command_status}
     if args.command in handlers:
         return handlers[args.command](parser, args)
     if args.command == 'run':

@@ -215,6 +215,31 @@ without the skills. Arms that differ in more than one of these give a verdict on
 the combination, not on either change. [Configuration](configuration.md#arms)
 has the keys.
 
+## Where to start
+
+`seatrial status --json` says where the project is and what to run next, with no
+model calls and no case code. Run it first in every task. It prints `{ok, state,
+next, next_command}` plus what it read: `config`, `cases` (the project's own
+cases, without held-out cases and the smoke case `init` writes), `baseline`
+(the newest run that graded arm `current`: `run_dir`, `date`, `commit`,
+`stopped_early`, or `null`), and `change` (`base_ref`, `base`, `changed`
+phrases, and the `cases` the change reaches, or `error` when there is no base
+branch). The first state that holds wins:
+
+| `state` | Meaning | `next_command` |
+|---|---|---|
+| `no_config` | No `seatrial.toml` here or above | `seatrial init --json` |
+| `no_cases` | No case besides the smoke case | `seatrial new-case --from-commit HEAD --no-model --json` |
+| `no_baseline` | Arms `current` and `no-setup` exist, and no run graded them | the baseline compare with `--dry-run` |
+| `change_to_check` | The branch changed the agent setup against its base | `seatrial check --base REF --dry-run --json` |
+| `stale_baseline` | The setup changed since the newest baseline run | the baseline compare with `--dry-run` |
+| `up_to_date` | Nothing to run | `null` |
+
+A `next_command` that spends quota is always a dry run: show its plan and
+cost, ask, then run it without `--dry-run`. A project without the baseline arms
+skips the two baseline states. Exit 3 with `ok: false` means the cases cannot
+be read; `next_command` is then `seatrial doctor --json`.
+
 ## Procedure
 
 1. Run `seatrial doctor --json`. On exit 3, report each check whose `level` is

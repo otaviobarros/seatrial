@@ -238,6 +238,12 @@ def build_parser():
                       help="Model for one host on the head arm; overrides the arm's model and --model; repeatable")
     pair.add_argument('--sequential', action='store_true',
                       help='Run trials in batches and stop each case once its verdict is clear')
+    # init --baseline or --yes already has the user's go-ahead: its compare never asks after the pilot.
+    pair.add_argument('--no-prompt', action='store_true', help=argparse.SUPPRESS)
+    pair.add_argument('--pilot', action='store_true',
+                      help='With --sequential: run one trial per arm and host first, project the cost of the whole '
+                           'plan from what they cost, and stop there when it exceeds --max-cost-usd; on a terminal, '
+                           'ask before the rest. The pilot trials count toward the first look')
     pair.add_argument('--looks', default=None, metavar='N,N,...',
                       help='Trials per revision at each check, increasing; the last is the maximum '
                            '(default: every 5 trials up to --n)')
@@ -605,6 +611,8 @@ def resolve_options(parser, args):
 
 def parse_looks(parser, args, values):
     """The sequential looks, or None for a fixed-n run. The last look becomes --n."""
+    if getattr(args, 'pilot', False) and not getattr(args, 'sequential', False):
+        parser.error('--pilot needs --sequential: its trials start the first look')
     if not getattr(args, 'sequential', False):
         if getattr(args, 'looks', None):
             parser.error('--looks needs --sequential')
@@ -750,6 +758,8 @@ def command_trials(parser, args, values, setups=None):
                'jobs': values['jobs'], 'max_minutes': values['max_minutes'], 'max_cost_usd': args.max_cost_usd,
                'budget_usd': args.budget_usd, 'trigger': args.trigger, 'correction': args.correction,
                'looks': values['looks'], 'arm_hosts': arm_hosts, 'invocation': invocation(args, values)}
+    if getattr(args, 'pilot', False):
+        options['pilot'] = pilot_decision(args, jobs)
     if not args.json:
         print(ui.banner('seatrial', f'{len(jobs)} trials' + (' at most' if values['looks'] else '') +
                         f' on {", ".join(hosts)}'), file=chatter(args))
@@ -757,7 +767,73 @@ def command_trials(parser, args, values, setups=None):
         meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args), setups=setups)
     except SystemExit as error:
         return report_error(str(error), 'failed')
+    if meta.get('pilot_only'):
+        # A pilot of one trial per arm judges nothing; keep it out of the trend history.
+        code = publish(args, meta, records, chosen, work)
+        return EXIT['ok'] if meta.get('pilot_declined') else code
     return publish(args, meta, records, chosen, work, command=args.command)
+
+
+def trial_tokens(usage):
+    """The tokens a trial used. Codex counts cached input in input_tokens and reasoning in
+    output_tokens, so those two are the total when present; else every top-level token count."""
+    if any(key in usage for key in ('input_tokens', 'output_tokens')):
+        keys = ('input_tokens', 'output_tokens')
+    else:
+        keys = [key for key in usage if 'token' in key]
+    return sum(usage[key] for key in keys
+               if isinstance(usage.get(key), (int, float)) and not isinstance(usage.get(key), bool))
+
+
+def pilot_projection(records, jobs):
+    """{host: {trials, planned, cost_usd, per_trial_usd, projected_usd, tokens_per_trial}} from the pilot.
+
+    per_trial_usd is the mean host-reported cost of the host's pilot trials, or None when the host
+    reports none; projected_usd is that times the trials the plan can run on the host."""
+    found = {}
+    for host in dict.fromkeys(job['host'] for job in jobs):
+        mine = [r for r in records if r['host'] == host]
+        costs = [r['cost_usd'] for r in mine if isinstance(r.get('cost_usd'), (int, float))]
+        tokens = [trial_tokens(r['usage']) for r in mine if isinstance(r.get('usage'), dict)]
+        planned = sum(1 for job in jobs if job['host'] == host)
+        per_trial = sum(costs) / len(costs) if costs else None
+        found[host] = {'trials': len(mine), 'planned': planned, 'cost_usd': round(sum(costs), 4) if costs else None,
+                       'per_trial_usd': per_trial, 'projected_usd': round(per_trial * planned, 2) if costs else None,
+                       'tokens_per_trial': round(sum(tokens) / len(tokens)) if tokens and any(tokens) else None}
+    return found
+
+
+def pilot_decision(args, jobs):
+    """The runner's pilot callback: print what the pilot cost and what the plan would, and decide.
+
+    Stop when the projection exceeds --max-cost-usd; on a terminal, ask; otherwise go on."""
+    stream = sys.stderr if args.json else chatter(args)
+
+    def decide(records):
+        found = pilot_projection(records, jobs)
+        lines = ['', ui.style('Pilot:', 'bold')]
+        for host, row in found.items():
+            if row['per_trial_usd'] is not None:
+                lines.append(ui.info(f"{host}: {row['trials']} trials cost {row['cost_usd']:.4f} USD, "
+                                     f"{row['per_trial_usd']:.4f} each; the {row['planned']} planned trials would cost "
+                                     f"at most about {row['projected_usd']:.2f} USD"))
+            else:
+                tokens = f", about {row['tokens_per_trial']:,} tokens each" if row['tokens_per_trial'] else ''
+                lines.append(ui.info(f"{host}: {row['trials']} trials, no cost reported{tokens}; the plan runs "
+                                     f"at most {row['planned']}"))
+        total = sum(row['projected_usd'] for row in found.values() if row['projected_usd'] is not None)
+        print('\n'.join(lines), file=stream, flush=True)
+        if args.max_cost_usd is not None and total > args.max_cost_usd:
+            print(ui.warn(f'the projection, {total:.2f} USD, is above --max-cost-usd {args.max_cost_usd:g}; '
+                          'stopping after the pilot'), file=stream)
+            return False
+        if ui.interactive() and not args.json and not getattr(args, 'no_prompt', False):
+            go = ui.confirm('Run the rest? It stops early when the verdict is clear.', True)
+            if not go:
+                print(ui.info('Stopped after the pilot.'), file=stream)
+            return go
+        return True
+    return decide
 
 
 def invocation(args, values):
@@ -1404,7 +1480,7 @@ def command_init(parser, args):
     print('\n'.join(init_lines(result, root)))
     print('\n'.join(baseline_lines(plan)))
     run = plan['ready'] and not args.no_baseline and (
-        args.baseline or (prompt and ui.confirm('Grade the baseline now? It calls the host CLIs and spends quota.',
+        args.baseline or (prompt and ui.confirm('Grade the baseline now? A pilot runs first; you can stop after it.',
                                                 False)))
     if not run:
         steps = ['  seatrial doctor', '  seatrial check-case']
@@ -1420,6 +1496,7 @@ def command_init(parser, args):
         return EXIT['config'] if args.baseline else EXIT['ok']
     argv = ['--config', result['config'], *(['--no-color'] if args.no_color else []),
             *setup.baseline_args(plan['looks'], plan['cases'], plan['hosts']),
+            *([] if prompt and not args.baseline else ['--no-prompt']),
             *(['--max-cost-usd', str(args.max_cost_usd)] if args.max_cost_usd is not None else [])]
     print('', flush=True)
     return main(argv)
@@ -1596,8 +1673,11 @@ def baseline_lines(plan):
                              + (f"; {', '.join(unknown)} not counted: no past run on its model reported a cost"
                                 if unknown else '')))
     else:
-        lines.append(ui.info('cost: unknown, since no past run on these models reported a cost; --max-cost-usd '
-                             'caps the hosts that report one'))
+        lines.append(ui.info('cost: no past run on these models reported a cost'))
+    pilot = 2 * len(plan['hosts'])
+    lines.append(ui.info(f'pilot: {pilot} trials (one per arm and host) run first; then seatrial shows what they cost '
+                         'and the projected total, and on a terminal asks before the rest. --max-cost-usd stops it '
+                         'there when the projection is higher; it counts only the hosts that report a cost'))
     return lines
 
 

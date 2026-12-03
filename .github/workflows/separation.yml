@@ -1,0 +1,51 @@
+name: Skill and case separation
+
+# A pull request that changes the skill and its eval cases (or the pre-registration) at once
+# can tune one to the other, and its verdict would not mean anything. This check fails such a
+# pull request. Split it in two, or, when the change is deliberate and reviewed, add the label
+# `skill-and-cases-approved` with a written reason in the description.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: separation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  separation:
+    name: Skill and cases change apart
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the pull request with history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fail when skills/ and evals/cases/ both change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'skill-and-cases-approved') }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          skills=$(printf '%s\n' "$changed" | grep -E '^skills/' || true)
+          cases=$(printf '%s\n' "$changed" | grep -E '^evals/(cases/|preregistration\.json$)' || true)
+          if [ -z "$skills" ] || [ -z "$cases" ]; then
+            echo "The skill and the cases change apart."
+            exit 0
+          fi
+          printf 'Skill files:\n%s\n\nCase files:\n%s\n' "$skills" "$cases"
+          if [ "$APPROVED" = true ]; then
+            echo "::warning::This pull request changes the skill and its cases together; the label skill-and-cases-approved allows it."
+            exit 0
+          fi
+          echo "::error::This pull request changes skills/ and evals/cases/ together, so the eval could be tuned to the skill or the skill to the eval. Split it, or add the label skill-and-cases-approved with a written reason."
+          exit 1

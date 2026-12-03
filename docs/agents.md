@@ -48,13 +48,15 @@ from the verdicts below without changing them, and `next_command`, the exact
 seatrial command that carries out `next`. `next_command` repeats the run (the
 same `check`, `compare`, or `run`, with the same arms, cases, hosts, and the
 flags that shape a trial), narrowed to the open cases and raised to the trials
-they need when `next` asks for more trials. A `check` rerun is not narrowed:
-`check` takes no `--case` and picks its cases from the change again. After a
-noisy A/A run, `next_command` is the `check-case` to run once the graders or
-fixtures are tightened. It is `null` when the next step is not a seatrial
-command (keep the change) or needs more trials than `[limits] max_n` allows;
-then report `next` and ask before raising the limit. Run it only after doing
-what `next` says first, such as fixing a regression or tightening a grader. `report --json` has the headline too. `summary.invocation` records
+they need when `next` asks for more trials; a sequential `compare` reruns for
+more trials at a fixed n, as `next` says. `check` has no case selector, so its
+rerun repeats every case it compared, not only the open ones. After a noisy A/A
+run, `next_command` is the `check-case` to run once the graders or fixtures are
+tightened. It is `null` when the next step is not a seatrial command (keep the
+change) or needs more trials than `[limits] max_n` allows; then report `next`
+and ask before raising the limit. Run it only after doing what `next` says
+first, such as fixing a regression or tightening a grader. `report --json` has
+the headline too. `summary.invocation` records
 how the run was started (`command`, and `base_ref` and `hosts` for `check`,
 else `flags` and `sequential`); runs from before it existed rebuild the command
 from `summary.arms` and `summary.setups`. `summary` is

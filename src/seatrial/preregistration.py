@@ -39,8 +39,7 @@ def build(cases, claims, plan, note=None, previous=None, reason=None, today=None
                            'before': {'cases': {c: before[c] for c in changed if c in before},
                                       'plan': previous.get('plan') if changed_plan else None,
                                       'note': previous.get('note')}})
-        if note is None:  # An amendment without --note keeps the written expectation.
-            note = previous.get('note')
+    note = note if note is not None else (previous or {}).get('note')  # An amendment keeps the expectation.
     return {'schema': SCHEMA, 'locked_at': (previous or {}).get('locked_at') or today, 'note': note,
             'plan': plan, 'cases': locked, 'amendments': amendments}
 

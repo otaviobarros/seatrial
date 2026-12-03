@@ -157,7 +157,10 @@ def grade(project, evidence):
 `cli_ran(evidence, name, pattern=None, exit=0)` matches `pattern` against the
 shell-joined arguments; `cli_calls(evidence, name, pattern=None)` returns the
 calls. Without `cli` in case.toml no call is logged and `cli_ran` fails, with a
-note that says so. An agent can still call the real command by its full path,
+note that says so. The wrappers are first on `PATH` for the host CLI too, so a
+command the host runs for itself, such as `git status` with `cli = ["git"]`, is
+logged as well; prefer `cli` for commands only the agent calls, and match a
+`pattern` that only the agent's calls fit. An agent can still call the real command by its full path,
 so pair `cli_ran` with a check that the expected files or output exist when
 that matters. Listing `cli` adds `shims.py` to the case identity.
 

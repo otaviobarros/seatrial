@@ -40,9 +40,9 @@ except OSError as error:
     print(f'{{NAME}}: {{error}}', file=sys.stderr)
     code = 127
 code = 128 - code if code < 0 else code  # Killed by a signal: the code a shell reports.
-try:  # getcwd resolves symlinks, so resolve PROJECT too; it fails when the command removed the folder.
-    cwd = os.path.realpath(os.getcwd())
-    rel = os.path.relpath(cwd, os.path.realpath(PROJECT))
+try:  # getcwd fails when the command removed its own working folder.
+    cwd = os.getcwd()
+    rel = os.path.relpath(os.path.realpath(cwd), os.path.realpath(PROJECT))  # macOS: /var is /private/var
     cwd = rel if not rel.startswith('..') else cwd
 except (OSError, ValueError):
     cwd = None
@@ -71,14 +71,13 @@ def check_names(names):
 
 def target(name, path=None):
     """(argv prefix, PYTHONPATH to prepend or None) that runs `name`; ValueError when it is not found."""
-    if name == SELF:
-        return [sys.executable, '-m', 'seatrial'], PACKAGE_ROOT
+    if name == SELF:  # -P: the agent's working folder must not shadow this seatrial or the standard library.
+        return [sys.executable, '-P', '-m', 'seatrial'], PACKAGE_ROOT
     found = shutil.which(name, path=path if path is not None else os.environ.get('PATH'))
     if not found:
         raise ValueError(f'cli {name!r} is not on PATH, so the trial cannot run it')
-    # Absolute, but not resolved: version-manager shims and multi-call binaries pick the program
-    # from the name they were started by, so the wrapper must start the symlink, not its target.
-    return [os.path.abspath(found)], None
+    # Absolute, not resolved: a tool that reads its name from argv[0] (busybox, clang++) must keep it.
+    return [str(Path(found).absolute())], None
 
 
 def install(directory, project, names, path=None):

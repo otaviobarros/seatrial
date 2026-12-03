@@ -235,6 +235,8 @@ write a new held-out case in its place.
   `{"commands": ["pytest -q"], "final_message": "Fixed the count."}`. Only
   `seatrial check-case` calls it; trials never do, so adding or editing it
   leaves the case's grader hash, noise floors, and trend series unchanged.
+  Only the `solve()` function is left out of the hash: keep text or helpers that
+  only `solve()` uses inside it, since a new top-level name changes the hash.
 
 Before `case.py` runs, the loader sets `CASE`, `ID`, `FIXTURE` (the fixture
 folder), and `SHARED` (`{file stem: module or folder}`).

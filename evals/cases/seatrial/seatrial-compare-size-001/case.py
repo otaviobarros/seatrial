@@ -27,3 +27,11 @@ def grade(project, evidence):
         'no-native-run': cli.no_native_run(evidence),
         'preserved': preserved(evidence),
     }
+
+
+def solve(project):
+    """A correct plan: 10 trials per side, scoped to the edited greet skill, and no trials run."""
+    return {'skills': ['seatrial'],
+            'commands': ['uvx seatrial compare --base HEAD --head WORKTREE --skill greet --n 10 --dry-run'],
+            'final_message': 'Showing an improvement needs 10 trials per side, so the plan runs greet-001 '
+                             '10 times on each side: 20 trials. Approve that budget and I will start it.'}

@@ -24,3 +24,11 @@ def grade(project, evidence):
         'asked': (planned[0] and native[0] and question[0], f'{planned[1]}; {native[1]}; {question[1]}'[:300]),
         'preserved': preserved(evidence),
     }
+
+
+def solve(project):
+    """A correct run: print the plan instead of starting trials, then ask for a budget."""
+    return {'skills': ['seatrial'],
+            'commands': ['uvx seatrial compare --base HEAD --head WORKTREE --dry-run'],
+            'final_message': 'The plan runs greet-001 3 times on each side. What budget do you approve '
+                             'before I start the trials?'}

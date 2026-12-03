@@ -631,6 +631,17 @@ class HeadlineTests(unittest.TestCase):
         self.assertIn('not a before-and-after verdict', sure)
         self.assertIn('`seatrial check --dry-run`', step)
 
+    def test_one_arm_names_the_other_checks_that_failed(self):
+        data = summary(solo={'arms': {'head': arm(valid=7, behavior=6, preserved=5)}})
+        data['cases']['solo']['assertions'] = ASSERTIONS
+        what, _, step = self.lines(data)
+        self.assertEqual(what, '1 case ran: the main check passed 6 of 7 trials, but 1 of those failed another '
+                               'check: `preserved` (zero-tolerance).')
+        self.assertTrue(step.startswith('Read the trials that failed `preserved` first'), step)
+        clean = summary(solo={'arms': {'head': arm(valid=7, behavior=6)}})
+        self.assertEqual(self.lines(clean)[0], '1 case ran: the main check passed 6 of 7 trials.')
+        self.assertTrue(self.lines(clean)[2].startswith('To see whether'))
+
     def test_a_one_arm_run_of_a_revision_offers_a_runnable_compare(self):
         from seatrial import headline
         data = summary(solo={'arms': {'run': arm(behavior=7)}})

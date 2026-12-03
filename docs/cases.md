@@ -132,7 +132,12 @@ Before the agent starts, each name gets a wrapper in a `bin` folder in the trial
 directory, outside the project, first on the trial's `PATH`. The wrapper runs
 the command and appends each call to a log in the project's `.scratch` folder,
 which every host's sandbox lets a trial write and which `source_changes` leaves
-out. The runner copies the log into evidence `cli_calls`, in call order, as
+out. The runner creates the log before the agent starts and keeps a hard link
+to it in the trial directory, so an agent that deletes `.scratch` to tidy up
+does not erase the calls it already made; a call after the deletion starts a
+new log, read after the kept one. If the agent deletes `.scratch` a second
+time, the calls in that second log are lost. The runner copies the log into
+evidence `cli_calls`, in call order, as
 `{"name", "args", "cwd", "exit"}`: `cwd` is relative to the project when inside
 it, and `exit` is the code a shell reports (128 + N for signal N). The log does
 not depend on how a host reports shell results, so a case grades the same on

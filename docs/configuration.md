@@ -159,7 +159,8 @@ seatrial run --model claude=claude-sonnet-5-5,claude-haiku-5-5 --dry-run
 Each model becomes an arm keyed by its name, which runs only on its own host,
 and trials alternate across the models as they do across arms. `--max-runs` and
 `--max-cost-usd` count the whole plan, and `--dry-run` prints the trial count
-per model. `summary.arm_hosts` lists the hosts of each arm. A run on a named arm
+per model. `--max-cost-usd` counts only host-reported cost: a host that reports
+none never reaches the cap, even a cap of 0. `summary.arm_hosts` lists the hosts of each arm. A run on a named arm
 cannot list models for a host whose model the arm sets.
 
 `--base`, `--head`, and `--rev` also take a bare revision, which builds an

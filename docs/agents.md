@@ -307,7 +307,9 @@ A file that cannot be read also exits 3, with `{ok: false, error}`.
    plan with exit 2 and names the case.
 5. Run with an explicit budget: `--n`, `--max-runs`, `--max-minutes`, and
    `--max-cost-usd`. Native calls spend the user's quota; run them only within
-   the user's authorization.
+   the user's authorization. A host that reports no cost counts as spending
+   nothing, so `--max-cost-usd 0` runs it: keep the cap the user asked for.
+   When the cap stops a run, `summary.stopped_by` is `max_cost_usd`.
 6. Read `summary.cases.<id>.hosts.<host>` for each case. Quote verdicts with
    their pass counts and intervals from `interpretation`, and report invalid
    statuses separately from failures. When `underpowered` is true, report the

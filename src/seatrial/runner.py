@@ -180,6 +180,41 @@ def build_prompt(host, skill, request, plugin, trigger):
     return host.invocation(skill) + '\n' + request
 
 
+# Here, not in shims.py: shims.py is part of the grader hash of every case with `cli`, so a change to
+# it would change the identity of those cases.
+KEPT_CLI_LOG = 'kept-cli-log'  # In the trial folder, outside the project.
+
+
+def keep_cli_log(directory, project):
+    """Create the `cli` log before the agent starts, with a hard link to it outside the project.
+
+    An agent can delete `.scratch` to tidy up (a Codex trial did), which removed every logged call and
+    failed graders that need exit statuses. Deleting the project's name for the file leaves the link,
+    and the calls logged until then. A file system without hard links keeps only the project's name."""
+    log, kept = project / shims.LOG, directory / KEPT_CLI_LOG / shims.LOG
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.touch()
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(log, kept)
+    except OSError:
+        pass
+
+
+def cli_calls(directory, project):
+    """The trial's `cli` calls in order: the kept log, then the project's log when the agent removed the
+    first one and a later call started a new one."""
+    kept_root = directory / KEPT_CLI_LOG
+    log, kept = project / shims.LOG, kept_root / shims.LOG
+    if not kept.is_file():
+        return shims.collect(project)
+    try:
+        replaced = log.is_file() and not os.path.samefile(log, kept)
+    except OSError:
+        replaced = False
+    return shims.collect(kept_root) + (shims.collect(project) if replaced else [])
+
+
 def run_trial(job, context):
     case, host, arm = job['case'], context['adapters'][job['host']], job['arm']
     directory = context['work'] / 'trials' / secrets.token_hex(4)  # Neutral, agent-visible path.
@@ -211,10 +246,11 @@ def run_trial(job, context):
         environment = host.environment(trial, os.environ)
         if case.cli:  # After the manifests: the wrappers live outside the project, the log in its scratch folder.
             environment = shims.on_path(environment, shims.install(directory, project, case.cli))
+            keep_cli_log(directory, project)
         process = launch(host.command(trial), project, environment, trial.trace, trial.stderr, trial.timeout)
         evidence = stub_mcp.attach(trial, host.collect(trial))
         if case.cli:
-            evidence['cli_calls'] = shims.collect(project)
+            evidence['cli_calls'] = cli_calls(directory, project)
     finally:
         record.update(host.release(trial, context['lock']))
     problems = validate_evidence(evidence)
@@ -358,12 +394,15 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     stop, records, lock = threading.Event(), [], threading.Lock()
     deadline = [time.monotonic() + options['max_minutes'] * 60]
     out = work / 'records.jsonl'
-    spent = [0.0]
+    spent, capped = [0.0], threading.Event()
 
     def worker(job):
         if stop.is_set() or time.monotonic() + trial_timeout(job['case'], context) > deadline[0]:
             return
-        if options['max_cost_usd'] is not None and spent[0] >= options['max_cost_usd']:
+        # Reaching the cap needs a reported cost: a host that reports none (spent stays 0) runs even under a
+        # cap of 0, since nothing it does is counted.
+        if options['max_cost_usd'] is not None and spent[0] > 0 and spent[0] >= options['max_cost_usd']:
+            capped.set()
             stop.set()
             return
         try:
@@ -427,6 +466,8 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     else:
         run_jobs(jobs)
     meta = {**started, 'finished': len(records), 'stopped_early': stop.is_set() or len(records) < submitted[0]}
+    if capped.is_set():  # Present only then, so a run without it keeps its summary shape.
+        meta['stopped_by'] = 'max_cost_usd'
     if declined:
         meta['pilot_only'] = True  # Only pilot trials ran: they judge nothing.
         if 'declined' in declined:

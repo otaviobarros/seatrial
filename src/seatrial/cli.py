@@ -96,7 +96,8 @@ def add_run_options(parser):
     parser.add_argument('--max-runs', type=int, default=None, help='Refuse plans with more trials')
     parser.add_argument('--max-minutes', type=int, default=None, help='Stop scheduling after this')
     parser.add_argument('--max-cost-usd', type=float, default=None,
-                        help='Stop scheduling once host-reported cost reaches this total')
+                        help='Stop scheduling once host-reported cost reaches this total; trials on a host '
+                             'that reports no cost spend nothing, so even a cap of 0 lets them run')
     parser.add_argument('--budget-usd', type=float, default=None,
                         help='Per-trial spend cap, for hosts that support one (Claude)')
     parser.add_argument('--dry-run', action='store_true', help='Print the trial plan; make no native calls')
@@ -180,7 +181,8 @@ def build_parser():
                               f'(default {check.LOOKS[-1]}, capped at max_n)')
     verdict.add_argument('--max-runs', type=int, default=None, help='Refuse plans with more trials')
     verdict.add_argument('--max-cost-usd', type=float, default=None,
-                         help='Stop scheduling once host-reported cost reaches this total')
+                         help='Stop scheduling once host-reported cost reaches this total; trials on a host '
+                             'that reports no cost spend nothing, so even a cap of 0 lets them run')
     verdict.add_argument('--dry-run', action='store_true', help='Print what changed and the trial plan; make no '
                                                                 'native calls')
     add_format(verdict)
@@ -618,6 +620,8 @@ def resolve_options(parser, args):
     for name, value, cap in checks:
         if not 1 <= value <= cap:
             parser.error(f'--{name} must be between 1 and {cap} (limits in {config.FILENAME})')
+    if getattr(args, 'max_cost_usd', None) is not None and args.max_cost_usd < 0:
+        parser.error('--max-cost-usd must be 0 or more')
     return values
 
 

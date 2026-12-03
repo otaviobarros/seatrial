@@ -8,6 +8,7 @@
   seatrial check                what this branch changed: affected cases, base against working tree, verdict
   seatrial check-case [selectors] check case graders; no model calls
   seatrial new-case --skill S --id NAME-001
+  seatrial new-case --from-commit REV   draft a case from a commit and the tests it added
   seatrial run [--rev REV] [selectors] [options]
   seatrial compare --base REV [--head REV] [selectors] [options]
   seatrial compare --base REV --head REV --base-model HOST=MODEL --head-model HOST=MODEL
@@ -179,10 +180,24 @@ def build_parser():
                                    'project must fail, solve() must pass')
     add_selectors(checking)
     add_json(checking)
-    new = commands.add_parser('new-case', help='Create a case skeleton')
-    new.add_argument('--skill')
+    new = commands.add_parser('new-case', help='Create a case skeleton, or draft a case from a real commit')
+    new.add_argument('--skill', help='Skill folder of the case; with --from-commit, default: agent')
     new.add_argument('--id')
     new.add_argument('--summary')
+    new.add_argument('--from-commit', metavar='REV',
+                     help="Draft a case from this commit: the repository at its parent, the commit message as "
+                          "the request, and the commit's tests as the grader")
+    new.add_argument('--tests', action='append', default=[], metavar='PATH',
+                     help='With --from-commit: a test file the commit added or changed; repeatable '
+                          '(default: every one it touched)')
+    new.add_argument('--draft-host', metavar='HOST',
+                     help='With --from-commit: the host that writes the request from the commit (default: the '
+                          'first configured host, on its configured model)')
+    new.add_argument('--no-model', action='store_true',
+                     help='With --from-commit: use the commit message as the request; no model call')
+    new.add_argument('--test-command', metavar='CMD',
+                     help='With --from-commit: the shell command that runs the tests (default: detected for '
+                          'Python and Go)')
     add_json(new)
     single = commands.add_parser('run', help='Run cases against one skill revision')
     single.add_argument('--rev', default=WORKTREE,
@@ -431,6 +446,10 @@ def command_check(parser, args):
 
 def command_new_case(parser, args):
     cfg = config.current()
+    if args.from_commit:
+        return new_case_from_commit(parser, args, cfg)
+    if args.tests or args.test_command or args.draft_host or args.no_model:
+        parser.error('--tests, --test-command, --draft-host, and --no-model need --from-commit')
     skill, case_id = args.skill, args.id
     if (not skill or not case_id) and ui.interactive() and not args.json:
         names = setup.skill_names(cfg)
@@ -457,6 +476,34 @@ def command_new_case(parser, args):
          ui.ok(f'created {setup.relative(Path(written[0]).parent, cfg.root)}') +
          '\n' + ui.info('edit case.toml, case.py, and fixture/, then run `seatrial run --case ' +
                         case_id + ' --dry-run`') + note)
+    return EXIT['ok']
+
+
+def new_case_from_commit(parser, args, cfg):
+    from seatrial import drafting
+    if args.no_model and args.draft_host:
+        parser.error('--no-model and --draft-host exclude each other')
+    host = None if args.no_model else args.draft_host or (cfg.hosts[0] if cfg.hosts else None)
+    if host is not None and host not in registry.available():
+        parser.error(f'--draft-host {host!r}: registered hosts are {", ".join(sorted(registry.available()))}')
+    if host is not None and not args.json:
+        print(ui.info(f'{host} is writing the request from the commit...'), file=sys.stderr, flush=True)
+    try:
+        drafted = drafting.draft(cfg, args.from_commit, args.skill or setup.SMOKE_GROUP, args.id,
+                                 args.test_command, args.tests or None, host)
+    except ValueError as error:
+        parser.error(str(error))
+    folder = setup.relative(Path(drafted['written'][0]).parent, cfg.root)
+    lines = [ui.ok(f'drafted {folder} from {drafted["commit"][:12]}'),
+             ui.info(f'graded by {drafted["command"]}'),
+             ui.info(f'request written by {drafted["request_by"]}' if drafted['request_by'] else
+                     'request: the commit message'),
+             *(ui.warn(w) for w in drafted['warnings'])]
+    if not drafted['known_skill']:
+        lines.append(ui.warn(f'{drafted["skill"]} is not in {cfg.skills}'))
+    lines.append(ui.info(f'read REQUEST in case.py, then run `seatrial check-case --case {drafted["case"]}`: '
+                         'the tests must fail on the parent and pass on the commit'))
+    emit(args, drafted, '\n'.join(lines))
     return EXIT['ok']
 
 

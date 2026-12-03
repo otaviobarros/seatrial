@@ -269,6 +269,7 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 | `check` | Find what the branch changed against its base, run `check-case` and then a sequential compare on the affected cases, and print a verdict; exits 4 on a regression, 0 when nothing changed |
 | `check-case` | Check each case with no model calls: the untouched project fails the primary assertion, and `solve()`, when the case has one, passes every assertion; exits 3 when a case fails |
 | `new-case --skill S --id NAME-001` | Create a case skeleton; prompts on a terminal |
+| `new-case --from-commit REV` | Draft a case from a commit: the repository at its parent, the commit message as the request, and the commit's tests as the grader |
 | `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision; `--model HOST=A,B` reports each model without a verdict |
 | `compare --base ARM [--head ARM]` | Run both arms (named setups or revisions), interleaved, and give a verdict per case and host; the same arm twice measures the noise floor; `--base-model` and `--head-model` compare two models |
 | `runs` | List retained run directories, newest first |

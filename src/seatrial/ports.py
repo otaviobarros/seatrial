@@ -75,6 +75,8 @@ OPTIONAL_EVIDENCE_KEYS = {
                               # in log order per server
     'tool_errors': int,       # tool results the host marked as errors
     'model': str,             # the model the host reports the session ran, such as claude-haiku-5-5
+    'cli_calls': list,        # calls to the case's `cli` commands, in order, each {"name": str,
+                              # "args": [str], "cwd": str, "exit": int}; the runner adds it (shims.py)
 }
 
 
@@ -93,6 +95,10 @@ def validate_evidence(evidence):
     for key in ('commands', 'file_changes', 'skills', 'errors'):
         if isinstance(evidence.get(key), list) and not all(isinstance(v, str) for v in evidence[key]):
             problems.append(f'{key} must hold strings')
+    if isinstance(evidence.get('cli_calls'), list) and not all(
+            isinstance(c, dict) and isinstance(c.get('name'), str) and isinstance(c.get('exit'), int)
+            and isinstance(c.get('args'), list) for c in evidence['cli_calls']):
+        problems.append('cli_calls must hold {"name": str, "args": [str], "cwd": str, "exit": int} entries')
     if isinstance(evidence.get('tools'), list) and not all(
             isinstance(t, dict) and isinstance(t.get('name'), str) and isinstance(t.get('input'), dict)
             for t in evidence['tools']):

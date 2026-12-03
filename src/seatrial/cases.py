@@ -4,7 +4,8 @@ A case lives in `<cases>/<skill>/<case-id>/`, where `<cases>` is `[cases] path`
 in seatrial.toml:
 
   case.toml   metadata: id, version, skill, suite, rules, hosts, effort, primary, assertions,
-              holdout, trigger, and `[[mcp]]` stub servers (see stub_mcp.py)
+              holdout, trigger, `[[mcp]]` stub servers (see stub_mcp.py), and `cli`, commands put
+              on the trial's PATH with each call's exit status logged (see shims.py)
   case.py     build(project) -> prompt and grade(project, evidence) -> {assertion: (passed, note)}
   fixture/    optional files that build() copies into the project
 
@@ -35,7 +36,7 @@ ID = re.compile(r'^[a-z][a-z0-9-]*-\d{3}$')
 REQUIRED = ('id', 'version', 'skill', 'suite', 'summary', 'primary', 'assertions')
 TYPES = {'id': str, 'version': int, 'skill': str, 'suite': str, 'summary': str, 'primary': str,
          'assertions': dict, 'rules': list, 'hosts': list, 'effort': str, 'project': str,
-         'timeout': int, 'shared': list, 'holdout': bool, 'trigger': str, 'mcp': list}
+         'timeout': int, 'shared': list, 'holdout': bool, 'trigger': str, 'mcp': list, 'cli': list}
 MCP_KEYS = {'name', 'responses'}
 
 
@@ -68,6 +69,7 @@ class Case:
     holdout: bool = False
     trigger: str = 'explicit'
     mcp: list = field(default_factory=list)
+    cli: list = field(default_factory=list)  # Commands put on the trial's PATH and logged (see shims.py).
     module: object = None
 
     @property
@@ -120,6 +122,7 @@ class Case:
         files = [self.path / 'case.toml', self.path / 'case.py',
                  *(p for p in self.shared_paths() if p.is_file()),
                  *(s['responses'] for s in self.stubs()), *([PACKAGE / 'stub_mcp.py'] if self.mcp else []),
+                 *([PACKAGE / 'shims.py'] if self.cli else []),
                  *_identity_files()]
         read = lambda f: without_solve(f.read_bytes()) if f == self.path / 'case.py' else f.read_bytes()
         grader = hashlib.sha256(b''.join(read(f) for f in files)).hexdigest()
@@ -183,6 +186,9 @@ def type_problems(meta):
             isinstance(v, dict) and set(v) == MCP_KEYS and all(isinstance(x, str) for x in v.values())
             for v in meta['mcp']):
         problems.append('each [[mcp]] table must have exactly name and responses, as strings')
+    if isinstance(meta.get('cli'), list):
+        from seatrial import shims
+        problems += shims.check_names(meta['cli'])
     if isinstance(meta.get('assertions'), dict) and not all(
             isinstance(v, str) for v in meta['assertions'].values()):
         problems.append('assertions values must be strings')

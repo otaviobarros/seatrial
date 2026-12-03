@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -202,6 +203,28 @@ def tool_used(evidence, name, matching=None):
         return False, UNRECORDED
     found = tool_calls(evidence, name, matching)
     return bool(found), '; '.join(_describe(c) for _, c in found)[:300] or 'no matching call'
+
+
+def cli_calls(evidence, name, pattern=None):
+    """Calls to the case's `cli` command `name`, in order, as {name, args, cwd, exit}; with pattern, only
+    those whose shell-joined arguments match the regular expression. Empty when nothing was logged."""
+    return [c for c in evidence.get('cli_calls') or [] if c.get('name') == name
+            and (pattern is None or re.search(pattern, shlex.join(c.get('args') or [])))]
+
+
+def cli_ran(evidence, name, pattern=None, exit=0):
+    """The agent ran `name` with arguments matching `pattern` and it exited with `exit` (None: any code).
+
+    Needs `cli = ["<name>"]` in case.toml: without it no call is logged, and the check fails."""
+    if 'cli_calls' not in evidence:
+        return False, f'no cli_calls: add cli = ["{name}"] to case.toml'
+    found = cli_calls(evidence, name, pattern)
+    passed = [c for c in found if exit is None or c['exit'] == exit]
+    shown = passed or found
+    note = '; '.join(f"{name} {shlex.join(c['args'])} -> {c['exit']}" for c in shown)[:300]
+    if passed:
+        return True, note
+    return False, (f'exit {exit} never: ' + note)[:300] if found else f'no matching {name} call'
 
 
 def tool_order(evidence, first, then, first_matching=None, then_matching=None):

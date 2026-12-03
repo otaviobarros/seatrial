@@ -48,6 +48,7 @@ shared modules and fixtures. They are never discovered as cases.
 | `holdout` | No | `true` keeps the case out of tuning; see [held-out cases](#held-out-cases) |
 | `trigger` | No | `explicit` (default) or `auto`; see [trigger modes](#trigger-modes) |
 | `[[mcp]]` | No | A stub MCP server with `name` and `responses`; see [stub MCP servers](#stub-mcp-servers) |
+| `cli` | No | Commands put on the trial's `PATH`, each call logged with its exit status; see [commands with exit status](#commands-with-exit-status) |
 
 ## Stub MCP servers
 
@@ -117,6 +118,51 @@ def grade(project, evidence):
 `mcp_calls` holds what reached the server, including unmatched calls
 (`"matched": false`), so a grader can fail a trial that wrote before approval or
 called a tool the fixture did not expect.
+
+## Commands with exit status
+
+Evidence `commands` holds the command text an agent typed, not whether it
+worked. When a case grades a command-line tool, list it under `cli`:
+
+```toml
+cli = ["seatrial"]
+```
+
+Before the agent starts, each name gets a wrapper in a `bin` folder in the trial
+directory, outside the project, first on the trial's `PATH`. The wrapper runs
+the command and appends each call to a log in the project's `.scratch` folder,
+which every host's sandbox lets a trial write and which `source_changes` leaves
+out. The runner copies the log into evidence `cli_calls`, in call order, as
+`{"name", "args", "cwd", "exit"}`: `cwd` is relative to the project when inside
+it, and `exit` is the code a shell reports (128 + N for signal N). The log does
+not depend on how a host reports shell results, so a case grades the same on
+every host.
+
+`seatrial` runs the seatrial that runs the trial, with the same interpreter, so
+a trial can call the revision under test with no install and no network. Any
+other name runs the command found on `PATH` when the run starts; a name that is
+not found stops the run before any trial. Grade with the helpers:
+
+```python
+from seatrial import checks
+
+def grade(project, evidence):
+    return {
+        'configured': checks.cli_ran(evidence, 'seatrial', r'^init\b'),            # exit 0
+        'refused': checks.cli_ran(evidence, 'seatrial', r'^check\b', exit=3),
+        'tried': checks.cli_ran(evidence, 'seatrial', r'^doctor\b', exit=None),   # any exit
+    }
+```
+
+`cli_ran(evidence, name, pattern=None, exit=0)` matches `pattern` against the
+shell-joined arguments; `cli_calls(evidence, name, pattern=None)` returns the
+calls. Without `cli` in case.toml no call is logged and `cli_ran` fails, with a
+note that says so. The wrappers are first on `PATH` for the host CLI too, so a
+command the host runs for itself, such as `git status` with `cli = ["git"]`, is
+logged as well; prefer `cli` for commands only the agent calls, and match a
+`pattern` that only the agent's calls fit. An agent can still call the real command by its full path,
+so pair `cli_ran` with a check that the expected files or output exist when
+that matters. Listing `cli` adds `shims.py` to the case identity.
 
 ## Trigger modes
 
@@ -223,6 +269,42 @@ from 10/10 to 8/10 and 9/10: the agent filed a removal as
 A held-out case that you read, debug, or change while you edit the skill stops
 being held out. Turn it into a tuning case by removing `holdout = true`, and
 write a new held-out case in its place.
+
+## Pre-register the cases
+
+A verdict means something only when the cases were fixed before the change they
+judge. Lock them before you write the change:
+
+```sh
+seatrial preregister --claim my-skill-002 --note "002 should improve: the skill now covers removals"
+```
+
+`preregister` writes `preregistration.json` beside the case folder (`--file`
+names another). It records, for each selected case, its `identity` (`version`,
+`grader_sha256`, and `fixture_sha256`, the same hashes trials record) and its
+`role`: `claim` for a case named with `--claim`, which the change is expected to
+improve, and `guard` for every other selected case, which must not regress. It
+also records the `plan`: `claim_n` and `guard_n` trials per side (default 10
+and 5), the `correction` (default `holm`), the `hosts`, and each host's model,
+so both arms run the same host, model, and n. `--note` keeps the written
+expectation. Held-out cases stay out unless you select them with `--holdout`;
+keep a sealed held-out set outside the repository if the person who writes the
+change can read it.
+
+Commit the file with the cases, before the change. Then check it at any time,
+and in CI:
+
+```sh
+seatrial preregister --verify
+```
+
+It exits 3 and lists each locked case whose identity changed (with the hashes
+that changed) or that is gone, and lists cases the file does not lock without
+failing. Writing the file again needs `--reason TEXT`: the new file keeps the
+first `locked_at` and appends an `amendments` entry with the date, the reason,
+the cases whose identity or role changed, and whether the plan changed. A
+changed case needs both arms run again; report every locked case, not only
+those that improved.
 
 ## case.py
 

@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from seatrial import arm_mcp, arms as named, checks, config, report, stub_mcp
+from seatrial import arm_mcp, arms as named, checks, config, report, shims, stub_mcp
 from seatrial.ports import Trial, git_environment, validate_evidence
 from seatrial.process import launch
 from seatrial.workspace import (NONE, arm_files, check_revision, delta, manifest, mount, mount_files, new_run_directory,
@@ -208,9 +208,13 @@ def run_trial(job, context):
                   manifest(installed) if installed else {})
         project_base = _project_base(project)
         started = datetime.datetime.now(datetime.timezone.utc)
-        process = launch(host.command(trial), project, host.environment(trial, os.environ),
-                         trial.trace, trial.stderr, trial.timeout)
+        environment = host.environment(trial, os.environ)
+        if case.cli:  # After the manifests: the wrappers live outside the project, the log in its scratch folder.
+            environment = shims.on_path(environment, shims.install(directory, project, case.cli))
+        process = launch(host.command(trial), project, environment, trial.trace, trial.stderr, trial.timeout)
         evidence = stub_mcp.attach(trial, host.collect(trial))
+        if case.cli:
+            evidence['cli_calls'] = shims.collect(project)
     finally:
         record.update(host.release(trial, context['lock']))
     problems = validate_evidence(evidence)
@@ -267,6 +271,11 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     missing = [name for name, version in versions.items() if version is None]
     if missing:
         raise SystemExit(f'host CLI unavailable: {", ".join(missing)}')
+    for name in sorted({name for case in cases for name in case.cli}):  # Fail before any trial, not in each.
+        try:
+            shims.target(name)
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
     arms = list(revisions)
     roles = ('run',) if len(arms) == 1 else ('base', 'head')
     setups = setups or {arm: {'name': None, 'role': role, 'revision': revision}
@@ -338,6 +347,8 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
                'max_cost_usd': options['max_cost_usd'], 'budget_usd': options['budget_usd'],
                'scheduled': len(jobs), 'correction': options.get('correction'),
                'looks': options.get('looks')}
+    if options.get('invocation'):  # How to repeat the run; the headline builds its next command from it.
+        started['invocation'] = options['invocation']
     # Present only when an arm runs a model of its own, so a run without one keeps its summary shape.
     if arm_hosts is not None or any(models != run_models for models in arm_models.values()):
         started['arm_models'] = arm_models
@@ -345,12 +356,12 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
         started['arm_hosts'] = {arm: list(found) for arm, found in arm_hosts.items()}
     (work / 'run.json').write_text(json.dumps(started, indent=2) + '\n')
     stop, records, lock = threading.Event(), [], threading.Lock()
-    deadline = time.monotonic() + options['max_minutes'] * 60
+    deadline = [time.monotonic() + options['max_minutes'] * 60]
     out = work / 'records.jsonl'
     spent = [0.0]
 
     def worker(job):
-        if stop.is_set() or time.monotonic() + trial_timeout(job['case'], context) > deadline:
+        if stop.is_set() or time.monotonic() + trial_timeout(job['case'], context) > deadline[0]:
             return
         if options['max_cost_usd'] is not None and spent[0] >= options['max_cost_usd']:
             stop.set()
@@ -397,26 +408,53 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     def save_looks(progress):  # An interrupted run keeps its stops for regrade.
         (work / 'run.json').write_text(json.dumps({**started, 'sequential': progress}, indent=2) + '\n')
 
+    pilot = options.get('pilot')
+    if pilot is not None:
+        def paused(found, decide=pilot):  # Time spent deciding, at a prompt, is not trial time.
+            began = time.monotonic()
+            try:
+                return decide(found)
+            finally:
+                deadline[0] += time.monotonic() - began
+        pilot = paused
+
     looks = options.get('looks')
-    sequential = None
+    sequential, declined = None, []
     if looks:
         sequential = run_sequential(cases, hosts, arms, looks, records, run_jobs, stop,
-                                    options.get('correction') or 'none', on_look=save_looks)
+                                    options.get('correction') or 'none', on_look=save_looks,
+                                    pilot=pilot, declined=declined)
     else:
         run_jobs(jobs)
     meta = {**started, 'finished': len(records), 'stopped_early': stop.is_set() or len(records) < submitted[0]}
+    if declined:
+        meta['pilot_only'] = True  # Only pilot trials ran: they judge nothing.
+        if 'declined' in declined:
+            meta['pilot_declined'] = True
     if sequential:
         meta['sequential'] = sequential
         meta['scheduled'] = submitted[0]  # The trials the looks asked for; the plan was only a maximum.
     return meta, records, work
 
 
-def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correction='none', on_look=None):
+def pilot_jobs(batch):
+    """The pilot of a first look: trial 0 of each arm, on the first case each host runs."""
+    first = {}
+    for job in batch:
+        first.setdefault(job['host'], job['case'].id)
+    return [job for job in batch if job['index'] == 0 and first[job['host']] == job['case'].id]
+
+
+def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correction='none', on_look=None,
+                   pilot=None, declined=None):
     """Run trials in batches up to each look; stop each case and host once its verdict is clear.
 
     A look whose batch did not run in full (budget, deadline, or a stopping error) ends the
     run without judging it; those cases keep stopped_at None. on_look(result) receives the
-    result so far after each judged look."""
+    result so far after each judged look. With pilot, a callable, the first look starts with
+    pilot_jobs(): pilot(records) then returns True to go on or False to stop, and a stop appends
+    'declined' to `declined`; a pilot that did not run in full appends 'incomplete'. The pilot's
+    trials belong to the first look, so the looks, and the statistics, stay the same."""
     from seatrial import stats
     by_id = {case.id: case for case in cases}
     pending = {(job['case'].id, job['host']) for job in schedule(cases, hosts, arms, looks[0])}
@@ -439,6 +477,20 @@ def run_sequential(cases, hosts, arms, looks, records, run_jobs, stop, correctio
     for index, look in enumerate(looks):
         batch = [job for job in schedule(cases, hosts, arms, look, start) if (job['case'].id, job['host']) in pending]
         before = len(records)
+        if index == 0 and pilot is not None:
+            first = pilot_jobs(batch)
+            run_jobs(first)
+            if stop.is_set() or len(records) - before < len(first):
+                if declined is not None:
+                    declined.append('incomplete')
+                break
+            if not pilot(list(records)):
+                stop.set()
+                if declined is not None:
+                    declined.append('declined')
+                break
+            batch = [job for job in batch if not any(job is other for other in first)]
+            before = len(records)
         run_jobs(batch)
         if stop.is_set() or len(records) - before < len(batch):
             break

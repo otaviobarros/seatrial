@@ -3,10 +3,12 @@
   seatrial                      interactive mode on a terminal
   seatrial init                 take stock of the agent setup, write seatrial.toml, offer a baseline
   seatrial init --example NAME  copy an example project: instructions, mcp, model-upgrade, skill
+  seatrial status               where the project is in the journey, and the command to run next
   seatrial doctor               check the configuration, cases, and host CLIs
   seatrial list [selectors]     list cases
   seatrial check                what this branch changed: affected cases, base against working tree, verdict
   seatrial check-case [selectors] check case graders; no model calls
+  seatrial preregister --claim ID   lock cases, grader hashes, and the trial plan before a change
   seatrial new-case --skill S --id NAME-001
   seatrial new-case --from-commit REV   draft a case from a commit and the tests it added
   seatrial run [--rev REV] [selectors] [options]
@@ -33,7 +35,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, preregistration, report, runner, setup, stats, status, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS, reads_instructions
@@ -41,7 +43,7 @@ from seatrial.workspace import NONE, WORKTREE
 
 # Exit codes. Agents and CI can branch on them.
 EXIT = {'ok': 0, 'failed': 1, 'usage': 2, 'config': 3, 'regressed': 4, 'no_cases': 5, 'drifted': 6}
-NEEDS_CONFIG = {'doctor': False, 'init': False, 'schema': False}
+NEEDS_CONFIG = {'doctor': False, 'init': False, 'schema': False, 'status': False}
 
 
 class Parser(argparse.ArgumentParser):
@@ -158,6 +160,9 @@ def build_parser():
     init.add_argument('--max-cost-usd', type=float, default=None,
                       help='Stop the baseline once host-reported cost reaches this total')
     add_json(init)
+    state = commands.add_parser('status', help='Where this project is: no config, no cases, no baseline, a change '
+                                'to check, a stale baseline, or up to date; and the command to run next. No model calls')
+    add_json(state)
     doctor = commands.add_parser('doctor', help='Check the configuration, cases, and host CLIs')
     doctor.add_argument('--no-probe', action='store_true', help='Skip host CLI version calls')
     add_json(doctor)
@@ -170,6 +175,9 @@ def build_parser():
                          help='Branch to compare against (default: the pull request base in CI, else origin/HEAD, '
                               'main, or master); the base arm is its merge base with HEAD')
     verdict.add_argument('--host', action='append', default=[], help='Host adapter; repeatable')
+    verdict.add_argument('--n', type=int, default=None,
+                         help=f'Most trials per side; the run stops at {check.LOOKS[0]} when the verdict is clear '
+                              f'(default {check.LOOKS[-1]}, capped at max_n)')
     verdict.add_argument('--max-runs', type=int, default=None, help='Refuse plans with more trials')
     verdict.add_argument('--max-cost-usd', type=float, default=None,
                          help='Stop scheduling once host-reported cost reaches this total')
@@ -181,6 +189,22 @@ def build_parser():
                                    'project must fail, solve() must pass')
     add_selectors(checking)
     add_json(checking)
+    prereg = commands.add_parser('preregister', help='Lock the cases and the trial plan before the change they '
+                                 'will judge: case and grader hashes, claims and guards, n, and correction')
+    add_selectors(prereg)
+    prereg.add_argument('--claim', action='append', default=[], metavar='ID',
+                        help='A case the change is expected to improve; repeatable. Other selected cases are guards')
+    prereg.add_argument('--n', type=int, default=10, help='Trials per side for claim cases (default 10)')
+    prereg.add_argument('--guard-n', type=int, default=5, help='Trials per side for guard cases (default 5)')
+    prereg.add_argument('--correction', choices=stats.CORRECTIONS, default='holm',
+                        help='Correction the verdicts will use (default holm)')
+    prereg.add_argument('--note', help='The written expectation, such as which cases should improve and why')
+    prereg.add_argument('--file', type=Path, default=None,
+                        help='Pre-registration file (default: preregistration.json beside the case folder)')
+    prereg.add_argument('--reason', help='Why a locked file is written again; required to replace one')
+    prereg.add_argument('--verify', action='store_true',
+                        help=f'Check the locked cases are unchanged; exit {EXIT["config"]} when one changed or is gone')
+    add_json(prereg)
     new = commands.add_parser('new-case', help='Create a case skeleton, or draft a case from a real commit')
     new.add_argument('--skill', help='Skill folder of the case; with --from-commit, default: agent')
     new.add_argument('--id')
@@ -215,6 +239,12 @@ def build_parser():
                       help="Model for one host on the head arm; overrides the arm's model and --model; repeatable")
     pair.add_argument('--sequential', action='store_true',
                       help='Run trials in batches and stop each case once its verdict is clear')
+    # init --baseline or --yes already has the user's go-ahead: its compare never asks after the pilot.
+    pair.add_argument('--no-prompt', action='store_true', help=argparse.SUPPRESS)
+    pair.add_argument('--pilot', action='store_true',
+                      help='With --sequential: run one trial per arm and host first, project the cost of the whole '
+                           'plan from what they cost, and stop there when it exceeds --max-cost-usd; on a terminal, '
+                           'ask before the rest. The pilot trials count toward the first look')
     pair.add_argument('--looks', default=None, metavar='N,N,...',
                       help='Trials per revision at each check, increasing; the last is the maximum '
                            '(default: every 5 trials up to --n)')
@@ -374,6 +404,9 @@ def emit_nothing(args, data, text):
 
 def command_check(parser, args):
     """Detect what the branch changed, pick the affected cases, and compare base with the working tree."""
+    cap = runner.limits()['max_n']
+    if args.n is not None and not 1 <= args.n <= cap:
+        parser.error(f'--n must be between 1 and {cap} (limits in {config.FILENAME})')
     try:
         cases = case_index.discover()
     except ValueError as error:
@@ -441,11 +474,11 @@ def command_check(parser, args):
         setups = arms.keyed(check.setups(found))
     except ValueError as error:
         parser.error(str(error))
+    args.check_hosts = list(args.host)  # As given, so a rerun selects the same; the plan narrows args.host.
     hosts = check.trial_hosts(compared, because, found, args.host)
     if hosts is not None:  # Leave out hosts the change does not reach: their arms would be the same.
         args.host = hosts
-    cap = runner.limits()['max_n']
-    looks = check.looks(cap)
+    looks = check.looks(runner.limits()['max_n'], args.n)
     defaults = {'case': [c.id for c in compared], 'skill': [], 'rule': [], 'suite': [], 'holdout': False,
                 'changed': None, 'n': None, 'model': [], 'effort': None, 'trigger': None, 'timeout': None,
                 'jobs': None, 'max_minutes': None, 'budget_usd': None, 'fail_on_regression': True,
@@ -590,6 +623,8 @@ def resolve_options(parser, args):
 
 def parse_looks(parser, args, values):
     """The sequential looks, or None for a fixed-n run. The last look becomes --n."""
+    if getattr(args, 'pilot', False) and not getattr(args, 'sequential', False):
+        parser.error('--pilot needs --sequential: its trials start the first look')
     if not getattr(args, 'sequential', False):
         if getattr(args, 'looks', None):
             parser.error('--looks needs --sequential')
@@ -734,7 +769,9 @@ def command_trials(parser, args, values, setups=None):
     options = {'n': values['n'], 'models': models, 'effort': args.effort, 'timeout': args.timeout,
                'jobs': values['jobs'], 'max_minutes': values['max_minutes'], 'max_cost_usd': args.max_cost_usd,
                'budget_usd': args.budget_usd, 'trigger': args.trigger, 'correction': args.correction,
-               'looks': values['looks'], 'arm_hosts': arm_hosts}
+               'looks': values['looks'], 'arm_hosts': arm_hosts, 'invocation': invocation(args, values)}
+    if getattr(args, 'pilot', False):
+        options['pilot'] = pilot_decision(args, jobs)
     if not args.json:
         print(ui.banner('seatrial', f'{len(jobs)} trials' + (' at most' if values['looks'] else '') +
                         f' on {", ".join(hosts)}'), file=chatter(args))
@@ -742,7 +779,93 @@ def command_trials(parser, args, values, setups=None):
         meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args), setups=setups)
     except SystemExit as error:
         return report_error(str(error), 'failed')
+    if meta.get('pilot_only'):
+        # A pilot of one trial per arm judges nothing; keep it out of the trend history.
+        code = publish(args, meta, records, chosen, work)
+        return EXIT['ok'] if meta.get('pilot_declined') else code
     return publish(args, meta, records, chosen, work, command=args.command)
+
+
+def trial_tokens(usage):
+    """The tokens a trial used. Codex counts cached input in input_tokens and reasoning in
+    output_tokens, so those two are the total when present; else every top-level token count."""
+    if any(key in usage for key in ('input_tokens', 'output_tokens')):
+        keys = ('input_tokens', 'output_tokens')
+    else:
+        keys = [key for key in usage if 'token' in key]
+    return sum(usage[key] for key in keys
+               if isinstance(usage.get(key), (int, float)) and not isinstance(usage.get(key), bool))
+
+
+def pilot_projection(records, jobs):
+    """{host: {trials, planned, cost_usd, per_trial_usd, projected_usd, tokens_per_trial}} from the pilot.
+
+    per_trial_usd is the mean host-reported cost of the host's pilot trials, or None when the host
+    reports none; projected_usd is that times the trials the plan can run on the host."""
+    found = {}
+    for host in dict.fromkeys(job['host'] for job in jobs):
+        mine = [r for r in records if r['host'] == host]
+        costs = [r['cost_usd'] for r in mine if isinstance(r.get('cost_usd'), (int, float))]
+        tokens = [trial_tokens(r['usage']) for r in mine if isinstance(r.get('usage'), dict)]
+        planned = sum(1 for job in jobs if job['host'] == host)
+        per_trial = sum(costs) / len(costs) if costs else None
+        found[host] = {'trials': len(mine), 'planned': planned, 'cost_usd': round(sum(costs), 4) if costs else None,
+                       'per_trial_usd': per_trial, 'projected_usd': round(per_trial * planned, 2) if costs else None,
+                       'tokens_per_trial': round(sum(tokens) / len(tokens)) if tokens and any(tokens) else None}
+    return found
+
+
+def pilot_decision(args, jobs):
+    """The runner's pilot callback: print what the pilot cost and what the plan would, and decide.
+
+    Stop when the projection exceeds --max-cost-usd; on a terminal, ask; otherwise go on."""
+    stream = sys.stderr if args.json else chatter(args)
+
+    def decide(records):
+        found = pilot_projection(records, jobs)
+        lines = ['', ui.style('Pilot:', 'bold')]
+        for host, row in found.items():
+            if row['per_trial_usd'] is not None:
+                lines.append(ui.info(f"{host}: {row['trials']} trials cost {row['cost_usd']:.4f} USD, "
+                                     f"{row['per_trial_usd']:.4f} each; the {row['planned']} planned trials would cost "
+                                     f"at most about {row['projected_usd']:.2f} USD"))
+            else:
+                tokens = f", about {row['tokens_per_trial']:,} tokens each" if row['tokens_per_trial'] else ''
+                lines.append(ui.info(f"{host}: {row['trials']} trials, no cost reported{tokens}; the plan runs "
+                                     f"at most {row['planned']}"))
+        total = sum(row['projected_usd'] for row in found.values() if row['projected_usd'] is not None)
+        print('\n'.join(lines), file=stream, flush=True)
+        if args.max_cost_usd is not None and total > args.max_cost_usd:
+            print(ui.warn(f'the projection, {total:.2f} USD, is above --max-cost-usd {args.max_cost_usd:g}; '
+                          'stopping after the pilot'), file=stream)
+            return False
+        if ui.interactive() and not args.json and not getattr(args, 'no_prompt', False):
+            go = ui.confirm('Run the rest? It stops early when the verdict is clear.', True)
+            if not go:
+                print(ui.info('Stopped after the pilot.'), file=stream)
+            return go
+        return True
+    return decide
+
+
+def invocation(args, values):
+    """What the headline needs to repeat this run: the command, its arm values, and the flags that shape
+    what a trial measures. Selection and n come from the summary itself."""
+    found = {'command': args.command}
+    if args.command == 'check':
+        found['base_ref'] = (args.check_info or {}).get('base_ref')
+        found['hosts'] = list(getattr(args, 'check_hosts', None) or [])
+        return found
+    flags = []
+    for name in headline.KEPT_FLAGS:
+        value = getattr(args, name[2:].replace('-', '_'), None)
+        if name == '--correction' and value == 'none':
+            continue
+        for item in value if isinstance(value, list) else [value] if value is not None else []:
+            flags += [name, str(item)]
+    found['flags'] = flags
+    found['sequential'] = bool(values.get('looks'))
+    return found
 
 
 def publish(args, meta, records, chosen, work, name='summary.json', command=None):
@@ -980,7 +1103,9 @@ def command_schema(parser, args):
                       'id_pattern': case_index.ID.pattern,
                       'mcp': {'name': f'stub server name; pattern {stub_mcp.SERVER_NAME.pattern}; tools appear '
                                       'as mcp__<name>__<tool>',
-                              'responses': 'path inside the case folder to a response file'}},
+                              'responses': 'path inside the case folder to a response file'},
+                      'cli': 'list of command names put first on the trial PATH; each call is logged to '
+                             'evidence cli_calls as {name, args, cwd, exit}; "seatrial" runs this seatrial'},
         'mcp_responses': {'<tool name>': {'description': 'str (optional)',
                                           'input_schema': 'JSON Schema object with "type": "object" (optional)',
                                           'responses': [{'match': '{input field: regular expression} (optional; '
@@ -998,6 +1123,12 @@ def command_schema(parser, args):
                     'globals': ['CASE', 'ID', 'FIXTURE', 'SHARED']},
         'check_case': {'checks': list(casecheck.CHECKS), 'levels': ['ok', 'warn', 'fail', 'skip'],
                        'exit': 'config when a case fails a check; no host calls'},
+        'preregister': {'json': '{ok, file, schema, locked_at, note, plan: {claim_n, guard_n, correction, hosts, '
+                                'models}, cases: {id: {role, skill, identity}}, amendments: [{date, reason, cases, '
+                                'plan_changed, before}]}',
+                        'verify_json': '{file, locked_at, ok, changed: [{case, role, fields}], missing, unlocked}',
+                        'exit': 'config when --verify finds a locked case changed or gone, or the file cannot be '
+                                'read; usage when the file is locked and --reason is missing'},
         'check': {'base': '--base REF, else origin/<GITHUB_BASE_REF>, origin/HEAD, origin/main, origin/master, main, '
                           'or master, taking the local branch when the remote-tracking one is behind it; the base '
                           'arm is the merge base with HEAD, the head arm the working tree',
@@ -1080,6 +1211,8 @@ def command_schema(parser, args):
                          'futility': 'the remaining trials could not reach a significant result',
                          'max_n': 'the last look was reached'},
         'summary_fields': {
+            'invocation': '{command: "run"|"compare"|"check", base_ref?, hosts?, flags?, sequential?}: how the '
+                          'run started, so headline.next_command can repeat it; absent in older runs',
             'arms': '[str]: the arm keys, base first and head second in a compare; ["run"] or [<name>] for a run',
             'setups': '{arm: {name: str|null, role: "run"|"base"|"head", revision: str, skills?: bool, '
                       'files?: [str], mcp?: str|false, model?: {host: str}}}: each arm\'s resolved setup; name is '
@@ -1196,9 +1329,10 @@ def command_schema(parser, args):
                      'per-look threshold of a sequential run), divided by family_size under a correction',
             'explanation': 'str', 'recommendation': 'str | None'},
         'report_formats': list(report.FORMATS),
-        'headline': '{result, certainty, next}: three plain-language sentences that open every report and '
-                    'appear in the --json output of run, compare, and report; read from the verdicts, never '
-                    'changing them',
+        'headline': '{result, certainty, next, next_command}: three plain-language sentences that open every '
+                    'report and appear in the --json output of run, compare, check, and report; read from the '
+                    'verdicts, never changing them. next_command is the exact seatrial command that carries out '
+                    'next, or null when next is not a seatrial command or needs more than max_n trials',
         'history_file': f'<state>/{history.FILENAME}; one JSON row per case, host, and arm of each finished run '
                         'or compare; `trend` reads the rows whose root is this project',
         'history_fields': {
@@ -1265,6 +1399,73 @@ def command_schema(parser, args):
     return EXIT['ok']
 
 
+def command_preregister(parser, args):
+    """Write the pre-registration, or with --verify compare it with the cases as they are now."""
+    path = args.file or preregistration.default_path()
+    if args.verify:
+        try:
+            document = preregistration.read(path)
+            result = preregistration.verify(document, case_index.discover())
+        except ValueError as error:
+            return report_error(str(error), 'config')
+        result = {'file': str(path), 'locked_at': document.get('locked_at')} | result
+        lines = [ui.ok(f'{len(document["cases"])} locked cases unchanged since {document.get("locked_at")}')
+                 if result['ok'] else ui.bad(f'locked cases changed since {document.get("locked_at")}')]
+        lines += [ui.bad(f"{c['case']} ({c['role']}): {', '.join(c['fields'])} changed") for c in result['changed']]
+        lines += [ui.bad(f'{c}: gone') for c in result['missing']]
+        lines += [ui.info(f'{c}: not locked') for c in result['unlocked']]
+        emit(args, result, '\n'.join(lines))
+        return EXIT['ok'] if result['ok'] else EXIT['config']
+    found = selected(parser, args, args.holdout)
+    ids = {c.id for c in found}
+    unknown = sorted(set(args.claim) - ids)
+    if unknown:
+        parser.error(f'--claim names cases that are not selected: {", ".join(unknown)}')
+    cap = runner.limits()['max_n']
+    for name, value in (('n', args.n), ('guard-n', args.guard_n)):
+        if not 1 <= value <= cap:
+            parser.error(f'--{name} must be between 1 and {cap} (limits in {config.FILENAME})')
+    previous = None
+    if path.exists():
+        if not args.reason:
+            parser.error(f'{path} is locked already; changing it needs a written reason: --reason TEXT')
+        try:
+            previous = preregistration.read(path)
+        except ValueError as error:
+            parser.error(str(error))
+    hosts = sorted({h for c in found for h in c.hosts if not args.host or h in args.host})
+    models = inventory.models()
+    plan = {'claim_n': args.n, 'guard_n': args.guard_n, 'correction': args.correction, 'hosts': hosts,
+            'models': {h: models[h] for h in hosts if h in models}}
+    document = preregistration.build(found, set(args.claim), plan, args.note, previous, args.reason)
+    preregistration.write(path, document)
+    claims = sorted(c for c, e in document['cases'].items() if e['role'] == 'claim')
+    emit(args, {'ok': True, 'file': str(path)} | document,
+         ui.ok(f"locked {ui.count(len(found), 'case')} in {path}: {len(claims)} claim, "
+               f"{len(found) - len(claims)} guard; n {args.n} per side for claims, {args.guard_n} for guards, "
+               f"{args.correction} correction"))
+    return EXIT['ok']
+
+
+def command_status(parser, args):
+    """Report the journey state and the next command; never spends quota."""
+    path = args.config or config.find()
+    if config.active() is None and path is not None:  # main could not load it: report why as status JSON.
+        try:
+            config.activate(config.load(path))
+        except config.ConfigError as error:
+            found = status.unreadable(path, error)
+        else:
+            found = status.read(config.active())
+    else:
+        found = status.read(config.active())
+    lines = [f"state: {found['state']}" if found.get('state') else ui.bad(found.get('error', '')), found['next']]
+    if found.get('next_command'):
+        lines.append(f"next: {found['next_command']}")
+    emit(args, found, '\n'.join(lines))
+    return EXIT['ok'] if found['ok'] else EXIT['config']
+
+
 def command_init(parser, args):
     root = (args.config.parent if args.config else Path.cwd())
     if args.example:
@@ -1291,7 +1492,7 @@ def command_init(parser, args):
     print('\n'.join(init_lines(result, root)))
     print('\n'.join(baseline_lines(plan)))
     run = plan['ready'] and not args.no_baseline and (
-        args.baseline or (prompt and ui.confirm('Grade the baseline now? It calls the host CLIs and spends quota.',
+        args.baseline or (prompt and ui.confirm('Grade the baseline now? A pilot runs first; you can stop after it.',
                                                 False)))
     if not run:
         steps = ['  seatrial doctor', '  seatrial check-case']
@@ -1307,6 +1508,7 @@ def command_init(parser, args):
         return EXIT['config'] if args.baseline else EXIT['ok']
     argv = ['--config', result['config'], *(['--no-color'] if args.no_color else []),
             *setup.baseline_args(plan['looks'], plan['cases'], plan['hosts']),
+            *([] if prompt and not args.baseline else ['--no-prompt']),
             *(['--max-cost-usd', str(args.max_cost_usd)] if args.max_cost_usd is not None else [])]
     print('', flush=True)
     return main(argv)
@@ -1483,8 +1685,11 @@ def baseline_lines(plan):
                              + (f"; {', '.join(unknown)} not counted: no past run on its model reported a cost"
                                 if unknown else '')))
     else:
-        lines.append(ui.info('cost: unknown, since no past run on these models reported a cost; --max-cost-usd '
-                             'caps the hosts that report one'))
+        lines.append(ui.info('cost: no past run on these models reported a cost'))
+    pilot = 2 * len(plan['hosts'])
+    lines.append(ui.info(f'pilot: {pilot} trials (one per arm and host) run first; then seatrial shows what they cost '
+                         'and the projected total, and on a terminal asks before the rest. --max-cost-usd stops it '
+                         'there when the projection is higher; it counts only the hosts that report a cost'))
     return lines
 
 
@@ -1527,7 +1732,7 @@ def load_config(parser, args):
             raise config.ConfigError(f'no {config.FILENAME} found here or above; run `seatrial init`')
         config.activate(config.load(path))
     except config.ConfigError as error:
-        if args.command != 'doctor':  # doctor reports the configuration as one of its checks.
+        if args.command not in ('doctor', 'status'):  # Both report the configuration in their own output.
             report_error(str(error), 'config')
         return False
     return True
@@ -1545,14 +1750,14 @@ def main(argv=None):
             return EXIT['usage']
         from seatrial import interactive
         return interactive.main(args.config)
-    if args.command == 'doctor' and (args.config or config.find()):
-        load_config(parser, args)
+    if args.command in ('doctor', 'status') and (args.config or config.find()):
+        load_config(parser, args)  # On failure, doctor reports it as a check and status as its JSON.
     elif NEEDS_CONFIG.get(args.command, True) and not load_config(parser, args):
         return EXIT['config']
     handlers = {'init': command_init, 'doctor': command_doctor, 'list': command_list,
                 'check': command_check, 'check-case': command_check_case, 'new-case': command_new_case, 'runs': command_runs,
                 'report': command_report, 'regrade': command_regrade, 'hosts': command_hosts, 'schema': command_schema,
-                'trend': command_trend}
+                'trend': command_trend, 'status': command_status, 'preregister': command_preregister}
     if args.command in handlers:
         return handlers[args.command](parser, args)
     if args.command == 'run':

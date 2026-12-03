@@ -146,13 +146,19 @@ It writes two arms into `seatrial.toml`: `current` mounts all of that from
 your setup beat no setup at all, on your own cases?
 
 ```sh
-seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm
+seatrial compare --base no-setup --head current --sequential --pilot --looks 5,10 --correction holm
 ```
 
 Before it spends anything, `init` prints the plan: the cases, the hosts and
 their models, the most trials the sequential compare can run, and a cost
-estimate from the median trial cost of past runs. On a terminal it asks before
-running; `--baseline` runs it without asking, `--no-baseline` skips it, and
+estimate from the median trial cost of past runs. A new install has no past
+runs, so the baseline starts with a pilot: one trial per arm and host. It
+prints what they cost and the projected total, asks before the rest on a
+terminal (unless you passed `--baseline` or `--yes`), and stops there when the
+projection is above `--max-cost-usd`, which counts the hosts that report a cost. The
+pilot trials are the first trials of the first look, so nothing is spent twice
+and the statistics do not change. On a terminal `init` asks before the pilot
+too; `--baseline` runs it without asking, `--no-baseline` skips it, and
 `--max-cost-usd` caps it. Trials run each host's default model, the cheapest;
 `init` writes the models your settings choose as commented `[hosts.models]`
 lines to opt in. The baseline skips the example case `init` writes, because a
@@ -189,7 +195,8 @@ seatrial check
    exit 3 if a grader is broken.
 4. It compares the merge base with your working tree on each host's configured
    model: 5 trials per side, and 10 only for a case whose result is still open
-   (a sequential compare with a Holm correction).
+   (a sequential compare with a Holm correction). `--n N` raises or lowers
+   that most, up to `max_n`.
 5. It prints the verdict as three plain sentences, then the tables, and exits 4
    on a `regressed` verdict.
 
@@ -265,9 +272,11 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 |---|---|
 | `init` | Take stock of the agent setup, write `seatrial.toml` with arms `current` and `no-setup` and a runnable example case, and offer to grade the baseline (asks first; `--baseline` runs it, `--no-baseline` skips it); `--example NAME` copies an [example project](https://github.com/otaviobarros/seatrial/tree/main/examples) instead |
 | `doctor` | Check the environment; exits 3 when a check fails |
+| `status` | Say where the project is (`no_config`, `no_cases`, `no_baseline`, `change_to_check`, `stale_baseline`, or `up_to_date`) and the command to run next; no model calls |
 | `list` | List cases; accepts selectors |
 | `check` | Find what the branch changed against its base, run `check-case` and then a sequential compare on the affected cases, and print a verdict; exits 4 on a regression, 0 when nothing changed |
 | `check-case` | Check each case with no model calls: the untouched project fails the primary assertion, and `solve()`, when the case has one, passes every assertion; exits 3 when a case fails |
+| `preregister [--claim ID]` | Lock the selected cases (version, grader and fixture hashes), which are claims and which are guards, and the trial plan in `preregistration.json` before writing the change they judge; `--verify` exits 3 when a locked case changed |
 | `new-case --skill S --id NAME-001` | Create a case skeleton; prompts on a terminal |
 | `new-case --from-commit REV` | Draft a case from a commit: the repository at its parent, the commit message as the request, and the commit's tests as the grader |
 | `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision; `--model HOST=A,B` reports each model without a verdict |
@@ -415,6 +424,7 @@ and exits 5.
 | `--trigger explicit\|auto`; `auto` sends the request without the skill invocation | case `trigger`, `explicit` | none |
 | `--correction none\|holm\|bh`; adjusts Fisher p-values across the run | `none` | none |
 | `--sequential` with `--looks 5,10`; `compare` only | off; looks every 5 trials up to `--n` | last look at most `max_n` |
+| `--pilot` with `--sequential`: one trial per arm and host first, then the projected cost; stops when above `--max-cost-usd`, asks on a terminal | off | none |
 | `--noise-floor RUN_DIR`, repeatable; `compare` and `report` | none | none |
 
 </details>

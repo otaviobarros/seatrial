@@ -1,0 +1,103 @@
+"""`seatrial status`: the journey state and the next command, with no model calls."""
+import json
+import os
+import shlex
+import unittest
+from unittest import mock
+
+from seatrial import cli, config, history, status
+from seatrial.checks import git
+from tests.test_runner import FakeProject
+
+
+class StatusTests(FakeProject, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        (self.root / '.gitignore').write_text('.state/\n')
+        git(self.root, 'add', '.')
+        git(self.root, 'commit', '--quiet', '-m', 'test: add cases')
+        ci = mock.patch.dict(os.environ, {'GITHUB_BASE_REF': ''})
+        ci.start()
+        self.addCleanup(ci.stop)
+
+    def status(self):
+        ok, out = self.cli('status', '--json')
+        data = json.loads(out)
+        if data.get('next_command'):  # Every command status offers must parse.
+            cli.build_parser().parse_args(shlex.split(data['next_command'])[1:])
+        return ok, data
+
+    def baseline_arms(self):
+        with self.cfg.file.open('a') as handle:
+            handle.write('\n[arms.no-setup]\nrevision = "NONE"\n\n[arms.current]\nrevision = "HEAD"\n')
+        git(self.root, 'commit', '--quiet', '-am', 'test: add the baseline arms')
+
+    def graded(self, commit):
+        history.append([{'schema': history.SCHEMA, 'date': '2026-12-01T00:00:00+00:00', 'root': str(self.cfg.root),
+                         'run_dir': 'r1', 'case_id': 'demo-001', 'host': 'fake', 'arm': 'current',
+                         'arm_name': 'current', 'revision': {'name': 'HEAD', 'sha': commit}, 'label': 'a/b',
+                         'valid': 5, 'primary_passes': 4, 'all_pass': 4}])
+
+    def test_without_a_configuration_the_next_step_is_init(self):
+        with mock.patch.object(config, 'active', return_value=None), mock.patch.object(config, 'find', return_value=None):
+            found = status.read()
+        self.assertEqual((found['state'], found['next_command']), ('no_config', 'seatrial init --json'))
+
+    def test_a_project_with_only_the_smoke_case_needs_cases(self):
+        with mock.patch.object(status.case_index, 'discover', return_value={}):
+            found = status.read(self.cfg)
+        self.assertEqual(found['state'], 'no_cases')
+        self.assertIn('--from-commit', found['next_command'])
+
+    def test_only_the_case_init_writes_counts_as_the_smoke_case(self):
+        from types import SimpleNamespace
+        found = {'agent-smoke-001': SimpleNamespace(skill='agent', holdout=False),
+                 'deploy-smoke-001': SimpleNamespace(skill='deploy', holdout=False)}
+        self.assertEqual(status._own_cases(found), ['deploy-smoke-001'])
+
+    def test_a_configuration_that_cannot_be_read_is_reported_as_json(self):
+        self.cfg.file.write_text('[[not toml\n')
+        config.deactivate()
+        ok, out = self.cli('status', '--json')
+        data = json.loads(out)
+        self.assertFalse(ok)
+        self.assertEqual((data['ok'], data['state'], data['next_command']), (False, None, 'seatrial doctor --json'))
+        self.assertIn('seatrial.toml cannot be read', data['error'])
+
+    def test_nothing_changed_is_up_to_date(self):
+        ok, data = self.status()
+        self.assertTrue(ok, data)
+        self.assertEqual((data['state'], data['next_command']), ('up_to_date', None))
+        self.assertEqual(data['cases'], ['demo-001', 'demo-002'])
+        self.assertEqual(data['change']['base_ref'], 'main')
+
+    def test_a_skill_change_on_a_branch_is_a_change_to_check(self):
+        git(self.root, 'checkout', '--quiet', '-b', 'feat/change')
+        (self.root / 'plugin/skills/demo/SKILL.md').write_text('---\nname: demo\ndescription: Edited.\n---\n')
+        ok, data = self.status()
+        self.assertEqual(data['state'], 'change_to_check')
+        self.assertEqual(data['next_command'], 'seatrial check --base main --dry-run --json')
+        self.assertEqual(data['change']['cases'], ['demo-001', 'demo-002'])
+        self.assertEqual(data['change']['changed'], ['skill demo'])
+
+    def test_baseline_arms_without_a_graded_run_need_the_baseline(self):
+        self.baseline_arms()
+        ok, data = self.status()
+        self.assertEqual(data['state'], 'no_baseline')
+        self.assertTrue(data['next_command'].startswith('seatrial compare --base no-setup --head current'))
+        self.assertTrue(data['next_command'].endswith('--dry-run'))
+
+    def test_a_setup_change_after_the_baseline_makes_it_stale(self):
+        self.baseline_arms()
+        self.graded(git(self.root, 'rev-parse', 'HEAD'))
+        self.assertEqual(self.status()[1]['state'], 'up_to_date')
+        (self.root / 'plugin/skills/demo/SKILL.md').write_text('---\nname: demo\ndescription: Edited.\n---\n')
+        git(self.root, 'commit', '--quiet', '-am', 'feat: edit the skill')
+        ok, data = self.status()
+        self.assertEqual(data['state'], 'stale_baseline')
+        self.assertEqual(data['baseline_changes'], ['skill demo'])
+        self.assertEqual(data['baseline']['run_dir'], 'r1')
+
+
+if __name__ == '__main__':
+    unittest.main()

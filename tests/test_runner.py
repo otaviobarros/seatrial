@@ -1059,7 +1059,7 @@ revision = "WORKTREE"
 SUMMARY_KEYS = {'created_at', 'project', 'root', 'arms', 'setups', 'revisions', 'skill_trees', 'hosts', 'cli_versions',
                 'models', 'effort_override', 'trigger_override', 'n', 'jobs', 'max_minutes', 'max_cost_usd',
                 'budget_usd', 'scheduled', 'correction', 'looks', 'finished', 'stopped_early', 'cases',
-                'cost_usd_total', 'multiple_comparisons', 'label', 'aa', 'skills'}
+                'cost_usd_total', 'multiple_comparisons', 'label', 'aa', 'skills', 'invocation'}
 
 
 class NamedArmTests(FakeProject, unittest.TestCase):

@@ -16,3 +16,6 @@ disposable project.
 - Write Conventional Commit subjects for users: release-please turns `feat`, `fix`,
   and breaking-change subjects into `CHANGELOG.md` and the next version. Release by
   merging the release PR; it owns the version in `pyproject.toml` and `__init__.py`.
+- Change `skills/` and `evals/cases/` (or `evals/preregistration.json`) in separate pull
+  requests, so neither is tuned to the other. The separation workflow fails a pull request
+  that touches both, unless a maintainer adds the label `skill-and-cases-approved`.

@@ -10,6 +10,7 @@ calls the methods in this order for every trial:
   ... the runner launches the command and waits ...
   collect(trial)                parse the traces into an Evidence dict
   foreign_skills(trial, evidence)  skills that did not come from the plugin
+  project_skills(trial, evidence)  SKILL.md reads of the trial project's own files
   unknown_skills(trial, evidence)  skills whose source the trace cannot establish
   release(trial, lock)          remove private state; never keep a copied login
 
@@ -237,6 +238,11 @@ class HostAdapter:
 
     def foreign_skills(self, trial, evidence):
         """Skills in the evidence that did not come from the mounted plugin. Not called for NONE trials."""
+        return []
+
+    def project_skills(self, trial, evidence):
+        """SKILL.md reads of the trial project's own files: the same in every arm, so never a
+        skill that loaded from outside the arm, even in a NONE trial."""
         return []
 
     def unknown_skills(self, trial, evidence):

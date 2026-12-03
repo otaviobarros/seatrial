@@ -323,7 +323,8 @@ affect both alike.
 the case request without the skill invocation. `seatrial compare --base NONE`
 measures whether the skill helps at all; text reports label that arm `none`, and
 JSON keeps the arm name with `revisions.<arm>.name` set to `NONE`. A `NONE`
-trial that loads any skill gets status `contaminated` and is not graded. `NONE`
+trial that loads any skill gets status `contaminated` and is not graded; reading a
+`SKILL.md` that is a file of the case's own project does not count. `NONE`
 is reserved: it cannot name a Git ref. Hosts that cannot run without a plugin
 reject it.
 

@@ -208,16 +208,23 @@ class Claude(HostAdapter):
 
     def foreign_skills(self, trial, evidence):
         prefix = config.current().namespace + ':'
-        plugin = Path(trial.plugin).resolve()
+        plugin = Path(trial.plugin).resolve() if trial.plugin is not None else None
+        project = set(self.project_skills(trial, evidence))
         foreign = []
         for skill in evidence['skills']:
             if skill.endswith('SKILL.md'):
                 path = Path(skill).resolve()
-                if path != plugin and plugin not in path.parents:
+                if skill not in project and (plugin is None or (path != plugin and plugin not in path.parents)):
                     foreign.append(skill)
             elif skill and not skill.startswith(prefix):
                 foreign.append(skill)
         return foreign
+
+    def project_skills(self, trial, evidence):
+        """SKILL.md reads of the trial project's own files, such as a fixture's skills folder."""
+        project = trial.project.resolve()
+        return [s for s in evidence['skills'] if s.endswith('SKILL.md') and Path(s).is_absolute()
+                and project in Path(os.path.normpath(s)).resolve().parents]
 
     def collect(self, trial):
         return parse_stream(trial.trace, trial.project, trial.prompt)

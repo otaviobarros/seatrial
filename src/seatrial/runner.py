@@ -123,8 +123,9 @@ def isolation_findings(host, trial, evidence):
     Trials run outside the project, so a command with its path means the agent found
     the cases or graders; a grade from such a trial is not a clean measurement."""
     found = {}
-    if trial.plugin is None:  # Nothing was installed: every loaded skill is foreign.
-        foreign, unknown = [s for s in evidence['skills'] if s], []
+    if trial.plugin is None:  # Nothing was installed: every loaded skill is foreign, except project files.
+        project = set(host.project_skills(trial, evidence))
+        foreign, unknown = [s for s in evidence['skills'] if s and s not in project], []
     else:
         foreign, unknown = host.foreign_skills(trial, evidence), host.unknown_skills(trial, evidence)
     if foreign:
@@ -251,10 +252,11 @@ def run_trial(job, context):
         record['kill_failed'] = process['kill_failed']
     if status == 'completed':
         report.grade(record, case, project, evidence)
-        # Regrading must measure this candidate, not a later edit of the retained files.
-        (directory / 'retained.json').write_text(json.dumps(
-            {'project': retained(project), 'evidence_sha256': file_sha256(directory / 'evidence.json')}) + '\n')
-    else:
+    # Regrading must measure this candidate, not a later edit of the retained files. Kept for every
+    # status: a regrade may reclassify a contaminated trial under newer isolation rules.
+    (directory / 'retained.json').write_text(json.dumps(
+        {'project': retained(project), 'evidence_sha256': file_sha256(directory / 'evidence.json')}) + '\n')
+    if status != 'completed':
         record['errors'] = evidence['errors'][-2:] + ([stderr[-500:]] if stderr.strip() else [])
     return record
 
@@ -545,6 +547,29 @@ def retained_changes(directory, project):
     return changed
 
 
+def _reclassify_contaminated(record, case):
+    """Apply the current isolation rules to a NONE trial marked contaminated by older ones.
+
+    Only the provenance of its skill reads is read again, from the retained evidence; the trial
+    becomes `completed` (and is graded with every other trial) when no foreign skill is left."""
+    from seatrial import hosts
+    directory = Path(record['trial_dir'])
+    try:
+        host = hosts.get(record['host'])
+        evidence = json.loads((directory / 'evidence.json').read_text())
+    except (KeyError, OSError, ValueError):
+        return
+    trial = Trial(directory, directory / case.project, None, '', record.get('model') or '', record.get('effort') or '', 0)
+    for key in ('foreign_skills', 'unknown_skills', 'outside_access'):
+        record.pop(key, None)
+    record.update(isolation_findings(host, trial, evidence))
+    if not record.get('foreign_skills'):
+        reported = record.get('reported_model')
+        wrong = bool(reported and record.get('model') and not host.model_matches(record['model'], reported))
+        record['status'] = 'wrong_model' if wrong else 'completed'
+        record['reclassified_from'] = 'contaminated'
+
+
 def regrade(work, cases):
     """Grade retained trials again with the current case code; both arms alike."""
     work = Path(work)
@@ -556,6 +581,8 @@ def regrade(work, cases):
     meta.setdefault('finished', len(records))
     meta.setdefault('stopped_early', len(records) < meta.get('scheduled', len(records)))
     for record in records:
+        if record['status'] == 'contaminated' and record['case_id'] in cases:
+            _reclassify_contaminated(record, cases[record['case_id']])
         if record['status'] not in ('completed', 'control') or record['case_id'] not in cases:
             continue
         case = cases[record['case_id']]

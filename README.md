@@ -120,7 +120,7 @@ seatrial runs on macOS and Linux. Windows is not supported; use WSL.
 
 ```sh
 cd my-project
-seatrial init            # detect skills or AGENTS.md, write seatrial.toml and an example case
+seatrial init            # take stock of your agent setup, write seatrial.toml, offer a graded baseline
 seatrial doctor          # check Python, Git, the configuration, cases, and host CLIs
 seatrial list
 seatrial check-case      # check each case's grader; no model calls
@@ -130,24 +130,41 @@ seatrial check           # after an edit: did it help, against your base branch?
 seatrial                 # interactive mode on a terminal
 ```
 
-`init` finds folders that hold `<name>/SKILL.md`. Two layouts work:
+`init` takes stock of the agent setup the project already has:
 
-- `plugin`: a Claude Code plugin root with `skills/` and `.claude-plugin/plugin.json`.
-- `skills`: a plain folder of skills. seatrial mounts it as a generated plugin.
+- skills: folders that hold `<name>/SKILL.md`, as a `plugin` (a Claude Code
+  plugin root with `skills/` and `.claude-plugin/plugin.json`) or a plain
+  `skills` folder that seatrial mounts as a generated plugin;
+- instruction files a host reads, such as `AGENTS.md`, `CLAUDE.md`, and
+  `.claude/rules/*.md`, and the docs they point to with a Markdown link or an
+  `@path` import;
+- the MCP configuration file `.mcp.json`;
+- each host's model, including one the project's own host settings choose.
 
-On a terminal, `init` asks which folder, namespace, case folder, and hosts to use.
-With `--yes` or without a terminal, it uses the detected values.
+It writes two arms into `seatrial.toml`: `current` mounts all of that from
+`HEAD`, and `no-setup` mounts none of it. Comparing them is the baseline: does
+your setup beat no setup at all, on your own cases?
 
-In a project with no `SKILL.md`, `init` writes two arms that turn skills off
-instead, and an example case that names no skill. On a terminal it asks what
-to compare: instruction files, MCP servers, or a model upgrade. With `--yes`,
-it picks instruction files when it finds some, such as `AGENTS.md` or
-`CLAUDE.md`: arm `current` mounts them from `HEAD`, arm `edited` from your
-working tree. Edit a file, then run
-`seatrial compare --base current --head edited`. Without instruction files,
-the arms are the same until you add `files`, `mcp`, or `model` to them; `init`
-says what to add. See
-[configuration](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md) for every key.
+```sh
+seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm
+```
+
+Before it spends anything, `init` prints the plan: the cases, the hosts and
+their models, the most trials the sequential compare can run, and a cost
+estimate from the median trial cost of past runs. On a terminal it asks before
+running; `--baseline` runs it without asking, `--no-baseline` skips it, and
+`--max-cost-usd` caps it. Trials run each host's default model, the cheapest;
+`init` writes the models your settings choose as commented `[hosts.models]`
+lines to opt in. The baseline skips the example case `init` writes, because a
+smoke case passes with or without the setup; until you write a case from real
+work, `init` says so and prints the command to run later. An instruction file
+or doc that a case fixture also holds, such as a linked `README.md`, stays out
+of `current`: the fixture's copy belongs to the project the case builds. So do
+files Git ignores and an MCP file seatrial cannot attach, each with a note.
+
+On a terminal, `init` asks which skills folder, namespace, case folder, and
+hosts to use. With `--yes` or without a terminal, it uses the detected values.
+After the baseline, `seatrial check` grades each change against your base branch.
 
 ## Check a change
 
@@ -246,7 +263,7 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 
 | Command | Does |
 |---|---|
-| `init` | Write `seatrial.toml` and a runnable example case; `--example NAME` copies an [example project](https://github.com/otaviobarros/seatrial/tree/main/examples) instead |
+| `init` | Take stock of the agent setup, write `seatrial.toml` with arms `current` and `no-setup` and a runnable example case, and offer to grade the baseline (asks first; `--baseline` runs it, `--no-baseline` skips it); `--example NAME` copies an [example project](https://github.com/otaviobarros/seatrial/tree/main/examples) instead |
 | `doctor` | Check the environment; exits 3 when a check fails |
 | `list` | List cases; accepts selectors |
 | `check` | Find what the branch changed against its base, run `check-case` and then a sequential compare on the affected cases, and print a verdict; exits 4 on a regression, 0 when nothing changed |

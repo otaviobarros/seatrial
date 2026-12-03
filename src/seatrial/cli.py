@@ -1035,6 +1035,12 @@ def command_schema(parser, args):
                     'globals': ['CASE', 'ID', 'FIXTURE', 'SHARED']},
         'check_case': {'checks': list(casecheck.CHECKS), 'levels': ['ok', 'warn', 'fail', 'skip'],
                        'exit': 'config when a case fails a check; no host calls'},
+        'preregister': {'json': '{ok, file, schema, locked_at, note, plan: {claim_n, guard_n, correction, hosts, '
+                                'models}, cases: {id: {role, skill, identity}}, amendments: [{date, reason, cases, '
+                                'plan_changed, before}]}',
+                        'verify_json': '{file, locked_at, ok, changed: [{case, role, fields}], missing, unlocked}',
+                        'exit': 'config when --verify finds a locked case changed or gone, or the file cannot be '
+                                'read; usage when the file is locked and --reason is missing'},
         'check': {'base': '--base REF, else origin/<GITHUB_BASE_REF>, origin/HEAD, origin/main, origin/master, main, '
                           'or master, taking the local branch when the remote-tracking one is behind it; the base '
                           'arm is the merge base with HEAD, the head arm the working tree',
@@ -1355,7 +1361,16 @@ def command_preregister(parser, args):
 
 def command_status(parser, args):
     """Report the journey state and the next command; never spends quota."""
-    found = status.read(config.active())
+    path = args.config or config.find()
+    if config.active() is None and path is not None:  # main could not load it: report why as status JSON.
+        try:
+            config.activate(config.load(path))
+        except config.ConfigError as error:
+            found = status.unreadable(path, error)
+        else:
+            found = status.read(config.active())
+    else:
+        found = status.read(config.active())
     lines = [f"state: {found['state']}" if found.get('state') else ui.bad(found.get('error', '')), found['next']]
     if found.get('next_command'):
         lines.append(f"next: {found['next_command']}")
@@ -1625,7 +1640,7 @@ def load_config(parser, args):
             raise config.ConfigError(f'no {config.FILENAME} found here or above; run `seatrial init`')
         config.activate(config.load(path))
     except config.ConfigError as error:
-        if args.command != 'doctor':  # doctor reports the configuration as one of its checks.
+        if args.command not in ('doctor', 'status'):  # Both report the configuration in their own output.
             report_error(str(error), 'config')
         return False
     return True

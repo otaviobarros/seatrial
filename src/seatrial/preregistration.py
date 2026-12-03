@@ -34,7 +34,13 @@ def build(cases, claims, plan, note=None, previous=None, reason=None, today=None
                          if (before.get(c) or {}).get('identity') != (locked.get(c) or {}).get('identity')
                          or (before.get(c) or {}).get('role') != (locked.get(c) or {}).get('role'))
         changed_plan = previous.get('plan') != plan
-        amendments.append({'date': today, 'reason': reason, 'cases': changed, 'plan_changed': changed_plan})
+        # Keep what each amendment replaced, so the first lock can still be audited.
+        amendments.append({'date': today, 'reason': reason, 'cases': changed, 'plan_changed': changed_plan,
+                           'before': {'cases': {c: before[c] for c in changed if c in before},
+                                      'plan': previous.get('plan') if changed_plan else None,
+                                      'note': previous.get('note')}})
+        if note is None:  # An amendment without --note keeps the written expectation.
+            note = previous.get('note')
     return {'schema': SCHEMA, 'locked_at': (previous or {}).get('locked_at') or today, 'note': note,
             'plan': plan, 'cases': locked, 'amendments': amendments}
 
@@ -69,4 +75,5 @@ def read(path):
 
 
 def write(path, document):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps(document, indent=2, sort_keys=False) + '\n')

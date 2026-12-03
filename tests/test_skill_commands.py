@@ -11,6 +11,7 @@ import argparse
 from pathlib import Path
 import re
 import shlex
+import tempfile
 import unittest
 from unittest import mock
 
@@ -102,10 +103,11 @@ def problems(paths):
 
 class SkillCommandTests(unittest.TestCase):
     def test_the_extractor_reads_spans_blocks_and_stops_at_pipes(self):
-        sample = ROOT / 'tests' / '_sample.md'
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        sample = Path(folder.name) / 'sample.md'
         sample.write_text('Run `seatrial check --dry-run --json | jq .count`.\n\n```sh\n'
                           'uvx seatrial@0.6.0 compare --base main --n N   # plan first\n```\n')
-        self.addCleanup(sample.unlink)
         self.assertEqual([argv for _, argv in commands(sample)],
                          [['check', '--dry-run', '--json'], ['compare', '--base', 'main', '--n', 'N']])
         check(['compare', '--base', 'main', '--n', 'N'])

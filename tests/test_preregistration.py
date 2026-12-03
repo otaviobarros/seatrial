@@ -39,6 +39,21 @@ class PreregistrationTests(FakeProject, unittest.TestCase):
         self.assertEqual(data['amendments'][0]['reason'], 'demo-001 was a typo')
         self.assertEqual(data['amendments'][0]['cases'], ['demo-001', 'demo-002'])
 
+    def test_an_amendment_keeps_the_note_and_what_it_replaced(self):
+        self.assertTrue(self.prereg('--claim', 'demo-001', '--note', 'demo-001 should improve')[0])
+        ok, data = self.prereg('--claim', 'demo-002', '--guard-n', '3', '--reason', 'typo')
+        self.assertTrue(ok, data)
+        self.assertEqual(data['note'], 'demo-001 should improve')
+        before = data['amendments'][0]['before']
+        self.assertEqual({c: e['role'] for c, e in before['cases'].items()}, {'demo-001': 'claim', 'demo-002': 'guard'})
+        self.assertEqual(before['plan']['guard_n'], 5)
+
+    def test_a_file_in_a_new_folder_is_written(self):
+        path = self.root / 'locks' / 'prereg.json'
+        ok, data = self.prereg('--claim', 'demo-001', '--file', str(path))
+        self.assertTrue(ok, data)
+        self.assertTrue(path.is_file())
+
     def test_a_claim_must_be_selected(self):
         with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stdout(io.StringIO()):
             self.prereg('--case', 'demo-001', '--claim', 'demo-002')

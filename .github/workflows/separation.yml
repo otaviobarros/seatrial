@@ -35,7 +35,7 @@ jobs:
           APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'skill-and-cases-approved') }}
         run: |
           set -euo pipefail
-          changed=$(git diff --name-only "$BASE...$HEAD")
+          changed=$(git diff --name-only --no-renames "$BASE...$HEAD")  # Both paths of a rename.
           skills=$(printf '%s\n' "$changed" | grep -E '^skills/' || true)
           cases=$(printf '%s\n' "$changed" | grep -E '^evals/(cases/|preregistration\.json$)' || true)
           if [ -z "$skills" ] || [ -z "$cases" ]; then

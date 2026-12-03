@@ -40,10 +40,13 @@ except OSError as error:
     print(f'{{NAME}}: {{error}}', file=sys.stderr)
     code = 127
 code = 128 - code if code < 0 else code  # Killed by a signal: the code a shell reports.
-cwd = os.getcwd()
-try:
-    rel = os.path.relpath(cwd, PROJECT)
+try:  # getcwd resolves symlinks, so resolve PROJECT too; it fails when the command removed the folder.
+    cwd = os.path.realpath(os.getcwd())
+    rel = os.path.relpath(cwd, os.path.realpath(PROJECT))
     cwd = rel if not rel.startswith('..') else cwd
+except (OSError, ValueError):
+    cwd = None
+try:
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     with open(LOG, 'a', encoding='utf-8') as handle:
         handle.write(json.dumps({{'name': NAME, 'args': sys.argv[1:], 'cwd': cwd, 'exit': code}}) + '\n')
@@ -73,7 +76,9 @@ def target(name, path=None):
     found = shutil.which(name, path=path if path is not None else os.environ.get('PATH'))
     if not found:
         raise ValueError(f'cli {name!r} is not on PATH, so the trial cannot run it')
-    return [str(Path(found).resolve())], None
+    # Absolute, but not resolved: version-manager shims and multi-call binaries pick the program
+    # from the name they were started by, so the wrapper must start the symlink, not its target.
+    return [os.path.abspath(found)], None
 
 
 def install(directory, project, names, path=None):
@@ -111,5 +116,5 @@ def collect(project):
         if isinstance(call, dict) and isinstance(call.get('name'), str) and isinstance(call.get('exit'), int) \
                 and isinstance(call.get('args'), list):
             calls.append({'name': call['name'], 'args': [str(a) for a in call['args']],
-                          'cwd': str(call.get('cwd', '')), 'exit': call['exit']})
+                          'cwd': str(call.get('cwd') or ''), 'exit': call['exit']})
     return calls

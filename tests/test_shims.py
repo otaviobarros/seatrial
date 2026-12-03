@@ -68,6 +68,34 @@ class WrapperTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             shims.install(self.tmp / 'other', self.project, ['no-such-tool-here'])
 
+    def test_a_project_reached_through_a_symlink_logs_a_relative_cwd(self):
+        link = self.tmp / 'link'
+        link.symlink_to(self.project)
+        folder = shims.install(self.tmp / 'trial', link, ['git'])
+        env = shims.on_path({'PATH': os.environ['PATH'], 'HOME': str(self.tmp)}, folder)
+        subprocess.run(['git', '--version'], cwd=self.project, env=env, capture_output=True)
+        self.assertEqual(shims.collect(link)[0]['cwd'], '.')
+
+    def test_a_symlinked_command_is_started_by_its_own_name(self):
+        bin_ = self.tmp / 'tools'
+        bin_.mkdir()
+        real = bin_ / 'multi'
+        real.write_text('#!/bin/sh\necho "$(basename "$0")"\n')
+        real.chmod(0o755)
+        (bin_ / 'node').symlink_to(real)
+        self.assertEqual(shims.target('node', str(bin_)), ([str(bin_ / 'node')], None))
+        folder = shims.install(self.tmp / 'trial', self.project, ['node'], path=str(bin_))
+        self.assertEqual(self.run_in(folder, 'node').stdout.strip(), 'node')
+
+    def test_a_command_that_removes_its_working_folder_is_still_logged(self):
+        scratch = self.project / 'scratch'
+        scratch.mkdir()
+        folder = shims.install(self.tmp / 'trial', self.project, ['rmdir'])
+        env = shims.on_path({'PATH': os.environ['PATH'], 'HOME': str(self.tmp)}, folder)
+        done = subprocess.run(['rmdir', str(scratch)], cwd=scratch, env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([(c['name'], c['exit'], c['cwd']) for c in shims.collect(self.project)], [('rmdir', 0, '')])
+
     def test_case_toml_validates_cli_names(self):
         root = self.tmp / 'cases'
         good = write_case(root, GOOD_TOML + 'cli = ["seatrial"]\n')

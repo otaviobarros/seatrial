@@ -49,6 +49,21 @@ class StatusTests(FakeProject, unittest.TestCase):
         self.assertEqual(found['state'], 'no_cases')
         self.assertIn('--from-commit', found['next_command'])
 
+    def test_only_the_case_init_writes_counts_as_the_smoke_case(self):
+        from types import SimpleNamespace
+        found = {'agent-smoke-001': SimpleNamespace(skill='agent', holdout=False),
+                 'deploy-smoke-001': SimpleNamespace(skill='deploy', holdout=False)}
+        self.assertEqual(status._own_cases(found), ['deploy-smoke-001'])
+
+    def test_a_configuration_that_cannot_be_read_is_reported_as_json(self):
+        self.cfg.file.write_text('[[not toml\n')
+        config.deactivate()
+        ok, out = self.cli('status', '--json')
+        data = json.loads(out)
+        self.assertFalse(ok)
+        self.assertEqual((data['ok'], data['state'], data['next_command']), (False, None, 'seatrial doctor --json'))
+        self.assertIn('seatrial.toml cannot be read', data['error'])
+
     def test_nothing_changed_is_up_to_date(self):
         ok, data = self.status()
         self.assertTrue(ok, data)

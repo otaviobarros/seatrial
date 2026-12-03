@@ -25,11 +25,16 @@ from seatrial import cases as case_index
 from seatrial import check, config, history, runner, setup
 
 STATES = ('no_config', 'no_cases', 'no_baseline', 'change_to_check', 'stale_baseline', 'up_to_date')
-SMOKE = re.compile(r'-smoke-\d{3}$')  # The case init writes: it passes with or without the setup.
+SMOKE = re.compile(r'-smoke-001$')  # The case init writes: it passes with or without the setup.
+
+
+def _smoke(case_id, case):
+    """The smoke case init writes: its id ends in -smoke-001 and it sits in the skill-free group."""
+    return bool(SMOKE.search(case_id)) and case.skill == setup.SMOKE_GROUP
 
 
 def _own_cases(found):
-    return sorted(case_id for case_id, case in found.items() if not SMOKE.search(case_id) and not case.holdout)
+    return sorted(case_id for case_id, case in found.items() if not _smoke(case_id, case) and not case.holdout)
 
 
 def _baseline_runs(cfg):
@@ -57,13 +62,23 @@ def _result(state, next_text, command, **extra):
     return {'ok': True, 'state': state, 'next': next_text, 'next_command': command} | extra
 
 
+def unreadable(path, error):
+    """The status document when seatrial.toml exists but cannot be read."""
+    return {'ok': False, 'state': None, 'error': f'{config.FILENAME} cannot be read: {error}',
+            'next': f'Fix {config.FILENAME}, then run `seatrial doctor`.',
+            'next_command': 'seatrial doctor --json', 'config': str(path) if path else None}
+
+
 def read(cfg=None):
     """The project's state as a JSON-ready dict: {ok, state, next, next_command, ...}."""
     if cfg is None:
         if config.active() is None and config.find() is None:
             return _result('no_config', 'Set up seatrial: take stock of the agent setup and write seatrial.toml. '
                            'No model calls.', 'seatrial init --json', config=None)
-        cfg = config.current()
+        try:
+            cfg = config.current()
+        except config.ConfigError as error:
+            return unreadable(config.find(), error)
     try:
         found = case_index.discover()
     except ValueError as error:

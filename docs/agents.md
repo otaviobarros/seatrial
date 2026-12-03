@@ -120,7 +120,7 @@ with any format, with or without `--json`. [Continuous integration](ci.md) has
 platform recipes.
 
 `--format badge` prints shields.io endpoint JSON (`schemaVersion`, `label`,
-`message`, `color`) and `--format html` a self-contained HTML page. Both read
+`message`, `color`, `labelColor`, `logoSvg`) and `--format html` a self-contained HTML page. Both read
 only the stored summary and never change a verdict; render them from any run
 with `seatrial report RUN_DIR`. The badge message follows the headline's first
 matching rule, so a `regressed` case always shows as `regressed`.

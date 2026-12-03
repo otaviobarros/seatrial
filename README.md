@@ -492,8 +492,9 @@ a GitHub Marketplace action, a reusable workflow, API key sign-in, and pull requ
 `--format badge` prints a shields.io endpoint document, so a README can show
 the latest result of a repository's agent setup, such as `no regression` or
 `regressed`. `--format html` prints one self-contained page to share a run:
-the headline, each pass rate with its interval drawn as a bar, every verdict
-with its reading, and a guide to reading them. Both work on any saved run with
+the headline beside a sonar chart that places each case by its effect, each
+pass rate before and after with its interval drawn as a band, every verdict
+with its reading in a row you can open, and a guide to reading them. Both work on any saved run with
 `seatrial report`. [Badge and shareable page](https://github.com/otaviobarros/seatrial/blob/main/docs/ci.md#badge-and-shareable-page)
 shows how to publish them.
 

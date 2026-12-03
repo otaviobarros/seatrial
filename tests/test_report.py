@@ -601,38 +601,40 @@ class BadgeTests(unittest.TestCase):
     def badge(self, data):
         from seatrial import share
         found = share.badge(data)
-        self.assertEqual((found['schemaVersion'], found['label']), (1, 'agent setup'))
-        self.assertEqual(set(found), {'schemaVersion', 'label', 'message', 'color'})  # Only keys shields.io reads.
+        self.assertEqual((found['schemaVersion'], found['label'], found['labelColor']), (1, 'agent setup', '0C1B2E'))
+        # Only keys shields.io reads; colors are hex without #, and the logo is the seatrial sonar mark.
+        self.assertEqual(set(found), {'schemaVersion', 'label', 'message', 'color', 'labelColor', 'logoSvg'})
+        self.assertTrue(found['logoSvg'].startswith('<svg') and 'metadata' not in found['logoSvg'])
         return found['message'], found['color']
 
     def test_each_verdict_has_its_message_and_color(self):
-        self.assertEqual(self.badge(headed(x=comparison(arm(behavior=2), arm(behavior=9)))), ('improved', 'brightgreen'))
-        self.assertEqual(self.badge(headed(x=comparison(arm(), arm(behavior=7)))), ('inconclusive', 'yellow'))
-        self.assertEqual(self.badge(headed(x=comparison(arm(), arm()))), ('no regression', 'green'))
+        self.assertEqual(self.badge(headed(x=comparison(arm(behavior=2), arm(behavior=9)))), ('improved', '4FD1FF'))
+        self.assertEqual(self.badge(headed(x=comparison(arm(), arm(behavior=7)))), ('inconclusive', 'FFD166'))
+        self.assertEqual(self.badge(headed(x=comparison(arm(), arm()))), ('no regression', '7CF5C8'))
 
     def test_a_regression_wins_over_an_improvement(self):
         data = headed(better=comparison(arm(behavior=2), arm(behavior=9)),
                       worse=comparison(arm(behavior=9), arm(behavior=2)))
-        self.assertEqual(self.badge(data), ('regressed', 'red'))
+        self.assertEqual(self.badge(data), ('regressed', 'FF7A59'))
 
     def test_one_arm_shows_the_pass_rate(self):
         data = {'arms': ['head'], 'cases': {'x': {'primary': 'behavior', 'hosts': {'fake': {'arms': {'head': arm(behavior=7)}}}}}}
-        self.assertEqual(self.badge(data), ('70% pass (7/10)', 'yellow'))
+        self.assertEqual(self.badge(data), ('70% pass (7/10)', 'FFD166'))
         data['stopped_early'] = True
         self.assertEqual(self.badge(data)[0], '70% pass (7/10) (partial)')
 
     def test_an_aa_run_shows_whether_it_is_stable(self):
         data = headed({'base': {'name': 'main', 'tree': 'a'}, 'head': {'name': 'main', 'tree': 'a'}},
                       x=comparison(arm(), arm()))
-        self.assertEqual(self.badge(data), ('A/A stable', 'green'))
+        self.assertEqual(self.badge(data), ('A/A stable', '7CF5C8'))
         data['cases']['x']['hosts']['fake']['noise'] = {'noisy': True}
-        self.assertEqual(self.badge(data), ('A/A noisy', 'orange'))
+        self.assertEqual(self.badge(data), ('A/A noisy', 'FFD166'))
 
     def test_no_results_and_no_comparison_are_grey(self):
-        self.assertEqual(self.badge(headed()), ('no results', 'lightgrey'))
+        self.assertEqual(self.badge(headed()), ('no results', '8BA3C1'))
         data = headed(x=comparison(arm(), arm()))
         data['cases']['x']['hosts']['fake']['decision'] = {'verdict': 'inconclusive', 'reason': 'too few valid trials'}
-        self.assertEqual(self.badge(data), ('no verdict', 'lightgrey'))
+        self.assertEqual(self.badge(data), ('no verdict', '8BA3C1'))
 
     def test_render_prints_json(self):
         data = headed(x=comparison(arm(behavior=2), arm(behavior=9)))
@@ -651,12 +653,37 @@ class HtmlTests(unittest.TestCase):
         self.assertTrue(text.startswith('<!doctype html>'))
         self.assertIn('<p class="sr-result">Your change to skills helped: case better passed 9/10, up from 2/10.</p>',
                       text)
-        self.assertIn('<strong>Next:</strong> Keep the change.', text)
+        self.assertIn('<p class="sr-next">Next: Keep the change.</p>', text)
         self.assertIn('<span class="sr-verdict" data-verdict="improved">improved</span>', text)
         self.assertIn('data-case="better" data-host="fake" data-arm="head" data-verdict="improved"', text)
-        self.assertIn('<article class="seatrial-report" data-status="improved" data-badge="improved">', text)
-        self.assertEqual(text.count('<svg class="sr-ci"'), 2)
+        self.assertIn('<article class="seatrial-report" data-status="improved" data-badge="improved" '
+                      'style="--sr-s:var(--sr-good)">', text)
+        self.assertIn('<span class="sr-status">IMPROVED</span>', text)
+        # Before and after bars: the Wilson band and a tick at the pass rate, on a 0-100% track.
+        self.assertIn('<span class="sr-bar sr-base" title="2/10: 20%, 95% range 6–51%">', text)
+        self.assertIn('<span class="sr-track" style="--lo:59.6%;--w:38.6%;--pt:90.0%">', text)
         self.assertIn('How to read this report', text)
+
+    def test_the_sonar_places_each_case_by_its_effect_and_regressed_rows_start_open(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)),
+                      worse=comparison(arm(behavior=9), arm(behavior=2)),
+                      same=comparison(arm(), arm(behavior=7)))
+        text = self.page(data)
+        self.assertEqual(text.count('<g class="sr-blip'), 3)
+        # +70 pp sits at r = 60 + 0.9 * 70 = 123 straight up; -70 pp at r = 60 - 0.6 * 70 = 18.
+        self.assertIn('<circle cx="160.0" cy="37.0" r="7"/>', text)
+        self.assertIn('<g class="sr-blip sr-hollow"', text)  # The inconclusive case is not settled.
+        self.assertEqual(text.count(' open>'), 1)
+        self.assertIn('data-case="worse" data-host="fake" data-arm="head" data-verdict="regressed" '
+                      'style="--sr-c:var(--sr-bad)" open>', text)
+
+    def test_a_run_without_a_comparison_has_no_sonar(self):
+        data = {'arms': ['head'], 'cases': {'x': {'primary': 'behavior', 'hosts': {'fake': {'arms': {'head': arm(behavior=7)}}}}}}
+        text = self.page(data)
+        self.assertNotIn('sr-sonar', text)
+        self.assertIn('<section class="sr-hero sr-solo">', text)
+        self.assertIn('<span class="sr-status">PASS RATE</span>', text)
+        self.assertIn('<span class="sr-bar sr-rate"', text)
 
     def test_the_page_is_self_contained_and_leaves_out_local_paths(self):
         data = headed(x=comparison(arm(), arm()))

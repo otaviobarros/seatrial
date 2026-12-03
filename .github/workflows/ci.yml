@@ -64,6 +64,7 @@ jobs:
           printf -- '---\nname: greet\ndescription: Greets the user.\n---\n' > skills/greet/SKILL.md
           seatrial init --yes --json
           seatrial doctor --no-probe --json
+          seatrial check-case --json
           seatrial run --dry-run --json > plan.json
           python -c 'import json; plan = json.load(open("plan.json")); assert plan["count"] > 0, plan'
           seatrial trend --json

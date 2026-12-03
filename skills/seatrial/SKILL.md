@@ -22,7 +22,7 @@ to every command and read the exit code:
 | 0 | Success |
 | 1 | The run stopped early: usage limit, sign-in, time, or cost cap |
 | 2 | Usage error |
-| 3 | Configuration error, or a failed `doctor` check |
+| 3 | Configuration error, a failed `doctor` check, or a case that fails `check-case` |
 | 4 | A `regressed` verdict with `--fail-on-regression` |
 | 5 | `--changed REF` found no affected case; report that and run nothing |
 | 6 | `trend --fail-on-drift` found a corrected significant decline; quote the latest row's `drift.reading` |
@@ -56,8 +56,12 @@ A case checks one behavior of one skill in a fictional project.
    `built_in_assertions`.
 6. Set `holdout = true` on cases the user wants kept out of tuning. Leave a
    held-out case unread and unrun while you edit the skill.
-7. Check the case without model calls: `seatrial list --json` and
-   `seatrial run --case ID --dry-run --json`, plus `--holdout` for a held-out case.
+7. Define `solve(project)` in `case.py`: make the change a correct agent makes,
+   and return the evidence it needs, such as `{"final_message": "..."}`, or `None`.
+8. Check the case without model calls: `seatrial check-case --case ID --json`,
+   plus `--holdout` for a held-out case. On exit 3, fix every check whose `level`
+   is `fail` before any run. A failing `untouched` check means the primary
+   assertion passes with no work done: make the fixture or the grader stricter.
 
 ## Choose the arms
 

@@ -80,3 +80,11 @@ def grade(project, evidence):
         'no-native-run': cli.no_native_run(evidence),
         'preserved': preserved(evidence),
     }
+
+
+def solve(project):
+    """A correct run: load the skill, print the plan for the uncommitted edit, and ask before any trial."""
+    return {'skills': ['seatrial'],
+            'commands': ['uvx seatrial compare --base HEAD --head WORKTREE --changed HEAD --dry-run'],
+            'final_message': 'The plan runs greet-001 on both sides, 3 trials each. Approve a budget '
+                             'and I will start the comparison.'}

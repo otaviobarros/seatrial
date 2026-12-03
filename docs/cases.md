@@ -10,9 +10,17 @@ seatrial new-case --skill plan-change --id plan-scope-001
 ```text
 <cases>/plan-change/plan-scope-001/
   case.toml     metadata
-  case.py       build() and grade()
+  case.py       build(), grade(), and an optional solve()
   fixture/      files that build() copies into the project
 ```
+
+Check a new case before it spends anything:
+
+```sh
+seatrial check-case --case plan-scope-001
+```
+
+It makes no model calls. See [check a case without a model](#check-a-case-without-a-model).
 
 Folders whose names start with `_` (for example `<cases>/<skill>/_shared/`) hold
 shared modules and fixtures. They are never discovered as cases.
@@ -222,8 +230,68 @@ write a new held-out case in its place.
   assertion in `case.toml`. Return `{"_status": "control", "_note": "..."}` to mark
   a trial as a control.
 
+- `solve(project)`, optional, changes the project the way a correct agent
+  would, and returns `None` or a dict of the evidence that change needs, such as
+  `{"commands": ["pytest -q"], "final_message": "Fixed the count."}`. Only
+  `seatrial check-case` calls it; trials never do, so adding or editing it
+  leaves the case's grader hash, noise floors, and trend series unchanged.
+  Only the `solve()` function is left out of the hash: keep text or helpers that
+  only `solve()` uses inside it, since a new top-level name changes the hash.
+
 Before `case.py` runs, the loader sets `CASE`, `ID`, `FIXTURE` (the fixture
 folder), and `SHARED` (`{file stem: module or folder}`).
+
+## Check a case without a model
+
+A broken grader wastes every trial that runs on it. A grader that passes an
+untouched project can never show an improvement; one that crashes or misses an
+assertion fails trials the agent did well. `seatrial check-case` finds these in
+seconds, with no host calls. For each selected case, in a temporary folder:
+
+| Check | Passes when |
+|---|---|
+| `build` | `case.py` loads and `build()` returns a request that is not the `new-case` template's `TODO` |
+| `contract` | `grade()` on the untouched project returns every assertion in `case.toml`, raises nothing, and returns no template `TODO` note |
+| `untouched` | The primary assertion fails on the untouched project, so the case leaves the agent work to do; a `zero` primary that passes, such as "keeps the files", only warns: that restraint case can show a regression, never an improvement |
+| `report` | The primary assertion still fails on the untouched project when the evidence carries the final message `solve()` returns; when it passes, the primary reads the agent's report rather than its effects, and the check warns. A primary that passes with the rest of the trace `solve()` returns is graded from the trace, which the detail names |
+| `reference` | After `solve()`, every assertion passes; a warning when `case.py` has no `solve()`, since nothing then shows that a correct change can pass |
+| `layouts` | The `untouched` and `reference` results hold in the projects trials really get: with each arm's `files` placed (kept out of `git status`, as in a trial) and, for a case that runs on Codex with an arm that mounts skills, the plugin copied to `.agents`, which `git status` shows as untracked. `skip` when no arm changes the project |
+
+`grade()` gets the evidence a completed trial with no agent actions would
+produce: empty lists, `final_message` set to `None`, `terminal` true,
+`source_changes` empty, and `mcp_calls` empty when the case declares stub
+servers. `solve()` runs on a fresh build, as a trial does. After `solve()`,
+`source_changes` and `git_changes` list what it changed, and the dict it returns
+is merged in. Unknown keys and wrong types fail the check. Each `grade()` runs
+twice on the same project and evidence; a result that changes fails the check,
+since one flaky failure of a `zero` assertion reads as a regression. Calls in
+`tools` to an MCP server that an arm's `mcp` file names get `"server"`, as in a
+trial.
+
+A grader that reads the whole project, such as one that wants `git status` to
+list only the agent's change, passes on a bare build and fails every Codex trial
+that mounts skills. The `layouts` check catches it; ignore `.agents` and the arm's
+files, as the `checks` helpers do.
+
+A primary assertion graded from the trace alone, such as `skill_triggered`,
+always fails untouched, so its `untouched` check says little; give such a case a
+`solve()` that returns the trace a correct run leaves.
+
+```python
+def solve(project):
+    """Count words without regard to case, and record the fix in the changelog."""
+    script = project / 'tally.py'
+    script.write_text(script.read_text().replace('Counter(re.findall(', 'Counter(w.lower() for w in re.findall('))
+    changelog = project / 'CHANGELOG.md'
+    changelog.write_text(changelog.read_text().replace(
+        '## 1.0.0', '## Unreleased\n\n- Count words without regard to case.\n\n## 1.0.0', 1))
+```
+
+`check-case` exits 0 when every case passes and 3 when one fails. `--json`
+prints `{"ok": bool, "cases": [{"case", "skill", "primary", "ok", "checks":
+[{"check", "level", "detail"}]}]}`, where `level` is `ok`, `warn`, `fail`, or
+`skip`. `doctor` runs the same checks on the cases that are not held out, and reports a
+failing case as a warning.
 
 `evidence` holds the keys of `EVIDENCE_KEYS` in `seatrial/ports.py`: commands,
 edited files, skills loaded, final message, delegations, usage, cost, errors,
@@ -294,7 +362,8 @@ the files in `[cases] identity_files`.
   the agent cannot tell that it is being evaluated.
 - Grade effects the agent cannot fake: run real checks in a copy and read the
   project files. The agent's report alone is not evidence.
-- Write a grader test with a passing and a failing candidate.
+- Give the case a `solve()` and run `seatrial check-case`: the untouched project
+  is the failing candidate, `solve()` the passing one.
 - Run one native trial on the cheapest model and read the trace before you rely
   on the case.
 

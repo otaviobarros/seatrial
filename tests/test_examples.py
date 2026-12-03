@@ -95,7 +95,7 @@ class ExampleTests(ExampleProject):
 
     def test_model_upgrade_runs_the_instruction_cases_with_the_edited_file(self):
         for path in (EXAMPLES / 'instructions/evals').rglob('*'):
-            if path.is_file():
+            if path.is_file() and '__pycache__' not in path.parts:
                 twin = EXAMPLES / 'model-upgrade' / path.relative_to(EXAMPLES / 'instructions')
                 self.assertEqual(twin.read_bytes(), path.read_bytes(), twin)
         self.assertEqual((EXAMPLES / 'model-upgrade/AGENTS.md').read_text(),

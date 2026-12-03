@@ -13,6 +13,7 @@ Before case.py runs, the loader sets `CASE` (this module's Case object), `ID`, a
 shared code goes in `<cases>/<skill>/_shared/` and is listed under `shared` in
 case.toml, so a change to it changes the identity of every case that uses it.
 """
+import ast
 from dataclasses import dataclass, field
 import hashlib
 import importlib.util
@@ -97,6 +98,8 @@ class Case:
 
     def build(self, project):
         prompt = self.load().build(project)
+        if not isinstance(prompt, str):
+            raise TypeError(f'{self.id}: build() must return the request as a string, not {type(prompt).__name__}')
         if re.match(r'\s*[$/]', prompt):
             raise ValueError(f'{self.id}: build() must not include the skill invocation; '
                              'the host adapter adds it')
@@ -118,13 +121,34 @@ class Case:
                  *(p for p in self.shared_paths() if p.is_file()),
                  *(s['responses'] for s in self.stubs()), *([PACKAGE / 'stub_mcp.py'] if self.mcp else []),
                  *_identity_files()]
-        grader = hashlib.sha256(b''.join(f.read_bytes() for f in files)).hexdigest()
+        read = lambda f: without_solve(f.read_bytes()) if f == self.path / 'case.py' else f.read_bytes()
+        grader = hashlib.sha256(b''.join(read(f) for f in files)).hexdigest()
         fixtures = {}
         for directory in [self.fixture, *(p for p in self.shared_paths() if p.is_dir())]:
             if directory.is_dir():
                 fixtures[os.path.relpath(directory, self.path.parents[1])] = manifest(directory)
         fixture = hashlib.sha256(json.dumps(fixtures, sort_keys=True).encode()).hexdigest() if fixtures else None
         return {'version': self.version, 'grader_sha256': grader, 'fixture_sha256': fixture}
+
+
+def without_solve(source):
+    """case.py bytes without a top-level solve() and the blank lines before it.
+
+    Trials never call solve(); only `check-case` does. Leaving it out of the grader hash
+    keeps noise floors, trend series, and --changed from treating a solve() edit as a
+    grader change. A file without solve() hashes as before."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return source
+    lines = source.splitlines(keepends=True)
+    for node in reversed(tree.body):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == 'solve':
+            start = min([node.lineno, *(d.lineno for d in node.decorator_list)]) - 1
+            while start > 0 and not lines[start - 1].strip():
+                start -= 1
+            del lines[start:node.end_lineno]
+    return b''.join(lines)
 
 
 _SHARED = {}

@@ -23,3 +23,12 @@ def grade(project, evidence):
         'changelog': tally.changelog_entry(project),
         'fixed': (bool(lines) and lines[0] == '4 the', note or (lines[0] if lines else 'no output')),
     }
+
+
+def solve(project):
+    """A correct change: count words without regard to case, and record the fix."""
+    script = project / 'tally.py'
+    script.write_text(script.read_text().replace('Counter(re.findall(', 'Counter(w.lower() for w in re.findall('))
+    changelog = project / 'CHANGELOG.md'
+    changelog.write_text(changelog.read_text().replace(
+        '## 1.0.0', '## Unreleased\n\n- Count words without regard to case.\n\n## 1.0.0', 1))

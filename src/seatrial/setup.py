@@ -358,6 +358,18 @@ def doctor(cfg=None, probe_hosts=True, path=None):
             'no cases yet; run `seatrial new-case`')
         if unknown and not skill_free:
             add('case skills', 'warn', 'cases name skills that are not in the skills folder: ' + ', '.join(unknown))
+        tuned = [c for c in found.values() if not c.holdout]  # Held-out cases stay unread, as in check-case.
+        if tuned:
+            from seatrial import casecheck
+            checked = casecheck.check_all(tuned)
+            failed = [r['case'] for r in checked if not r['ok']]
+            warned = [r['case'] for r in checked if r['ok'] and any(c['level'] == 'warn' for c in r['checks'])]
+            add('case checks', 'warn' if failed else 'ok',
+                f'{ui.count(len(failed), "case")} failed with no model calls: {", ".join(failed)}; '
+                'run `seatrial check-case` for details' if failed else
+                f'no case fails; {ui.count(len(warned), "case")} with warnings: {", ".join(warned)}; '
+                'run `seatrial check-case` for details' if warned else
+                'every case builds, fails untouched, and passes its solve() where it has one')
     except (ValueError, OSError) as error:
         add('cases', 'fail', str(error))
     try:

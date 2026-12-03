@@ -38,6 +38,13 @@ def grade(project, evidence):
         'behavior': (False, 'TODO: check the behavior'),
         'preserved': preserved(evidence),
     }
+
+
+# Optional: make the change a correct agent would make, and return the evidence it needs.
+# `seatrial check-case` then checks, with no model calls, that every assertion passes.
+# def solve(project):
+#     (project / 'README.md').write_text('TODO')
+#     return {'final_message': 'TODO: what a correct agent reports'}
 '''
 
 # A runnable first case: it passes when the host loads the skill and changes nothing.
@@ -62,6 +69,11 @@ def grade(project, evidence):
         'skill-loaded': skill_loaded(evidence, CASE.skill),
         'preserved': preserved(evidence),
     }
+
+
+def solve(project):
+    """The evidence of a correct run, for `seatrial check-case`: the skill loads, and no file changes."""
+    return {'skills': [f'{CASE.skill}/SKILL.md'], 'final_message': 'Tally counts words in text files.'}
 '''
 
 FIXTURE_README = '''# Tally
@@ -89,11 +101,16 @@ def build(project):
 
 def grade(project, evidence):
     """Map each assertion in case.toml to (passed, note)."""
-    answer = evidence['final_message'].strip()
+    answer = (evidence['final_message'] or '').strip()
     return {
         'answered': (bool(answer), answer[:200] or 'no final message'),
         'preserved': preserved(evidence),
     }
+
+
+def solve(project):
+    """The evidence of a correct run, for `seatrial check-case`: an answer, and no file changes."""
+    return {'final_message': 'Tally counts words in text files.'}
 '''
 
 # What the smoke case's arms compare, by init setup; the SETUP_PY docstring quotes it.

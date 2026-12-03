@@ -601,7 +601,7 @@ class BadgeTests(unittest.TestCase):
     def badge(self, data):
         from seatrial import share
         found = share.badge(data)
-        self.assertEqual((found['schemaVersion'], found['label'], found['labelColor']), (1, 'agent setup', '0C1B2E'))
+        self.assertEqual((found['schemaVersion'], found['label'], found['labelColor']), (1, 'seatrial', '0C1B2E'))
         # Only keys shields.io reads; colors are hex without #, and the logo is the seatrial sonar mark.
         self.assertEqual(set(found), {'schemaVersion', 'label', 'message', 'color', 'labelColor', 'logoSvg'})
         self.assertTrue(found['logoSvg'].startswith('<svg') and 'metadata' not in found['logoSvg'])

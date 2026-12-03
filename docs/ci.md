@@ -88,7 +88,7 @@ existed. Neither changes a verdict or an exit code.
 document, with the seatrial sonar mark as its logo:
 
 ```json
-{"schemaVersion": 1, "label": "agent setup", "message": "no regression", "color": "7CF5C8",
+{"schemaVersion": 1, "label": "seatrial", "message": "no regression", "color": "7CF5C8",
  "labelColor": "0C1B2E", "logoSvg": "<svg ...>"}
 ```
 
@@ -125,11 +125,11 @@ After a `compare` or `check`, the same command gives that comparison's verdict.
 Then add the badge to the README, with the raw URL of that file:
 
 ```markdown
-![agent setup](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/main/.seatrial/badge.json)
+![seatrial](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/main/.seatrial/badge.json)
 ```
 
 Override the label with shields.io's own query parameter, such as
-`&label=skills`.
+`&label=agent%20setup`.
 
 ### Shareable HTML page
 

@@ -42,7 +42,7 @@ except OSError as error:
 code = 128 - code if code < 0 else code  # Killed by a signal: the code a shell reports.
 cwd = os.getcwd()
 try:
-    rel = os.path.relpath(cwd, PROJECT)
+    rel = os.path.relpath(os.path.realpath(cwd), os.path.realpath(PROJECT))  # macOS: /var is /private/var
     cwd = rel if not rel.startswith('..') else cwd
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     with open(LOG, 'a', encoding='utf-8') as handle:

@@ -75,11 +75,22 @@ def relative(path, root):
 SMOKE_GROUP = 'agent'  # The case group of the skill-free smoke case; no skill has this name.
 # The baseline arms init writes: no setup at all against the setup the project has.
 BASELINE = ('no-setup', 'current')
+# Files the example case's fixture holds (see new_case and setup_case); arm current cannot mount them too.
+EXAMPLE_FIXTURE = ('README.md',)
 
 
-def baseline_command(*extra):
+def baseline_args(looks, cases=(), hosts=()):
+    """The compare arguments that grade the baseline: the sequential looks and the Holm correction
+    `seatrial check` uses, so the command and init's own run plan the same trials."""
+    return ['compare', '--base', BASELINE[0], '--head', BASELINE[1], '--sequential',
+            '--looks', ','.join(map(str, looks)), '--correction', 'holm',
+            *[flag for case in cases for flag in ('--case', case)],
+            *[flag for host in hosts for flag in ('--host', host)]]
+
+
+def baseline_command(looks, cases=(), hosts=()):
     """The compare that grades the baseline, as a command line."""
-    return ' '.join(['seatrial compare --base', BASELINE[0], '--head', BASELINE[1], '--sequential', *extra])
+    return ' '.join(['seatrial', *baseline_args(looks, cases, hosts)])
 
 
 def init(root, skills=None, layout=None, namespace=None, cases='evals/cases', hosts=None,
@@ -124,8 +135,9 @@ def init(root, skills=None, layout=None, namespace=None, cases='evals/cases', ho
     # Activate the file before writing it: the inventory leaves out evaluation inputs, which it names.
     cfg = config.activate(config.from_dict(tomllib.loads(text), root, target))
     found = inventory.snapshot(cfg, every_host=True)  # A file no enabled host reads gets a note.
-    current, notes = current_arm(cfg, found)
-    target.write_text(text + models_comment(found) + arms_text(current, found))
+    current, notes = current_arm(cfg, found, fixture_docs(cfg, found['docs'], example))
+    from seatrial import check
+    target.write_text(text + models_comment(found) + arms_text(current, found, check.looks(cfg.limits['max_n'])))
     written = [str(target)]
     cfg = config.activate(config.load(target))
     notes.append(head_problem(cfg, current.get('files')))
@@ -146,11 +158,13 @@ def init(root, skills=None, layout=None, namespace=None, cases='evals/cases', ho
     if kind == 'none':
         notes.append('no agent setup found (no skills, instruction files, or .mcp.json), so arms current and '
                      'no-setup are the same; add AGENTS.md or another setup file and run init again with --force')
+    # The example case, written now or by an earlier init: a smoke case grades no setup, so the baseline skips it.
+    example_case = example_id if example_id and any(cfg.cases.glob(f'*/{example_id}/case.toml')) else None
     return {'config': str(target), 'setup': kind, 'skills': str(cfg.skills), 'layout': cfg.layout if skills else 'skills',
             'namespace': namespace if skills else None, 'skills_found': names, 'cases': str(cfg.cases),
             'hosts': hosts, 'arms': list(BASELINE), 'files': current.get('files') or [], 'mcp': current.get('mcp'),
             'inventory': found, 'note': '; '.join(filter(None, notes)) or None,
-            'example_case': example_id if len(written) > 1 else None, 'written': written}
+            'example_case': example_case, 'written': written}
 
 
 def ask_common(cases, hosts, example, available):
@@ -171,8 +185,22 @@ def check_hosts(hosts, available):
         raise config.ConfigError(f'unknown hosts {unknown}; registered: {available}')
 
 
-def current_arm(cfg, found):
-    """(arm current as {field: value}, notes) from the inventory: everything a trial can mount."""
+def fixture_docs(cfg, docs, example):
+    """Linked docs that a case fixture holds, sorted: a trial cannot hold both, and the fixture's copy
+    belongs to the project the case builds. With example, the example case init writes counts too."""
+    from seatrial import arms
+    try:
+        cases = list(case_index.discover(cfg.cases).values())
+    except (ValueError, OSError):  # check-case and doctor report unreadable cases.
+        cases = []
+    found = {rel for case in cases for rel in arms.fixture_conflicts(case, docs)}
+    return sorted(found | ({rel for rel in docs if rel in EXAMPLE_FIXTURE} if example else set()))
+
+
+def current_arm(cfg, found, blocked=()):
+    """(arm current as {field: value}, notes) from the inventory: everything a trial can mount.
+
+    blocked are linked docs that case fixtures hold; the arm leaves them out."""
     notes = []
     try:
         workspace.git('rev-parse', '--show-toplevel', cwd=cfg.root)
@@ -184,9 +212,12 @@ def current_arm(cfg, found):
     arm = {'revision': revision}
     if not found['skills']:
         arm['skills'] = False
-    files = found['instructions'] + found['docs']
+    files = found['instructions'] + [rel for rel in found['docs'] if rel not in blocked]
     if files:
         arm['files'] = files
+    if blocked:
+        notes.append(f'arm current leaves out {", ".join(blocked)}: the instruction files point to '
+                     f'{"it" if len(blocked) == 1 else "them"}, but case fixtures hold their own copy')
     if found['mcp']:
         arm['mcp'] = found['mcp'][0]
         from seatrial import arm_mcp
@@ -197,14 +228,14 @@ def current_arm(cfg, found):
                       'pass_env before the baseline' for server, names in missing.items()]
         except ValueError as error:
             notes.append(f'{arm["mcp"]}: {error}')
-    if len(found['docs']) >= inventory.MAX_DOCS:
-        notes.append(f'the instruction files point to more than {inventory.MAX_DOCS} docs; arm current mounts '
-                     f'the first {inventory.MAX_DOCS}')
+    if len(found['docs']) >= inventory.MAX_DOCS:  # linked_docs stops at MAX_DOCS, so it cannot tell 50 from more.
+        notes.append(f'the instruction files point to {inventory.MAX_DOCS} docs or more; arm current mounts '
+                     f'the first {inventory.MAX_DOCS} found')
     return arm, notes
 
 
-def arms_text(current, found):
-    """The TOML of the baseline arms."""
+def arms_text(current, found, looks):
+    """The TOML of the baseline arms; looks are the sequential looks the compare comment names."""
     def value(item):
         if isinstance(item, bool):
             return str(item).lower()
@@ -212,13 +243,14 @@ def arms_text(current, found):
             return '[' + ', '.join(toml_string(v) for v in item) + ']'
         return toml_string(item)
     lines = ['', '# The baseline: the agent setup init found (current) against no setup at all (no-setup).',
-             f'# Grade it: {baseline_command()}',
+             f'# Grade it: {baseline_command(looks)}',
              '# After that, `seatrial check` compares each change against your base branch.',
              '', f'[arms.{BASELINE[0]}]', '# No skills, instruction files, docs, or MCP servers.',
              'revision = "NONE"', '', f'[arms.{BASELINE[1]}]']
+    docs = len(current.get('files') or ()) - len(found['instructions'])  # The docs the arm mounts.
     found_in = {'skills': f'# Skills: {", ".join(found["skills"])}.' if found['skills'] else None,
                 'files': (f'# Instruction files: {", ".join(found["instructions"])}.' if found['instructions'] else '')
-                + (f' Docs they point to: {len(found["docs"])}.' if found['docs'] else '')}
+                + (f' Docs they point to: {docs}.' if docs else '')}
     lines += [line for line in found_in.values() if line]
     lines += [f'{key} = {value(item)}' for key, item in current.items()]
     return '\n'.join(lines) + '\n'

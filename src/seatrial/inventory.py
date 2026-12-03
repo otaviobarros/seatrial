@@ -23,7 +23,8 @@ MCP_FILES = ('.mcp.json',)  # Project MCP files a host reads at the project root
 # belong to the project a case builds, not to the setup.
 DOC_SUFFIXES = ('.md', '.mdx', '.markdown', '.txt', '.rst')
 LINK = re.compile(r'\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')  # [text](path "title")
-IMPORT = re.compile(r'(?:^|(?<=\s))@([A-Za-z0-9_][A-Za-z0-9_./-]*)')  # @path, as Claude Code imports it
+# @path, as Claude Code imports it, including @./path and dot folders such as @.claude/notes.md.
+IMPORT = re.compile(r'(?:^|(?<=\s))@([A-Za-z0-9_.][A-Za-z0-9_./-]*)')
 FENCE = re.compile(r'^(```|~~~).*?^\1', re.M | re.S)
 IMPORT_DEPTH = 5  # Hops of @imports a host follows from an instruction file.
 MAX_DOCS = 50
@@ -125,7 +126,9 @@ def linked_docs(files, cfg=None):
     only: a doc's own links lead the agent further only if it reads them. Links inside fenced code,
     URLs, paths outside the project, files under the skills folder, and evaluation inputs are left out."""
     cfg = cfg or config.current()
-    listed, found = set(files), []
+    # followed: files whose imports are queued. A doc first reached by a link is listed but not followed;
+    # an import of it later must still follow its own imports.
+    listed, followed, found = set(files), set(files), []
     queue = [(rel, 0) for rel in files]
     while queue and len(found) < MAX_DOCS:
         rel, depth = queue.pop(0)
@@ -141,11 +144,13 @@ def linked_docs(files, cfg=None):
             targets += [(m, False) for m in LINK.findall(text)]
         for raw, imported in targets:
             target = _doc(raw, rel, cfg)
-            if target is None or target in listed:
+            if target is None:
                 continue
-            listed.add(target)
-            found.append(target)
-            if imported and depth + 1 < IMPORT_DEPTH:
+            if target not in listed:
+                listed.add(target)
+                found.append(target)
+            if imported and target not in followed and depth + 1 < IMPORT_DEPTH:
+                followed.add(target)
                 queue.append((target, depth + 1))
     return sorted(found[:MAX_DOCS])
 

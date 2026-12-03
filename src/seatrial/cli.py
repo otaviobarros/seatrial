@@ -24,6 +24,8 @@ and the plain request. `run` and `compare` call host CLIs and spend
 quota; use --dry-run to see the trial plan first. Add --json for machine-readable output.
 """
 import argparse
+import contextlib
+import io
 import json
 from pathlib import Path
 import sys
@@ -1210,6 +1212,8 @@ def command_init(parser, args):
     if args.json and args.baseline:
         parser.error('--baseline runs trials and prints their report; with --json, run init, then the compare '
                      'in baseline.command')
+    if args.max_cost_usd is not None and (args.json or args.no_baseline):
+        parser.error('--max-cost-usd caps the baseline run; it takes no --json or --no-baseline')
     prompt = ui.interactive() and not args.yes and not args.json
     if prompt:
         print(ui.banner('seatrial init', 'set up evaluations for this project'))
@@ -1230,17 +1234,17 @@ def command_init(parser, args):
         args.baseline or (prompt and ui.confirm('Grade the baseline now? It calls the host CLIs and spends quota.',
                                                 False)))
     if not run:
-        print('\n' + '\n'.join([ui.style('Next:', 'bold'), '  seatrial doctor', '  seatrial check-case',
-                                 *([f"  {plan['command']}"] if plan['ready'] else
-                                   ['  seatrial new-case   # a case from real work, where the setup should matter',
-                                    f"  {plan['command']}"] if plan['command'] else []),
+        steps = ['  seatrial doctor', '  seatrial check-case']
+        if plan['command']:
+            if not plan['cases']:
+                steps.append('  seatrial new-case   # a case from real work, where the setup should matter')
+            steps.append(f"  {plan['command']}")
+        print('\n' + '\n'.join([ui.style('Next:', 'bold'), *steps,
                                  '  seatrial check      # after each change: did it help?']))
-        return EXIT['ok']
-    argv = ['--config', result['config'], *(['--no-color'] if args.no_color else []), 'compare',
-            '--base', setup.BASELINE[0], '--head', setup.BASELINE[1], '--sequential', '--looks',
-            ','.join(map(str, plan['looks'])), '--correction', 'holm',
-            *[flag for case in plan['cases'] for flag in ('--case', case)],
-            *[flag for host in plan['hosts'] for flag in ('--host', host)],
+        # --baseline asked for trials; none ran, so say so in the exit code. seatrial.toml is written.
+        return EXIT['config'] if args.baseline else EXIT['ok']
+    argv = ['--config', result['config'], *(['--no-color'] if args.no_color else []),
+            *setup.baseline_args(plan['looks'], plan['cases'], plan['hosts']),
             *(['--max-cost-usd', str(args.max_cost_usd)] if args.max_cost_usd is not None else [])]
     print('', flush=True)
     return main(argv)
@@ -1283,7 +1287,11 @@ def baseline_plan(result, probe=True):
     trials the sequential compare can run, or None when no past run used the model."""
     plan = {'ready': False, 'reason': None, 'cases': [], 'hosts': [], 'looks': check.looks(runner.limits()['max_n']),
             'trials': 0, 'models': {}, 'cost_usd': None, 'cost_known': [], 'command': None}
-    hosts = [h for h in result['hosts'] if not probe or registry.get(h).version()]
+    if result['setup'] == 'none':  # Both arms mount nothing: the compare would be an A/A run.
+        plan['reason'] = ('arms current and no-setup are the same, since init found no agent setup; add one, '
+                          'then run init again with --force')
+        return plan
+    hosts = [h for h in result['hosts'] if not probe or answers(h)]
     try:
         cases = case_index.discover()
         chosen = [c for c in case_index.select(cases, hosts=hosts, holdout=False)
@@ -1297,7 +1305,7 @@ def baseline_plan(result, probe=True):
     if not chosen:
         plan['reason'] = ('no cases to grade it on yet: a smoke case passes with or without your setup. Write a '
                           'case from real work, where the setup should make the difference')
-        plan['command'] = setup.baseline_command()
+        plan['command'] = setup.baseline_command(plan['looks'])
         return plan
     if result['note'] and 'commit the setup' in result['note']:
         plan['reason'] = 'arm current mounts HEAD, which lacks the setup: commit it first'
@@ -1316,10 +1324,49 @@ def baseline_plan(result, probe=True):
     models = {h: registry.model(h) for h in hosts}
     costs = {h: history.typical_cost(h, models[h]) for h in hosts}
     known = [h for h in hosts if costs[h] is not None]
-    plan.update(ready=True, cases=[c.id for c in chosen], hosts=hosts, trials=sum(per_host.values()), models=models,
+    plan.update(cases=[c.id for c in chosen], hosts=hosts, trials=sum(per_host.values()), models=models,
                 cost_known=known, cost_usd=round(sum(per_host[h] * costs[h] for h in known), 2) if known else None,
-                command=setup.baseline_command(*[f for c in chosen for f in ('--case', c.id)]))
+                command=setup.baseline_command(plan['looks'], [c.id for c in chosen], hosts))
+    cap = runner.limits()['max_runs']
+    if plan['trials'] > cap:
+        plan['reason'] = (f"it plans up to {plan['trials']} trials, above max_runs = {cap}; raise [limits] max_runs "
+                          'in seatrial.toml, or grade fewer cases with --case')
+        return plan
+    refused = compare_refuses(result['config'], setup.baseline_args(plan['looks'], plan['cases'], plan['hosts']))
+    if refused:
+        plan['reason'] = f'compare refuses it: {refused}'
+        return plan
+    plan['ready'] = True
     return plan
+
+
+def answers(host):
+    """True when the host CLI reports a version; a third-party adapter's error counts as no answer."""
+    try:
+        return bool(registry.get(host).version())
+    except Exception:
+        return False
+
+
+def compare_refuses(config_path, argv):
+    """Why `compare` would stop the baseline before its first trial, or None: its own checks, from a dry
+    run that makes no native calls, such as an MCP file missing at HEAD or a variable pass_env lacks."""
+    out, err = io.StringIO(), io.StringIO()
+    saved = Parser.json_errors
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(['--config', str(config_path), *argv, '--dry-run', '--json'])
+    except SystemExit as error:
+        code = error.code
+    finally:
+        Parser.json_errors = saved
+    if code == EXIT['ok']:
+        return None
+    try:
+        return json.loads(out.getvalue())['error']
+    except (ValueError, KeyError, TypeError):
+        lines = (err.getvalue() or out.getvalue()).strip().splitlines()
+        return lines[-1] if lines else f'compare --dry-run exits {code}'
 
 
 def baseline_lines(plan):
@@ -1335,19 +1382,23 @@ def baseline_lines(plan):
                          + f": at most {plan['trials']} trials. Each case stops at {looks[0]} trials per arm when "
                            f'the verdict is clear, else goes on to {looks[-1]}.'))
     unknown = [h for h in plan['hosts'] if h not in plan['cost_known']]
+    # A host may never report a cost (Codex reports tokens only), so "no past run" is not "not yet".
     if plan['cost_usd'] is not None:
         lines.append(ui.info(f"cost: at most about {plan['cost_usd']:.2f} USD, from the median trial cost of past runs"
-                             + (f"; {', '.join(unknown)} not counted, no past runs" if unknown else '')))
+                             + (f"; {', '.join(unknown)} not counted: no past run on its model reported a cost"
+                                if unknown else '')))
     else:
-        lines.append(ui.info('cost: unknown until the first trials, since no past run used these models; '
-                             'cap it with --max-cost-usd'))
+        lines.append(ui.info('cost: unknown, since no past run on these models reported a cost; --max-cost-usd '
+                             'caps the hosts that report one'))
     return lines
 
 
 def init_example(parser, args, root):
     given = [flag for flag, value in (('--skills', args.skills), ('--layout', args.layout),
                                       ('--namespace', args.namespace), ('--host', args.host), ('--name', args.name),
-                                      ('--no-example', args.no_example),
+                                      ('--no-example', args.no_example), ('--baseline', args.baseline),
+                                      ('--no-baseline', args.no_baseline),
+                                      ('--max-cost-usd', args.max_cost_usd is not None),
                                       ('--cases', args.cases != 'evals/cases')) if value]
     if given:
         parser.error(f'--example copies a ready project; it takes no {", ".join(given)}')

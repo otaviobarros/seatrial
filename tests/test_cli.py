@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from seatrial import cli, config, interactive, setup
+from seatrial import cli, config, history, interactive, setup
 from tests.support import ProjectCase, make_project
 from tests.test_cases import GOOD_TOML, write_case
 
@@ -138,6 +138,41 @@ files = ["AGENTS.md"]
             self.assertEqual(config.load(root / config.FILENAME).arms,
                              {'no-setup': {'revision': 'NONE'}, 'current': {'revision': 'WORKTREE', 'files': ['AGENTS.md']}})
             self.assertTrue((root / 'evals/cases/greet/greet-smoke-001/case.py').is_file())
+
+    def test_find_skills_looks_inside_dot_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'p/linked').mkdir(parents=True)
+            (Path(tmp) / 'p/linked/.git').write_text('gitdir: /repo/.git/worktrees/linked\n')
+            (Path(tmp) / 'p/vendor').mkdir()
+            (Path(tmp) / 'p/vendor/.git').write_text('gitdir: ../.git/modules/vendor\n')
+            for folder in ('.claude/skills/greet', '.worktrees/copy/.claude/skills/greet', '.scratch/skills/greet',
+                           '.claude/worktrees/wt/skills/greet', 'linked/skills/greet', 'vendor/skills/greet',
+                           'vendor/skills/wave'):
+                skill = Path(tmp) / 'p' / folder
+                skill.mkdir(parents=True)
+                (skill / 'SKILL.md').write_text('---\nname: greet\ndescription: Greets.\n---\n')
+            found = setup.find_skills(Path(tmp) / 'p')
+            base = (Path(tmp) / 'p').resolve()
+            self.assertEqual([f['path'] for f in found], [base / 'vendor/skills', base / '.claude/skills'])
+
+    def test_find_skills_prefers_a_plugin_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_project(Path(tmp) / 'p')
+            found = setup.find_skills(Path(tmp) / 'p')
+            self.assertEqual(found[0]['layout'], 'plugin')
+            self.assertEqual(found[0]['skills'], ['demo', 'other'])
+
+    def test_baseline_flags_that_cannot_apply_are_usage_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = str(Path(tmp) / config.FILENAME)
+            for argv, reason in ((['--no-baseline', '--max-cost-usd', '1'], '--max-cost-usd'),
+                                 (['--json', '--max-cost-usd', '1'], '--max-cost-usd'),
+                                 (['--example', 'skill', '--baseline'], '--baseline')):
+                with self.subTest(argv=argv):
+                    code, out, err = call('--config', target, 'init', *argv)
+                    self.assertEqual(code, cli.EXIT['usage'])
+                    self.assertIn(reason, out + err)
+            self.assertFalse(Path(target).exists())
 
 
 class CommandTests(ProjectCase, unittest.TestCase):
@@ -466,7 +501,7 @@ class InitBaselineTests(unittest.TestCase):
         self.assertIsNone(result['note'])  # Claude Code and Codex both read AGENTS.md.
         # The smoke case passes with or without the setup, so it grades nothing; init offers no baseline yet.
         self.assertEqual((result['example_case'], result['baseline']['ready'], result['baseline']['command']),
-                         ('agent-smoke-001', False, 'seatrial compare --base no-setup --head current --sequential'))
+                         ('agent-smoke-001', False, 'seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm'))
         checks = self.doctor(root)
         self.assertEqual(checks['skills']['level'], 'ok')
         case = (root / 'evals/cases/agent/agent-smoke-001/case.py').read_text()
@@ -504,6 +539,11 @@ class InitBaselineTests(unittest.TestCase):
         cfg = config.load(root / config.FILENAME)
         self.assertEqual(cfg.arms, {'no-setup': {'revision': 'NONE'}, 'current': {'revision': 'HEAD', 'skills': False}})
         self.doctor(root)
+        # Equal arms make an A/A run, so init offers no baseline, even with a case of the project's own.
+        self.real_case(root)
+        result = self.init(root, '--yes', '--host', 'codex', '--force', '--no-example')
+        self.assertFalse(result['baseline']['ready'])
+        self.assertIn('arms current and no-setup are the same', result['baseline']['reason'])
 
     def test_instruction_files_missing_at_head_get_a_note(self):
         root = git_project(self.tmp / 'uncommitted', {'README.md': '# Notes\n'})
@@ -537,6 +577,37 @@ class InitBaselineTests(unittest.TestCase):
                          ['docs/guide.md', 'docs/last.md', 'docs/nested.md', 'docs/style.md'])
         self.assertEqual(result['files'], ['AGENTS.md', 'CLAUDE.md', 'docs/guide.md', 'docs/last.md', 'docs/nested.md',
                                            'docs/style.md'])
+
+    def test_an_import_after_a_link_and_dot_paths_are_followed(self):
+        # AGENTS.md links style.md before CLAUDE.md imports it: the import must still follow style.md's imports.
+        root = git_project(self.tmp / 'order', {'AGENTS.md': 'See [style](docs/style.md).\n',
+                                                'CLAUDE.md': '@docs/style.md\n@.claude/notes.md\n@./docs/dot.md\n'})
+        for name in ('docs/style.md', 'docs/nested.md', 'docs/dot.md', '.claude/notes.md'):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text('@nested.md\n' if name == 'docs/style.md' else 'x\n')
+        result = self.init(root, '--yes', '--host', 'claude', '--no-example')
+        self.assertEqual(result['inventory']['docs'],
+                         ['.claude/notes.md', 'docs/dot.md', 'docs/nested.md', 'docs/style.md'])
+
+    def test_a_linked_doc_a_case_fixture_holds_stays_out_of_arm_current(self):
+        # The example case's fixture holds README.md, so mounting the project's README.md too would fail doctor.
+        root = git_project(self.tmp / 'readme', {'AGENTS.md': 'See [the readme](README.md) and [c](CONTRIBUTING.md).\n',
+                                                 'README.md': '# Project\n', 'CONTRIBUTING.md': '# Contributing\n'})
+        result = self.init(root, '--yes', '--host', 'claude')
+        self.assertEqual(result['inventory']['docs'], ['CONTRIBUTING.md', 'README.md'])
+        self.assertEqual(result['files'], ['AGENTS.md', 'CONTRIBUTING.md'])
+        self.assertIn('arm current leaves out README.md', result['note'])
+        checks = self.doctor(root)
+        self.assertNotIn('arm files', checks)
+        self.assertIn('Docs they point to: 1.', (root / config.FILENAME).read_text())
+
+    def test_a_rerun_still_leaves_out_the_example_case(self):
+        root = git_project(self.tmp / 'rerun', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude')
+        result = self.init(root, '--yes', '--host', 'claude', '--force')
+        self.assertEqual((result['example_case'], result['baseline']['ready'], result['baseline']['cases']),
+                         ('agent-smoke-001', False, []))
+        self.assertIn('no cases to grade it on yet', result['baseline']['reason'])
 
     def test_the_mcp_file_and_project_models_join_the_inventory(self):
         root = git_project(self.tmp / 'mcp', {
@@ -574,8 +645,13 @@ class InitBaselineTests(unittest.TestCase):
         plan = result['baseline']
         self.assertEqual((plan['ready'], plan['cases'], plan['hosts'], plan['trials'], plan['cost_usd']),
                          (True, ['agent-real-001'], ['claude'], 20, None))
-        self.assertEqual(plan['command'], 'seatrial compare --base no-setup --head current --sequential '
-                                          '--case agent-real-001')
+        self.assertEqual(plan['command'], 'seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm '
+                                          '--case agent-real-001 --host claude')
+        # The command plans the same trials as init's own run, not run.n = 3 in one look.
+        with fake:
+            code, out, err = call('--config', str(root / config.FILENAME), *plan['command'].split()[1:], '--dry-run',
+                                  '--json')
+        self.assertEqual((code, json.loads(out)['count']), (0, plan['trials']), out + err)
         code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--force', '--baseline', '--json')
         self.assertEqual(code, cli.EXIT['usage'])
         self.assertIn('baseline.command', out + err)
@@ -584,13 +660,78 @@ class InitBaselineTests(unittest.TestCase):
                                   '--host', 'claude', '--baseline')
         self.assertEqual(code, 0, out + err)
         self.assertIn('Baseline: does your setup beat no setup at all?', out)
-        self.assertIn('cost: unknown until the first trials', out)
+        self.assertIn('cost: unknown, since no past run on these models reported a cost', out)
         self.assertIn('No sign that your agent setup hurt', out)
         code, out, _ = call('--config', str(root / config.FILENAME), 'trend', '--json')
         self.assertEqual({row['arm'] for row in json.loads(out)}, {'no-setup', 'current'})
         with fake:  # The fake host reports a cost of 0, so the next estimate has data.
             result = self.init(root, '--yes', '--host', 'claude', '--force', '--no-example')
         self.assertEqual((result['baseline']['cost_usd'], result['baseline']['cost_known']), (0, ['claude']))
+
+    def test_a_baseline_compare_would_refuse_is_not_ready(self):
+        fake = mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'})
+        # An MCP file only in the working tree: arm current mounts HEAD, which lacks it.
+        root = git_project(self.tmp / 'mcp-head', {'README.md': '# Notes\n'})
+        (root / '.mcp.json').write_text(json.dumps({'mcpServers': {'s': {'command': 'true'}}}))
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        with fake:
+            plan = self.init(root, '--yes', '--host', 'claude', '--force', '--no-example')['baseline']
+        self.assertFalse(plan['ready'])
+        self.assertIn("mcp '.mcp.json' is not in revision 'HEAD'", plan['reason'])
+        with fake:  # --baseline asked for trials that cannot run: exit 3, not 0.
+            code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--force', '--no-example',
+                                  '--host', 'claude', '--baseline')
+        self.assertEqual(code, cli.EXIT['config'], out + err)
+        self.assertIn('compare refuses it', out)
+        # A server variable that [run] pass_env does not list never reaches the trial.
+        root = git_project(self.tmp / 'mcp-env', {
+            '.mcp.json': json.dumps({'mcpServers': {'s': {'command': 'true', 'env': {'T': '${S_TOKEN}'}}}})})
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        with fake:
+            plan = self.init(root, '--yes', '--host', 'claude', '--force', '--no-example')['baseline']
+        self.assertFalse(plan['ready'])
+        self.assertIn('S_TOKEN', plan['reason'])
+        # More trials than [limits] max_runs allows.
+        root = git_project(self.tmp / 'many', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        source = root / 'evals/cases/agent/agent-real-001'
+        for index in range(2, 7):
+            target = source.parent / f'agent-real-00{index}'
+            shutil.copytree(source, target)
+            (target / 'case.toml').write_text((source / 'case.toml').read_text().replace('agent-real-001', target.name))
+        with fake:
+            plan = self.init(root, '--yes', '--host', 'claude', '--force', '--no-example')['baseline']
+        self.assertEqual((plan['ready'], plan['trials']), (False, 120))
+        self.assertIn('above max_runs = 100', plan['reason'])
+
+    def test_a_host_adapter_that_raises_counts_as_not_answering(self):
+        with mock.patch.object(cli.registry, 'get') as get:
+            get.return_value.version.side_effect = RuntimeError('broken adapter')
+            self.assertFalse(cli.answers('third-party'))
+
+    def test_typical_cost_skips_rows_it_cannot_read(self):
+        root = git_project(self.tmp / 'costs', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude', '--no-example')
+        (self.tmp / 'state').mkdir(exist_ok=True)
+        rows = ['[1, 2]', '7', 'not json', json.dumps({'host': 'claude', 'model': 'm', 'cost_usd_median': True}),
+                json.dumps({'host': 'claude', 'model': 'm', 'cost_usd_median': 0.25}),
+                json.dumps({'host': 'claude', 'model': 'm', 'cost_usd_median': 0.75})]
+        (self.tmp / 'state/history.jsonl').write_text('\n'.join(rows) + '\n')
+        self.assertEqual(history.typical_cost('claude', 'm'), 0.5)
+
+    def test_interactive_setup_goes_on_when_the_baseline_stops_early(self):
+        # init returns the baseline compare's exit code; a written seatrial.toml still means setup worked.
+        root = git_project(self.tmp / 'menu', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude', '--no-example')
+        with mock.patch.object(interactive.config, 'find', side_effect=[None, root / config.FILENAME]), \
+                mock.patch.object(interactive, 'run', return_value=cli.EXIT['failed']), \
+                mock.patch.object(interactive.ui, 'confirm', return_value=True), \
+                mock.patch.object(interactive.ui, 'choose', return_value='quit'), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(interactive.main(), cli.EXIT['ok'])
 
     def test_on_a_terminal_init_asks_before_the_baseline(self):
         root = git_project(self.tmp / 'asked', {'AGENTS.md': '# Rules\n'})

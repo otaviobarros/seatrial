@@ -281,10 +281,13 @@ seatrial check-case --case my-skill-001 --json
   `none` (both arms are the same; add a setup file and run `init --force`).
 - `baseline`: the compare that grades the setup. When `ready` is true, it lists
   `cases`, `hosts`, `models`, `looks`, `trials` (the most the sequential compare
-  runs), and `cost_usd` (an estimate from past runs, or `null` without them).
-  Ask the user before you run `command`, and say the trial count and cost.
-  When `ready` is false, relay `reason`; `command` is the compare to run once
-  the project has a case of its own (the example case does not count).
+  runs), and `cost_usd` (an estimate from past runs, or `null` when no past run
+  on the model reported a cost; Codex reports none). `command` runs exactly
+  that plan. Ask the user before you run it, and say the trial count and cost.
+  When `ready` is false, relay `reason`: no case of the project's own yet (the
+  example case does not count), equal arms, a host CLI missing, or a check the
+  compare would fail before its first trial, such as more trials than
+  `[limits] max_runs`. `command`, when set, is the compare to run once fixed.
 
 `note` is a string, or `null`, that says what the user must still add or fix,
 such as a host that reads none of `files`, instruction files that `HEAD` does
@@ -293,7 +296,8 @@ variable `[run] pass_env` does not list. Relay it. If the user has skills that
 `init` did not find, run `init --skills PATH --force`. The example case is
 `<skill>-smoke-001`, or `agent-smoke-001` in the group `agent` when the project
 has no skills; it passes when the agent answers and changes no file.
-`init --baseline` grades the baseline in the same command and cannot take `--json`.
+`init --baseline` grades the baseline in the same command and cannot take `--json`;
+it exits 3 when the baseline cannot run yet, after writing `seatrial.toml`.
 
 To start from an example project instead, run `seatrial init --example NAME --json`
 in an empty folder. `NAME` is `instructions`, `mcp`, `model-upgrade`, or `skill`;

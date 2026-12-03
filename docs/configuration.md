@@ -171,8 +171,8 @@ cannot be `base`, `head`, `run`, `WORKTREE`, `NONE`, or `HEAD`.
 `seatrial init` writes two arms: `current`, which mounts the setup it found
 (skills, the instruction files a registered host reads and the docs they point
 to, and `.mcp.json`), and `no-setup`, with `revision = "NONE"`. Run
-`seatrial compare --base no-setup --head current --sequential` to grade the
-setup against none at all. `seatrial check` mounts the `files` of every arm on
+`seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm`
+to grade the setup against none at all. `seatrial check` mounts the `files` of every arm on
 both sides of its compare, so a change to a doc that `current` lists is a
 change to the setup.
 

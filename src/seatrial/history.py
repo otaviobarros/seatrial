@@ -7,6 +7,7 @@ directory, while it is retained, holds the trials.
 """
 import datetime
 import json
+import math
 from pathlib import Path
 
 from seatrial import arms as named, config, stats
@@ -98,8 +99,11 @@ def typical_cost(host, model):
             row = json.loads(line)
         except ValueError:
             continue
-        cost = row.get('cost_usd_median') if isinstance(row, dict) else None
-        if row.get('host') == host and row.get('model') == model and isinstance(cost, (int, float)):
+        if not isinstance(row, dict):  # An edited or damaged line, such as a bare list: skip it, as read() does.
+            continue
+        cost = row.get('cost_usd_median')
+        if (row.get('host') == host and row.get('model') == model and isinstance(cost, (int, float))
+                and not isinstance(cost, bool) and math.isfinite(cost)):
             found.append(cost)
     found.sort()
     if not found:

@@ -146,7 +146,7 @@ It writes two arms into `seatrial.toml`: `current` mounts all of that from
 your setup beat no setup at all, on your own cases?
 
 ```sh
-seatrial compare --base no-setup --head current --sequential
+seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm
 ```
 
 Before it spends anything, `init` prints the plan: the cases, the hosts and
@@ -157,7 +157,9 @@ running; `--baseline` runs it without asking, `--no-baseline` skips it, and
 `init` writes the models your settings choose as commented `[hosts.models]`
 lines to opt in. The baseline skips the example case `init` writes, because a
 smoke case passes with or without the setup; until you write a case from real
-work, `init` says so and prints the command to run later.
+work, `init` says so and prints the command to run later. A doc that a case
+fixture also holds, such as a linked `README.md`, stays out of `current`: the
+fixture's copy belongs to the project the case builds.
 
 On a terminal, `init` asks which skills folder, namespace, case folder, and
 hosts to use. With `--yes` or without a terminal, it uses the detected values.

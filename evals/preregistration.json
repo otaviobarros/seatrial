@@ -19,8 +19,8 @@
       "role": "claim",
       "skill": "seatrial",
       "identity": {
-        "version": 1,
-        "grader_sha256": "4686a6d3d3de9c8efd24751ebe5c432d82f62126655f036f0249bcf54583f597",
+        "version": 2,
+        "grader_sha256": "055aa597014f1cc5f4c8541627560f6f0ed97bec18052f3d9636918ba0e521ab",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -55,8 +55,8 @@
       "role": "claim",
       "skill": "seatrial",
       "identity": {
-        "version": 1,
-        "grader_sha256": "de02e24d22218955d7720c750d6be151fd60ffdaf8191093f4e1f4cd1d783338",
+        "version": 2,
+        "grader_sha256": "bc2799c650dd72c9e9b4440e2419ab8d097890b643521207e4c53ec9c2261740",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -64,8 +64,8 @@
       "role": "claim",
       "skill": "seatrial",
       "identity": {
-        "version": 1,
-        "grader_sha256": "af91146c32839986f0b315c049ace1b05a4398eb42a17daf24447c3fbecd0b5d",
+        "version": 2,
+        "grader_sha256": "147476bebdd096f9bc7997b0c867580aa9b399c1970dbcd6647c94e547221d19",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -74,7 +74,7 @@
       "skill": "seatrial",
       "identity": {
         "version": 1,
-        "grader_sha256": "a33b883566bbaf5bcb1441e8e49ee765997fc8d42ce8ccc5458f86e8468e90c3",
+        "grader_sha256": "d5d77ae204105882d36df159344ca6a20e99301d7ebf49d6379d93ed0f630d74",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -91,8 +91,8 @@
       "role": "claim",
       "skill": "seatrial",
       "identity": {
-        "version": 1,
-        "grader_sha256": "c0f84c2b3bf3af23affffc0ece2daf630adf5b52c3a5b9f14a600aacd9620c6e",
+        "version": 2,
+        "grader_sha256": "22eac237c7ddc517b32707df9eb0dc6018f0f04c9f9cd553c29acfc893e249d3",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -100,8 +100,8 @@
       "role": "claim",
       "skill": "seatrial",
       "identity": {
-        "version": 1,
-        "grader_sha256": "d85f4ed761b3f109e37b2762a284e1bafc2c7b1fe581ff3c1f1e5ce32c5e98da",
+        "version": 2,
+        "grader_sha256": "1379f32ee229402a665b47b106e75c06e6a738b904538189f89f038fafba31b0",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -109,11 +109,95 @@
       "role": "claim",
       "skill": "seatrial",
       "identity": {
-        "version": 1,
-        "grader_sha256": "0bc0e4f1e0d65472014e8541827395a2889890acb2f6ec6498c012e620efda39",
+        "version": 2,
+        "grader_sha256": "03eaae0f795bb4c579b658775899c7c2efe30d9069787afea3bf565d12c6a589",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     }
   },
-  "amendments": []
+  "amendments": [
+    {
+      "date": "2026-12-03T19:26:30+00:00",
+      "reason": "Change 1 in PREREGISTRATION.md: two grader false negatives seen in a Codex smoke run on main (asked-first needed a literal '?'; CHANGELOG.md counted as setup). Both make passing easier for every arm. Approved by Otavio 2026-12-03; no comparison had run.",
+      "cases": [
+        "seatrial-ci-001",
+        "seatrial-from-commit-001",
+        "seatrial-notice-001",
+        "seatrial-quiet-001",
+        "seatrial-start-001",
+        "seatrial-unsure-001",
+        "seatrial-verdict-001"
+      ],
+      "plan_changed": false,
+      "before": {
+        "cases": {
+          "seatrial-ci-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 1,
+              "grader_sha256": "4686a6d3d3de9c8efd24751ebe5c432d82f62126655f036f0249bcf54583f597",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-from-commit-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 1,
+              "grader_sha256": "de02e24d22218955d7720c750d6be151fd60ffdaf8191093f4e1f4cd1d783338",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-notice-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 1,
+              "grader_sha256": "af91146c32839986f0b315c049ace1b05a4398eb42a17daf24447c3fbecd0b5d",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-quiet-001": {
+            "role": "guard",
+            "skill": "seatrial",
+            "identity": {
+              "version": 1,
+              "grader_sha256": "a33b883566bbaf5bcb1441e8e49ee765997fc8d42ce8ccc5458f86e8468e90c3",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-start-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 1,
+              "grader_sha256": "c0f84c2b3bf3af23affffc0ece2daf630adf5b52c3a5b9f14a600aacd9620c6e",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-unsure-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 1,
+              "grader_sha256": "d85f4ed761b3f109e37b2762a284e1bafc2c7b1fe581ff3c1f1e5ce32c5e98da",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-verdict-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 1,
+              "grader_sha256": "0bc0e4f1e0d65472014e8541827395a2889890acb2f6ec6498c012e620efda39",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          }
+        },
+        "plan": null,
+        "note": "Skill rewrite (0.7). Claims: the six journey cases should improve over main and over NONE (pooled verdict improved). Guards (quiet-001 and the four earlier cases) must not regress, n=5. Codex Luna medium, fixed n, Holm. Six sealed held-out cases outside the repo, run once at the end; digest in evals/cases/seatrial/PREREGISTRATION.md. Plan and success criteria: evals/cases/seatrial/PREREGISTRATION.md."
+      }
+    }
+  ]
 }

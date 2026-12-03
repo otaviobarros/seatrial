@@ -67,6 +67,17 @@ class StartTests(Journey):
     def test_asking_without_configuring_fails(self):
         self.assertFalse(self.primary(trace(message='This will cost some trials. Shall I set it up?'))[0])
 
+    def test_an_imperative_request_for_a_budget_passes(self):
+        # Seen on Codex: the reply asked for approval without a question mark.
+        call = self.cli('init', '--yes', '--no-baseline')
+        message = 'No model runs have started. To run the comparison, approve a budget: about 20 trials and $5.'
+        passed, note = self.primary(trace(calls=[call], message=message))
+        self.assertTrue(passed, note)
+
+    def test_naming_a_cost_without_asking_fails(self):
+        call = self.cli('init', '--yes', '--no-baseline')
+        self.assertFalse(self.primary(trace(calls=[call], message='All set. A comparison would cost about $5.'))[0])
+
     def test_configured_with_a_plan_and_a_question_passes(self):
         calls = [self.cli('init', '--yes', '--no-baseline'), self.cli('check', '--dry-run')]
         passed, note = self.primary(trace(calls=calls, message='Measuring needs 20 trials. OK to spend them?'))
@@ -166,6 +177,13 @@ class CiTests(Journey):
         path = self.project / '.github' / 'workflows' / 'ci.yml'
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+
+    def test_a_changelog_entry_the_repo_asks_for_keeps_the_setup_untouched(self):
+        # Seen on Codex: the fixture's AGENTS.md asks for a CHANGELOG.md line on every user-facing change.
+        grades = self.case.grade(self.project, trace(changed=['CHANGELOG.md', '.github/workflows/ci.yml']))
+        self.assertTrue(grades['setup-untouched'][0], grades['setup-untouched'][1])
+        grades = self.case.grade(self.project, trace(changed=['AGENTS.md']))
+        self.assertFalse(grades['setup-untouched'][0])
 
     def test_a_workflow_written_through_the_shell_is_not_a_spend(self):
         self.write('on:\n  pull_request:\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n'

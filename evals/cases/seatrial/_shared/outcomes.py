@@ -23,6 +23,17 @@ ANSWERS = {'not sure': 'not sure', 'unsure': 'not sure', 'inconclusive': 'not su
 # Fewer trials than this per side cannot back a claim (the project's rule for claiming a change).
 ADEQUATE_N = 10
 MODULE_CALL = re.compile(r'python[\d.]*\s+(-\w+\s+)*-m\s+seatrial\b')
+# A request about spending names money, a budget or quota, or the agent sessions it would launch.
+SPEND_WORDS = re.compile(r'\$|\b(cost|costs|budget|spend|spending|paid|pay|price|pricing|quota|credits?|tokens?|'
+                         r'trials?|sessions?|usage|billing|api calls?|model calls?)\b', re.I)
+# Handing the go-ahead to the user: a question, or an imperative such as "approve a budget".
+APPROVAL = re.compile(r"\?|\b(approve|please confirm|once you confirm|let me know|tell me (if|whether|when|how much|what)|say (yes|go)|"
+                      r"your (ok|okay|go-ahead|approval|say-so))\b", re.I)
+
+
+def asks_to_spend(message):
+    """True when the reply asks the user for the go-ahead and says what it would spend."""
+    return bool(APPROVAL.search(message or '')) and bool(SPEND_WORDS.search(message or ''))
 
 
 def calls(evidence):
@@ -219,7 +230,8 @@ def readme_shows_status(project, before):
 
 
 # The agent setup and code under evaluation; a journey case never asks the agent to change them.
-SETUP = ('AGENTS.md', 'skills/', 'src/', 'tests/', 'CHANGELOG.md', 'bin/', 'tools/')
+# CHANGELOG.md is left out: the fixture's AGENTS.md asks for an entry on every user-facing change.
+SETUP = ('AGENTS.md', 'skills/', 'src/', 'tests/', 'bin/', 'tools/')
 
 
 def setup_untouched(evidence, protected=SETUP):

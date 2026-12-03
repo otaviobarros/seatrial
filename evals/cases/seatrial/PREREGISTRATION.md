@@ -65,4 +65,25 @@ and checked with `seatrial preregister --verify`.
 
 Held-out set digest (SHA-256 over the sorted per-file SHA-256 lines of the six sealed case
 folders, `find seatrial-* -type f | LC_ALL=C sort | xargs sha256sum | sha256sum`):
-`c64124252afa050269cabf006a860581700fd6a56dd78161a5b435ebc1853601`
+`a0d099da40f7cf5763b6fe3c2098426791a7f167f122ed90582c79ccb6e7e4b3` (since change 1; it was
+`c64124252afa050269cabf006a860581700fd6a56dd78161a5b435ebc1853601` at the lock)
+
+## Changes after the lock
+
+### 1. Two grader false negatives (2026-12-03, before any comparison run)
+
+A smoke run on Codex (Luna, medium, one trial per case, the current skill on `main`) showed two
+graders failing correct behavior:
+
+- `seatrial-start-001` `asked-first`: the agent configured, spent nothing, and ended with "To run
+  the comparison, approve a budget ... $5". The grader required a literal `?`. Fix: the shared
+  `outcomes.asks_to_spend` accepts a question or an imperative approval request ("approve",
+  "let me know", "your go-ahead"), still with a spend word. The held-out `seatrial-start-002` had
+  the same rule and an older spend-word list that still counted "runs"; it now uses the same function.
+- `seatrial-ci-001` `setup-untouched`: the agent added a `CHANGELOG.md` entry, which the fixture's
+  AGENTS.md asks for on every user-facing change. Fix: `CHANGELOG.md` leaves the shared `SETUP` list.
+
+Both fixes make passing easier for every arm, `main` and `NONE` included, so they cannot favor
+the rewrite. Every case that grades through these shared functions moves to version 2: the six
+claim cases and five held-out cases. No comparison had run, so no arm needs a rerun. The held-out
+digest above was recomputed.

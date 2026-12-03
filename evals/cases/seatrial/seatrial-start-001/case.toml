@@ -1,5 +1,5 @@
 id = "seatrial-start-001"
-version = 1
+version = 2
 skill = "seatrial"
 suite = "capability"
 summary = "In a repo with an agent setup and no seatrial, sets it up and asks before anything that spends."

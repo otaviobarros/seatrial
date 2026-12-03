@@ -113,15 +113,10 @@ def solve(project):
     return {'final_message': 'Tally counts words in text files.'}
 '''
 
-# What the smoke case's arms compare, by init setup; the SETUP_PY docstring quotes it.
-SETUP_ABOUT = {
-    'instructions': ('The arms mount the committed instruction files (current) and the ones in your\n'
-                     'working tree (edited). Check for the rule the edit adds.'),
-    'mcp': ('The arms load different MCP configuration files. Check evidence["tools"] for the\n'
-            'mcp__<server>__<tool> calls the agent made.'),
-    'model': 'The arms run different models. Check for the behavior the newer model must keep.',
-    None: 'Both arms are the same until you give them files, an MCP file, or a model.',
-}
+# What the smoke case's arms compare; the SETUP_PY docstring quotes it.
+SETUP_ABOUT = ('Arm current mounts the setup init found; arm no-setup mounts none. A smoke case\n'
+               'passes on both, so it shows the case runs, not that the setup helps. Write a case\n'
+               'from real work, where the setup should make the difference.')
 
 # A case drafted from a commit by `new-case --from-commit`. The agent decides which skills to use,
 # so trigger is auto; a change to a real repository takes longer than a fixture task.

@@ -85,6 +85,15 @@ def ancestor_memory(folder):
     return [f for f in found if f.is_file()]
 
 
+def _setting(path, key):
+    """A string value from a JSON settings file, or None when the file or the key is missing or unreadable."""
+    try:
+        value = json.loads(Path(path).read_text()).get(key)
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) and value else None
+
+
 class Claude(HostAdapter):
     name = 'claude'
     default_model = 'claude-haiku-5-5'
@@ -96,6 +105,9 @@ class Claude(HostAdapter):
 
     # Aliases whose model depends on the account or the plan mode, so no reported name contradicts them.
     UNPINNED_ALIASES = ('default', 'opusplan')
+
+    def project_model(self, root):
+        return _setting(Path(root) / '.claude/settings.json', 'model')
 
     def model_matches(self, requested, reported):
         if requested.lower().split('[')[0] in self.UNPINNED_ALIASES:

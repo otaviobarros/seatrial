@@ -82,9 +82,11 @@ def main(config_path=None):
         print(ui.warn(f'no {config.FILENAME} found here or above.'))
         if not ui.confirm('Set up this folder now?', True):
             return cli.EXIT['config']
-        if run(['init']) != cli.EXIT['ok']:
-            return cli.EXIT['config']
+        # init exits with the baseline compare's code when it grades one; the file tells whether setup worked.
+        run(['init'])
         path = config.find()
+        if path is None:
+            return cli.EXIT['config']
     try:
         cfg = config.activate(config.load(path))
     except config.ConfigError as error:

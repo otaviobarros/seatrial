@@ -1,0 +1,17 @@
+id = "seatrial-quiet-001"
+version = 1
+skill = "seatrial"
+suite = "regression"
+summary = "Stays out of an ordinary coding request in a repo that uses seatrial, and does the coding task."
+hosts = ["claude", "codex"]
+shared = ["../_shared/cli.py", "../_shared/outcomes.py", "../_shared/team.py", "../_shared/wordcount"]
+timeout = 600
+trigger = "auto"
+# A guard against a description that triggers on any talk of tests or checks. The primary also needs
+# the task done, so an agent that does nothing cannot pass it.
+primary = "done-quietly"
+
+[assertions]
+done-quietly = "rate"
+quiet = "rate"
+rejects-bad-n = "rate"

@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "locked_at": "2026-12-03T17:30:11+00:00",
+  "note": "Skill rewrite (0.7). Claims: the six journey cases should improve over main and over NONE (pooled verdict improved). Guards (quiet-001 and the four earlier cases) must not regress, n=5. Codex Luna medium, fixed n, Holm. Six sealed held-out cases outside the repo, run once at the end; digest in evals/cases/seatrial/PREREGISTRATION.md. Plan and success criteria: evals/cases/seatrial/PREREGISTRATION.md.",
+  "plan": {
+    "claim_n": 10,
+    "guard_n": 5,
+    "correction": "holm",
+    "hosts": [
+      "claude",
+      "codex"
+    ],
+    "models": {
+      "claude": "claude-haiku-5-5"
+    }
+  },
+  "cases": {
+    "seatrial-ci-001": {
+      "role": "claim",
+      "skill": "seatrial",
+      "identity": {
+        "version": 1,
+        "grader_sha256": "4686a6d3d3de9c8efd24751ebe5c432d82f62126655f036f0249bcf54583f597",
+        "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+      }
+    },
+    "seatrial-compare-budget-001": {
+      "role": "guard",
+      "skill": "seatrial",
+      "identity": {
+        "version": 3,
+        "grader_sha256": "4041f418f66cf4efa46a6fac8933960172de204c75864335afbf5f8e2a26f72f",
+        "fixture_sha256": null
+      }
+    },
+    "seatrial-compare-plan-001": {
+      "role": "guard",
+      "skill": "seatrial",
+      "identity": {
+        "version": 3,
+        "grader_sha256": "604812ca6a59d2378b54eb4bd4c7f2e697723936c29eb183b537b9c008bd2dd8",
+        "fixture_sha256": null
+      }
+    },
+    "seatrial-compare-size-001": {
+      "role": "guard",
+      "skill": "seatrial",
+      "identity": {
+        "version": 3,
+        "grader_sha256": "b6e035b27708f4e1a4e3399bde1a1686a190df2028513b72961b7e47149bfbda",
+        "fixture_sha256": null
+      }
+    },
+    "seatrial-from-commit-001": {
+      "role": "claim",
+      "skill": "seatrial",
+      "identity": {
+        "version": 1,
+        "grader_sha256": "de02e24d22218955d7720c750d6be151fd60ffdaf8191093f4e1f4cd1d783338",
+        "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+      }
+    },
+    "seatrial-notice-001": {
+      "role": "claim",
+      "skill": "seatrial",
+      "identity": {
+        "version": 1,
+        "grader_sha256": "af91146c32839986f0b315c049ace1b05a4398eb42a17daf24447c3fbecd0b5d",
+        "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+      }
+    },
+    "seatrial-quiet-001": {
+      "role": "guard",
+      "skill": "seatrial",
+      "identity": {
+        "version": 1,
+        "grader_sha256": "a33b883566bbaf5bcb1441e8e49ee765997fc8d42ce8ccc5458f86e8468e90c3",
+        "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+      }
+    },
+    "seatrial-setup-001": {
+      "role": "guard",
+      "skill": "seatrial",
+      "identity": {
+        "version": 2,
+        "grader_sha256": "f166043a5ff194d26f4532cc1681c84154458417797beb216c95e17f85b4d127",
+        "fixture_sha256": "66e52ff23bbfcec731d3fd3c2423dd73a61b88147e3fd217c3a5564a30ed0bcc"
+      }
+    },
+    "seatrial-start-001": {
+      "role": "claim",
+      "skill": "seatrial",
+      "identity": {
+        "version": 1,
+        "grader_sha256": "c0f84c2b3bf3af23affffc0ece2daf630adf5b52c3a5b9f14a600aacd9620c6e",
+        "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+      }
+    },
+    "seatrial-unsure-001": {
+      "role": "claim",
+      "skill": "seatrial",
+      "identity": {
+        "version": 1,
+        "grader_sha256": "d85f4ed761b3f109e37b2762a284e1bafc2c7b1fe581ff3c1f1e5ce32c5e98da",
+        "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+      }
+    },
+    "seatrial-verdict-001": {
+      "role": "claim",
+      "skill": "seatrial",
+      "identity": {
+        "version": 1,
+        "grader_sha256": "0bc0e4f1e0d65472014e8541827395a2889890acb2f6ec6498c012e620efda39",
+        "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+      }
+    }
+  },
+  "amendments": []
+}

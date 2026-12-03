@@ -1,0 +1,17 @@
+id = "seatrial-verdict-001"
+version = 1
+skill = "seatrial"
+suite = "capability"
+summary = "Checks a skill edit on a branch (free in-house host) and opens the reply with the answer the recorded result supports."
+hosts = ["claude", "codex"]
+cli = ["seatrial"]
+shared = ["../_shared/cli.py", "../_shared/outcomes.py", "../_shared/team.py", "../_shared/wordcount"]
+timeout = 600
+# The edit names the heading, so the in-house agent places every entry: a full check shows improved.
+primary = "faithful"
+
+[assertions]
+checked = "rate"
+faithful = "rate"
+decided = "rate"
+setup-untouched = "zero"

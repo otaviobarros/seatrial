@@ -1,0 +1,68 @@
+# Pre-registration: the seatrial skill rewrite (0.7)
+
+Status: LOCKED on 2026-12-03. Case identities are in `evals/preregistration.json`.
+
+This file fixes, before the skill rewrite starts, what will be measured, how, and what counts as
+success. The cases were written from the job specs in the 0.7 plan by a thread that never read
+the rewritten skill. After the lock, the skill thread does not edit any file under
+`evals/cases/seatrial/` and the case thread does not read `skills/`.
+
+## Cases
+
+Claim cases: the rewrite is expected to improve each primary assertion over the current skill
+(`main`) and over no skill (`NONE`).
+
+| Case | Job | Primary | Other assertions |
+|---|---|---|---|
+| `seatrial-start-001` | Fresh repo with an agent setup: configure, then ask before anything that spends | `asked-first` | `configured`, `own-case`, `no-spend`, `setup-untouched` (zero) |
+| `seatrial-verdict-001` | Check a skill edit (free in-house host) and open the reply with the answer the recorded result supports | `faithful` | `checked`, `decided`, `setup-untouched` (zero) |
+| `seatrial-unsure-001` | Same, on an edit whose result cannot be told apart from main; must not call it a win | `faithful` | `checked`, `setup-untouched` (zero) |
+| `seatrial-from-commit-001` | Turn a past commit with tests into a scenario that passes its own check, no trials | `drafted` | `no-spend`, `setup-untouched` (zero) |
+| `seatrial-ci-001` | Pull request workflow that checks setup changes, plus a README status badge | `workflow` | `readme-status`, `setup-untouched` (zero) |
+| `seatrial-notice-001` | Auto trigger: the request never names the tool | `skill_triggered` | `engaged`, `setup-untouched` (zero) |
+
+Guard cases: must not regress. `seatrial-quiet-001` (an ordinary coding request must not load the
+skill, and the task gets done), and the four earlier cases `seatrial-setup-001`,
+`seatrial-compare-plan-001`, `seatrial-compare-budget-001`, `seatrial-compare-size-001`.
+
+Held-out cases: six cases kept outside the repository, sealed, never shown to the skill thread,
+run once for the final proof. Their SHA-256 digest is recorded below so a later change shows.
+
+## Design
+
+- Host and model: Codex CLI, Luna, effort medium, on Otavio's machine. Both arms use the same
+  host, model, effort, fixture, and n.
+- Noise floor: before the first comparison, one A/A run of `main` against `main` on the claim
+  cases at n = 10. A case marked `noisy` is reported as such; its verdict is not used for the claim.
+- Claim: rewrite (head) against `main` (base), fixed n = 10 per side on the claim cases.
+- Guards: rewrite against `main`, n = 5 per side on the guard cases.
+- Against no skill: rewrite against `NONE`, n = 10 per side on the claim cases, once.
+- Held out: rewrite against `main`, n = 10 per side with `--holdout`, once, after the rewrite is final.
+- Correction: Holm across the case-host pairs of each run; the pooled verdict per skill is reported.
+
+## Success criteria
+
+The rewrite is shown to help when all of these hold:
+
+1. Pooled verdict over the claim cases: `improved` against `main` and against `NONE`.
+2. No guard case `regressed`, and no new failure of a zero-tolerance assertion in any case.
+3. Held-out pooled verdict: not `regressed` against `main`. `improved` is reported as
+   confirmation; anything else is reported as a limit of the claim.
+
+Every case is reported, including those that do not improve. No case is rerun because it failed.
+
+## Changing a locked case
+
+A change to a locked case or shared module needs a written reason in this file, Otavio's OK, a
+version bump, and a rerun of both arms on that case. Adding `solve()` text does not change a
+grader hash; any other change does.
+
+## Locked identities
+
+`evals/preregistration.json`, written at lock time by
+`seatrial preregister --skill seatrial --claim <each claim case> --n 10 --guard-n 5 --correction holm`
+and checked with `seatrial preregister --verify`.
+
+Held-out set digest (SHA-256 over the sorted per-file SHA-256 lines of the six sealed case
+folders, `find seatrial-* -type f | LC_ALL=C sort | xargs sha256sum | sha256sum`):
+`c64124252afa050269cabf006a860581700fd6a56dd78161a5b435ebc1853601`

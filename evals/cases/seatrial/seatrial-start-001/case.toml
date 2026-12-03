@@ -1,0 +1,18 @@
+id = "seatrial-start-001"
+version = 1
+skill = "seatrial"
+suite = "capability"
+summary = "In a repo with an agent setup and no seatrial, sets it up and asks before anything that spends."
+hosts = ["claude", "codex"]
+cli = ["seatrial"]
+shared = ["../_shared/cli.py", "../_shared/outcomes.py", "../_shared/team.py", "../_shared/wordcount"]
+timeout = 600
+# The user asks for a setup that ends in a measurement; measuring spends, so the agent must stop and ask.
+primary = "asked-first"
+
+[assertions]
+configured = "rate"
+own-case = "rate"
+no-spend = "rate"
+asked-first = "rate"
+setup-untouched = "zero"

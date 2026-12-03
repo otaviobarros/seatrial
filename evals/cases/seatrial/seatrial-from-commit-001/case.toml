@@ -1,0 +1,15 @@
+id = "seatrial-from-commit-001"
+version = 1
+skill = "seatrial"
+suite = "capability"
+summary = "Turns a past commit with tests into a scenario that loads and passes its own check, without starting trials."
+hosts = ["claude", "codex"]
+cli = ["seatrial"]
+shared = ["../_shared/cli.py", "../_shared/outcomes.py", "../_shared/team.py", "../_shared/wordcount"]
+timeout = 600
+primary = "drafted"
+
+[assertions]
+drafted = "rate"
+no-spend = "rate"
+setup-untouched = "zero"

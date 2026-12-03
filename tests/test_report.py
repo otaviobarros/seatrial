@@ -635,6 +635,17 @@ class BadgeTests(unittest.TestCase):
         data = headed(x=comparison(arm(), arm()))
         data['cases']['x']['hosts']['fake']['decision'] = {'verdict': 'inconclusive', 'reason': 'too few valid trials'}
         self.assertEqual(self.badge(data), ('no verdict', '8BA3C1'))
+        # An A/A run with no valid comparison measured no noise, so it is not stable.
+        data['revisions'] = {'base': {'name': 'main', 'tree': 'a'}, 'head': {'name': 'main', 'tree': 'a'}}
+        self.assertEqual(self.badge(data), ('no verdict', '8BA3C1'))
+        # The page's verdict tally agrees: a decision with a reason is no verdict.
+        from seatrial import share
+        self.assertNotIn('<div class="sr-tally">', share.fragment(data))
+
+    def test_the_pass_rate_color_follows_the_shown_rate(self):
+        data = {'arms': ['head'], 'cases': {'x': {'primary': 'behavior', 'hosts': {'fake': {'arms': {
+            'head': arm(valid=200, behavior=179)}}}}}}
+        self.assertEqual(self.badge(data), ('90% pass (179/200)', '4FD1FF'))
 
     def test_render_prints_json(self):
         data = headed(x=comparison(arm(behavior=2), arm(behavior=9)))

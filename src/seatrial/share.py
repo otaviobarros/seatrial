@@ -39,9 +39,10 @@ def badge(summary):
     found = headline.status(summary)
     if found == 'pass-rate':
         passes, valid = headline.pass_rate(summary)
-        rate = passes / valid
-        message = f'{rate * 100:.0f}% pass ({passes}/{valid})'
-        color = next(c for floor, c in RATE_COLORS if rate >= floor)
+        shown = f'{passes / valid * 100:.0f}'
+        message = f'{shown}% pass ({passes}/{valid})'
+        # The color follows the rounded rate the message shows, so 89.5% reads 90% in the 90% color.
+        color = next(c for floor, c in RATE_COLORS if int(shown) / 100 >= floor)
     else:
         message, color = STATUSES[found][:2]
     if summary.get('stopped_early'):
@@ -93,8 +94,9 @@ def _verdict(result):
     return None if decision.get('reason') else decision.get('verdict')
 
 
-def _assertions(summary, entry, result, arms):
-    """Per assertion: passes in each arm, and the p-value of the comparison."""
+def _assertions(summary, entry, result, arms, compared):
+    """Per assertion: passes in each arm, and the p-value of the comparison. Only a compared pair marks the
+    after arm up or down against the before arm."""
     decision = result.get('decision') or {}
     p_values = decision.get('adjusted_p_values') or decision.get('p_values') or {}
     names = list(entry.get('assertions') or arms[0][1]['assertion_passes'])
@@ -105,7 +107,7 @@ def _assertions(summary, entry, result, arms):
         cells = []
         for index, ((arm, s), passes) in enumerate(zip(arms, counts)):
             trend = ''
-            if index == 1 and len(arms) == 2 and None not in counts and s['valid'] and arms[0][1]['valid']:
+            if compared and index == 1 and None not in counts and s['valid'] and arms[0][1]['valid']:
                 before, after = counts[0] / arms[0][1]['valid'], passes / s['valid']
                 trend = ' class="sr-down"' if after < before else ' class="sr-up"' if after > before else ''
             text = '-' if passes is None else f"{passes}/{s['valid']}"
@@ -120,13 +122,18 @@ def _assertions(summary, entry, result, arms):
 
 def _numbers(summary, arms):
     """Valid trials, all pass, pass^k, cost, turns, and wall time per arm."""
+    # k is min(3, valid trials), so arms with few valid trials can differ; then each value names its own k.
+    ks = {s['pass_pow_k']['k'] for _, s in arms}
+
     def pow_k(s):
         value = s['pass_pow_k']
-        return f"{value['value']:.2f}" if value['value'] is not None else '-'
+        if value['value'] is None:
+            return '-'
+        return f"{value['value']:.2f}" + ('' if len(ks) == 1 else f" (k={value['k']})")
 
     lines = (('valid trials', lambda s: f"{s['valid']}/{s['trials']}"),
              ('all assertions pass', lambda s: f"{s['all_pass']}/{s['valid']}"),
-             (f"pass^{arms[0][1]['pass_pow_k']['k']}", pow_k),
+             (f'pass^{next(iter(ks))}' if len(ks) == 1 else 'pass^k', pow_k),
              ('cost median, USD', lambda s: report.median_text(s, 'cost_usd', 4)),
              ('turns median', lambda s: report.median_text(s, 'num_turns')),
              ('mean wall s', lambda s: f"{s['wall_s_mean'] or '-'}"))
@@ -174,7 +181,7 @@ def _rows(summary):
             f'<span class="sr-host">{escape(host)}</span>'
             f'<span class="sr-bars" aria-label="{escape(label)}">{bars}</span>'
             f'<span class="sr-effect">{escape(effect)}</span><span class="sr-chipcell">{chip}</span></summary>'
-            f'<div class="sr-more"><div>{_assertions(summary, entry, result, arms)}'
+            f'<div class="sr-more"><div>{_assertions(summary, entry, result, arms, compared)}'
             + (f'<p class="sr-reading">{_inline(reading)}</p>' if reading else '')
             + f'</div><div>{_numbers(summary, arms)}</div></div></details>')
     return rows
@@ -250,7 +257,9 @@ def _setup(summary):
 
 
 def _counts(summary):
-    found = [(r.get('decision') or {}).get('verdict') for e in summary['cases'].values() for r in e['hosts'].values()]
+    """Verdict counts for the tally; a decision with a reason, such as too few valid trials, is no verdict,
+    as in the headline and the badge."""
+    found = [_verdict(r) for e in summary['cases'].values() for r in e['hosts'].values()]
     return [(v, found.count(v)) for v in report.VERDICT_ORDER if v != 'none' and found.count(v)]
 
 

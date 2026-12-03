@@ -102,7 +102,8 @@ def lines(summary):
                 'Check the selection with `seatrial list`, then run again.']
     if not report.arms_pair(summary) or all(len(r[3]['arms']) < 2 for r in results):
         return _single(summary, results, prefix)
-    if report.label(summary) == 'a/a':
+    # An A/A run whose every comparison had a reason, such as too few valid trials, measured no noise.
+    if report.label(summary) == 'a/a' and any(_verdict(r[3]) for r in results):
         return _same(summary, results, prefix)
     graded = [r for r in results if _verdict(r[3]) in GRADED]
     if not graded:
@@ -256,7 +257,7 @@ def status(summary):
     if not report.arms_pair(summary) or all(len(r[3]['arms']) < 2 for r in results):
         valid = sum(s['valid'] for *_, r in results for s in r['arms'].values())
         return 'pass-rate' if valid else 'invalid'
-    if report.label(summary) == 'a/a':
+    if report.label(summary) == 'a/a' and any(_verdict(r[3]) for r in results):
         return 'noisy' if any((r[3].get('noise') or {}).get('noisy') for r in results) else 'stable'
     found = {_verdict(r[3]) for r in results}
     return next((v for v in GRADED if v in found), 'invalid')

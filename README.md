@@ -30,6 +30,8 @@ times, and records what happened.
   your uncommitted edits, no skill against your skill, or one model against
   another, and reports `improved`, `non-inferior`, `regressed`, or
   `inconclusive`.
+- **One command per change.** `seatrial check` finds what your branch changed,
+  runs the cases it affects on both sides, and opens with a plain-language verdict.
 - **Nothing to install into your project.** Python 3.11+ standard library and Git.
 
 ## What you can compare
@@ -124,6 +126,7 @@ seatrial list
 seatrial check-case      # check each case's grader; no model calls
 seatrial run --dry-run   # print the trial plan; no model calls
 seatrial run --host claude --n 1
+seatrial check           # after an edit: did it help, against your base branch?
 seatrial                 # interactive mode on a terminal
 ```
 
@@ -145,6 +148,37 @@ working tree. Edit a file, then run
 the arms are the same until you add `files`, `mcp`, or `model` to them; `init`
 says what to add. See
 [configuration](https://github.com/otaviobarros/seatrial/blob/main/docs/configuration.md) for every key.
+
+## Check a change
+
+Edit a skill, an instruction file, an MCP configuration, or the model in
+`seatrial.toml`, then run:
+
+```sh
+seatrial check
+```
+
+`check` takes no options for the common case:
+
+1. It finds the base branch: the pull request base in GitHub Actions, else
+   `origin/HEAD`, `main`, or `master`. `--base REF` names another.
+2. It lists what changed since the merge base, uncommitted and untracked files
+   included, and sorts it into the setup a trial mounts: a skill folder selects
+   that skill's cases; an instruction file a host reads (`AGENTS.md`,
+   `CLAUDE.md`, `.claude/rules/*.md`), `.mcp.json`, a file an arm mounts, or a
+   model in `[hosts.models]` selects every case.
+3. It runs `check-case` on those cases, with no model calls, and stops with
+   exit 3 if a grader is broken.
+4. It compares the merge base with your working tree on each host's configured
+   model: 5 trials per side, and 10 only for a case whose result is still open
+   (a sequential compare with a Holm correction).
+5. It prints the verdict as three plain sentences, then the tables, and exits 4
+   on a `regressed` verdict.
+
+When only cases changed, both sides would run the same setup, so `check` runs
+`check-case` and no trials. When nothing relevant changed, it says so and
+exits 0. `seatrial check --dry-run` shows what it found and the trial plan
+without spending quota.
 
 ## Workflow
 
@@ -187,8 +221,9 @@ says what to add. See
    `beyond noise`. Undecided results say how many trials would decide them.
    Repeat steps 3 and 4 for each edit.
 5. **Gate.** On each pull request, run only the cases the change affects, on a
-   cheap model, with a correction. With `--sequential`, a clear case stops
-   after 5 trials per revision, and only an unclear one runs to 10:
+   cheap model, with a correction. `seatrial check` does this in one command;
+   a clear case stops after 5 trials per revision, and only an unclear one runs
+   to 10. Spelled out with `compare`:
 
    ```sh
    seatrial compare --base origin/main --changed origin/main --n 10 --sequential \
@@ -213,6 +248,7 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 | `init` | Write `seatrial.toml` and a runnable example case; `--example NAME` copies an [example project](https://github.com/otaviobarros/seatrial/tree/main/examples) instead |
 | `doctor` | Check the environment; exits 3 when a check fails |
 | `list` | List cases; accepts selectors |
+| `check` | Find what the branch changed against its base, run `check-case` and then a sequential compare on the affected cases, and print a verdict; exits 4 on a regression, 0 when nothing changed |
 | `check-case` | Check each case with no model calls: the untouched project fails the primary assertion, and `solve()`, when the case has one, passes every assertion; exits 3 when a case fails |
 | `new-case --skill S --id NAME-001` | Create a case skeleton; prompts on a terminal |
 | `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision; `--model HOST=A,B` reports each model without a verdict |

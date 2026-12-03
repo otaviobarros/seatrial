@@ -5,6 +5,7 @@
   seatrial init --example NAME  copy an example project: instructions, mcp, model-upgrade, skill
   seatrial doctor               check the configuration, cases, and host CLIs
   seatrial list [selectors]     list cases
+  seatrial check                what this branch changed: affected cases, base against working tree, verdict
   seatrial check-case [selectors] check case graders; no model calls
   seatrial new-case --skill S --id NAME-001
   seatrial run [--rev REV] [selectors] [options]
@@ -28,7 +29,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from seatrial import __version__, arm_mcp, arms, casecheck, config, drift, headline, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS
@@ -151,6 +152,19 @@ def build_parser():
     listing = commands.add_parser('list', help='List cases')
     add_selectors(listing)
     add_json(listing)
+    verdict = commands.add_parser('check', help='Check what this branch changed against its base branch: pick the '
+                                  'affected cases, compare, and print a verdict')
+    verdict.add_argument('--base', metavar='REF',
+                         help='Branch to compare against (default: the pull request base in CI, else origin/HEAD, '
+                              'main, or master); the base arm is its merge base with HEAD')
+    verdict.add_argument('--host', action='append', default=[], help='Host adapter; repeatable')
+    verdict.add_argument('--max-runs', type=int, default=None, help='Refuse plans with more trials')
+    verdict.add_argument('--max-cost-usd', type=float, default=None,
+                         help='Stop scheduling once host-reported cost reaches this total')
+    verdict.add_argument('--dry-run', action='store_true', help='Print what changed and the trial plan; make no '
+                                                                'native calls')
+    add_format(verdict)
+    add_json(verdict)
     checking = commands.add_parser('check-case', help='Check case graders without model calls: the untouched '
                                    'project must fail, solve() must pass')
     add_selectors(checking)
@@ -319,6 +333,82 @@ def check_case_text(results):
     lines.append(ui.style(f"{ui.count(len(results), 'case')} checked, {failed} failed, "
                           f"{solved} with a passing solve(); no model calls", 'dim'))
     return '\n'.join(lines)
+
+
+def command_check(parser, args):
+    """Detect what the branch changed, pick the affected cases, and compare base with the working tree."""
+    try:
+        cases = case_index.discover()
+    except ValueError as error:
+        parser.error(str(error))
+    if not cases:
+        fail('no cases yet; run `seatrial new-case`, then `seatrial check`', 'no_cases')
+    try:
+        ref = args.base or check.base_branch()
+        found = check.detect(ref)
+        because = check.reasons(cases, found)
+        chosen = case_index.select(cases, hosts=args.host, holdout=False, changed=because)
+    except ValueError as error:
+        parser.error(str(error))
+    for path in found['unseen']:
+        print(ui.warn(f'check cannot see changes to {path}: it is outside the Git repository'), file=sys.stderr)
+    short = found['base'][:7]
+    against = f'{ref} ({short})'
+    compared = [c for c in chosen if check.setup_changed(because[c.id], found)]
+    info = {'base_ref': ref, 'base': found['base'], 'changed': check.describe(found),
+            'selected_because': {c.id: because[c.id] for c in chosen},
+            'compared': [c.id for c in compared], 'validated_only': [c.id for c in chosen if c not in compared]}
+    if not chosen:
+        message = f'Nothing to check: no change since {against} touches your skills, instruction files, ' \
+                  'MCP file, model, or cases.'
+        emit(args, {'ok': True, 'checked': False, 'check': info, 'message': message}, ui.info(message))
+        return EXIT['ok']
+    stream = sys.stderr if args.json else chatter(args)
+    what = sorted({r for c in chosen for r in because[c.id]})
+    print(ui.info(f'Checking against {against}: ' + '; '.join(what)), file=stream)
+    if not args.dry_run:
+        # A broken grader would waste every trial; check-case costs no model calls.
+        with tempfile.TemporaryDirectory(prefix='seatrial-layouts-') as work:
+            layouts, problems = casecheck.layouts(config.current(), work)
+            for problem in problems:
+                print(ui.warn(f'check cannot lay out {problem}'), file=sys.stderr)
+            results = casecheck.check_all(chosen, layouts)
+        failed = [r for r in results if not r['ok']]
+        if failed:
+            if args.json:
+                print(json.dumps({'ok': False, 'checked': False, 'check': info, 'cases': results,
+                                  'error': 'cases failed check-case', 'exit': EXIT['config']}, indent=2))
+            else:
+                print(check_case_text(failed), file=sys.stderr)
+                print(ui.bad('Fix these cases before spending trials on them: `seatrial check-case` shows why.'),
+                      file=sys.stderr)
+            return EXIT['config']
+        if not compared:
+            message = (f'Your agent setup is the same as on {against}, so there is no change to compare. '
+                       f'{ui.count(len(chosen), "affected case")} passed check-case without model calls; '
+                       'run `seatrial run --case ID` to see pass rates.')
+            emit(args, {'ok': True, 'checked': False, 'check': info, 'cases': results, 'message': message},
+                 ui.ok(message))
+            return EXIT['ok']
+    elif not compared:
+        message = (f'Your agent setup is the same as on {against}; check would run check-case on '
+                   f'{ui.count(len(chosen), "affected case")}, with no model calls.')
+        emit(args, {'dry_run': True, 'check': info, 'message': message}, ui.info(message))
+        return EXIT['ok']
+    try:
+        setups = arms.keyed(check.setups(found))
+    except ValueError as error:
+        parser.error(str(error))
+    cap = runner.limits()['max_n']
+    looks = check.looks(cap)
+    defaults = {'case': [c.id for c in compared], 'skill': [], 'rule': [], 'suite': [], 'holdout': False,
+                'changed': None, 'n': None, 'model': [], 'effort': None, 'trigger': None, 'timeout': None,
+                'jobs': None, 'max_minutes': None, 'budget_usd': None, 'fail_on_regression': True,
+                'correction': 'holm', 'sequential': True, 'looks': ','.join(map(str, looks)), 'noise_floor': [],
+                'check_info': info}
+    for key, value in defaults.items():
+        setattr(args, key, value)
+    return command_trials(parser, args, None, setups)
 
 
 def command_new_case(parser, args):
@@ -531,10 +621,11 @@ def check_arm_servers(parser, setups, chosen, hosts):
                          + ', which [run] pass_env does not list, so the trial environment never holds them')
 
 
-def command_trials(parser, args, values):
+def command_trials(parser, args, values, setups=None):
+    """Run or compare arms. values are (role, arm or revision) pairs; setups, when given, are resolved already."""
     overrides = {role: model_overrides(parser, getattr(args, f'{role}_model', None) or [], f'--{role}-model')
                  for role in ('base', 'head')}
-    setups = resolve_arms(parser, values, overrides)
+    setups = setups or resolve_arms(parser, values, overrides)
     chosen, hosts, setups, models, arm_hosts, jobs, values = plan(parser, args, setups)
     for role, found in overrides.items():  # A flag for a host the run leaves out would be silently ignored.
         unused = sorted(set(found) - set(hosts))
@@ -556,7 +647,7 @@ def command_trials(parser, args, values):
         if len(per_model) > len(hosts):  # Several models on one host: say how the plan splits.
             lines += [ui.info(f'{name}: {ui.count(count, "trial")}') for name, count in per_model.items()]
         data = {'dry_run': True, 'arms': list(setups), 'setups': setups, 'trials': trials, 'count': len(trials),
-                'per_model': per_model}
+                'per_model': per_model} | extra(args)
         if args.because is not None:
             data['selected_because'] = {c.id: args.because[c.id] for c in chosen}
             lines = [ui.info(f"{c.id}: {'; '.join(args.because[c.id])}") for c in chosen] + lines
@@ -595,7 +686,7 @@ def publish(args, meta, records, chosen, work, name='summary.json', command=None
     if args.json:
         print(json.dumps({'run_dir': str(work), 'stopped_early': bool(meta.get('stopped_early')),
                           'headline': headline.as_dict(summary),
-                          'regressed': regressed, 'underpowered': underpowered, 'summary': summary},
+                          'regressed': regressed, 'underpowered': underpowered, 'summary': summary} | extra(args),
                          indent=2, default=str))
     else:
         print(report.render(summary, fmt))
@@ -607,6 +698,12 @@ def publish(args, meta, records, chosen, work, name='summary.json', command=None
     if regressed and getattr(args, 'fail_on_regression', False):
         return EXIT['regressed']
     return EXIT['ok']
+
+
+def extra(args):
+    """Fields a command adds to the run's JSON document: `check` adds what it detected."""
+    found = getattr(args, 'check_info', None)
+    return {'check': found} if found else {}
 
 
 def run_directory(parser, value):
@@ -824,6 +921,25 @@ def command_schema(parser, args):
                     'globals': ['CASE', 'ID', 'FIXTURE', 'SHARED']},
         'check_case': {'checks': list(casecheck.CHECKS), 'levels': ['ok', 'warn', 'fail', 'skip'],
                        'exit': 'config when a case fails a check; no host calls'},
+        'check': {'base': '--base REF, else origin/<GITHUB_BASE_REF>, origin/HEAD, origin/main, origin/master, main, '
+                          'or master, taking the local branch when the remote-tracking one is behind it; the base '
+                          'arm is the merge base with HEAD, the head arm the working tree',
+                  'detects': {'skills': 'a skill folder changed: that skill\'s cases',
+                              'instruction files': 'a file a host reads (' + ', '.join(sorted(
+                                  {p for a in registry.available().values() for p in a.instruction_files}))
+                                  + ') at the project root, or an arm\'s files path: every case; both arms mount '
+                                    'them, each from its revision',
+                              'mcp': f'{", ".join(inventory.MCP_FILES)} or an arm\'s mcp file: every case',
+                              'model': '[hosts.models] changed in seatrial.toml: every case; each arm runs its '
+                                       'side\'s model',
+                              'cases': 'only case files, shared paths, identity_files, or python_path changed: '
+                                       'check-case on those cases, no trials'},
+                  'run': f'check-case first, then a sequential compare with looks {list(check.LOOKS)} per arm '
+                         '(capped at max_n), holm correction, and the configured model of each host',
+                  'json': '{check: {base_ref, base, changed, selected_because, compared, validated_only}} beside '
+                          'the compare document; {ok: true, checked: false, message} when nothing needs trials',
+                  'exit': 'ok when nothing changed; config when a case fails check-case; regressed on a '
+                          'regressed verdict; failed when the run stopped early'},
         'evidence_keys': {k: getattr(v, '__name__', str(v)) for k, v in EVIDENCE_KEYS.items()} | {
             k: f"{v.__name__} (optional)" for k, v in OPTIONAL_EVIDENCE_KEYS.items()} | {
             'project_base': 'str | None', 'source_changes': 'list', 'git_changed': 'bool', 'git_changes': 'list',
@@ -1167,7 +1283,7 @@ def main(argv=None):
     elif NEEDS_CONFIG.get(args.command, True) and not load_config(parser, args):
         return EXIT['config']
     handlers = {'init': command_init, 'doctor': command_doctor, 'list': command_list,
-                'check-case': command_check_case, 'new-case': command_new_case, 'runs': command_runs,
+                'check': command_check, 'check-case': command_check_case, 'new-case': command_new_case, 'runs': command_runs,
                 'report': command_report, 'regrade': command_regrade, 'hosts': command_hosts, 'schema': command_schema,
                 'trend': command_trend}
     if args.command in handlers:

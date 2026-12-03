@@ -35,7 +35,13 @@ def _skipped(path, mounted=True):
 
 
 def changed_files(ref):
-    """(Git top level, changed paths, unseen inputs) for changes since ref.
+    """(Git top level, changed paths, unseen inputs) for changes since ref; see changes()."""
+    found = changes(ref)
+    return found['top'], found['paths'], found['unseen']
+
+
+def changes(ref, flag='--changed'):
+    """{top, base, paths, unseen}: the Git top level, the merge base, changed paths, and unseen inputs.
 
     Compares the merge base of ref and HEAD with the working tree, so `--changed origin/main`
     is what a branch changed. Untracked files count, except caches and files that mounts skip;
@@ -50,28 +56,28 @@ def changed_files(ref):
     except (subprocess.CalledProcessError, OSError):
         tops = None
     if tops is None or tops - {top}:
-        raise ValueError(f'--changed needs {config.FILENAME}, the skills, and the cases in one Git repository')
+        raise ValueError(f'{flag} needs {config.FILENAME}, the skills, and the cases in one Git repository')
     try:
         if ref.startswith('-'):
             raise subprocess.CalledProcessError(1, 'git')
         commit = git('rev-parse', '--verify', '--quiet', ref + '^{commit}', cwd=top)
     except subprocess.CalledProcessError:
-        raise ValueError(f'--changed {ref}: not a Git revision in {top}') from None
+        raise ValueError(f'{flag} {ref}: not a Git revision in {top}') from None
     try:
         base = git('merge-base', commit, 'HEAD', cwd=top)
     except subprocess.CalledProcessError:
-        raise ValueError(f'--changed {ref}: no common ancestor with HEAD') from None
+        raise ValueError(f'{flag} {ref}: no common ancestor with HEAD') from None
     try:
         # Keep -z output whole: a file name may start with a space.
         tracked = git('diff', '--name-only', '-z', '--no-renames', base, '--', cwd=top, strip=False)
         untracked = git('ls-files', '-z', '--others', '--exclude-standard', '--full-name', cwd=top, strip=False)
     except subprocess.CalledProcessError:
-        raise ValueError(f'--changed {ref}: cannot list changes in {top}') from None
+        raise ValueError(f'{flag} {ref}: cannot list changes in {top}') from None
     paths = (Path(p) for p in (tracked + '\0' + untracked).split('\0') if p)
     cases = cfg.cases.resolve()
     changed = sorted({top / p for p in paths if not _skipped(p, mounted=not (top / p).is_relative_to(cases))})
     unseen = [p for p in [*cfg.identity_files, *cfg.python_path] if not Path(p).resolve().is_relative_to(top)]
-    return top, changed, unseen
+    return {'top': top, 'base': base, 'paths': changed, 'unseen': unseen}
 
 
 def source():

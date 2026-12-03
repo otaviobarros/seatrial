@@ -91,7 +91,8 @@ def main(config_path=None):
         print(ui.bad(str(error)))
         return cli.EXIT['config']
     BASE[:] = ['--config', str(path)]
-    actions = [('list', 'List cases'), ('new', 'Create a case'), ('run', 'Run cases (dry run first)'),
+    actions = [('check', 'Check my change against the base branch (dry run first)'),
+               ('list', 'List cases'), ('new', 'Create a case'), ('run', 'Run cases (dry run first)'),
                ('compare', 'Compare two revisions'), ('runs', 'Browse past runs'),
                ('doctor', 'Check the setup'), ('hosts', 'Show host CLIs'), ('quit', 'Quit')]
     while True:
@@ -114,6 +115,10 @@ def main(config_path=None):
                 run(['list'])
             elif action == 'new':
                 run(['new-case'])
+            elif action == 'check':
+                if run(['check', '--dry-run']) == cli.EXIT['ok'] and \
+                        ui.confirm('Run the check now? This calls the host CLIs and spends quota.', False):
+                    run(['check'])
             elif action in ('run', 'compare'):
                 trials(action)
             elif action == 'runs':

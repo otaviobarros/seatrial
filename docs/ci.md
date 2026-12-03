@@ -44,6 +44,18 @@ seatrial compare --base origin/main --skill my-skill --n 10 --max-cost-usd 5 \
   --format comment --summary-file seatrial.md --fail-on-regression
 ```
 
+Or let seatrial pick the cases and trial counts from what the branch changed:
+
+```sh
+seatrial check --max-cost-usd 5 --format comment --summary-file seatrial.md
+```
+
+`check` compares the merge base with the checkout, so clone with full history
+(`fetch-depth: 0` on GitHub). On GitHub Actions it reads the pull request base
+from `GITHUB_BASE_REF`; elsewhere pass `--base origin/main`. It exits 4 on a
+regression without a flag, and 0 when the branch changed nothing that a case
+covers.
+
 Then post `seatrial.md` with your platform's comment command or API, or keep it
 as a job artifact. Run the post step even when seatrial exits 4, so the comment
 explains the failure, and skip it when the file is empty: seatrial then failed

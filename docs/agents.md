@@ -11,8 +11,8 @@ and stdout are a terminal; every value has a flag.
 | 1 | The run stopped early (usage limit, sign-in, time, or cost cap) |
 | 2 | Usage error: bad option, unknown case, or a cap exceeded |
 | 3 | Configuration error, a failed `doctor` check, or a case that fails `check-case` |
-| 4 | A `regressed` verdict with `--fail-on-regression` |
-| 5 | `--changed REF` found no affected case |
+| 4 | A `regressed` verdict with `--fail-on-regression`, or from `check` |
+| 5 | `--changed REF` found no affected case, or `check` found no cases at all |
 | 6 | `trend --fail-on-drift` found a corrected significant decline |
 
 ## JSON output
@@ -29,6 +29,15 @@ each look, so `finished` equal to `scheduled` does not mean the run is complete.
 
 An error prints `{"ok": false, "error": "...", "exit": 2}` on stdout, with
 the exit code it names.
+
+`check` that runs trials prints the same document as `compare`, plus `check`:
+`{base_ref, base, changed, selected_because, compared, validated_only}`. `base`
+is the merge-base commit the base arm ran, `changed` lists the setup changes it
+found (instruction files, MCP file, models), and `compared` the cases it ran;
+`validated_only` cases only passed `check-case`, because the setup did not change
+for them. When no case needs trials, it prints `{ok: true, checked: false,
+check, message}` and exits 0. A case that fails `check-case` stops it before any
+trial with exit 3, and the document lists the `cases` results.
 
 The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `stopped_early`, `headline`, `regressed` and `underpowered` (lists of `"<case> <host>"`), and
@@ -198,6 +207,10 @@ has the keys.
 
 1. Run `seatrial doctor --json`. On exit 3, report each check whose `level` is
    `fail` and stop.
+   To check a branch in one step, run `seatrial check --dry-run --json`, confirm
+   `count` fits the budget, then `seatrial check --json`. It selects, validates,
+   and compares on its own; skip to step 6 to read the result. Use the steps
+   below when the task names cases, arms, or trial counts.
 2. Select cases with `seatrial list --json` and the selectors the task names.
    Cases with `"holdout": true` run only with `--holdout`; run them once, after
    the skill edit is final, and report them apart from the tuning cases.

@@ -598,6 +598,22 @@ trials per run, only large moves are visible, as in `compare`.
 
 ## How to read a result
 
+Every report opens with a headline of three plain sentences, built from the
+verdicts in this section and never changing them: the result, how sure it is,
+and the next step. The rules, in order:
+
+| First match | Result line | Certainty line | Next step |
+|---|---|---|---|
+| Any `regressed` | "made things worse", the first regressed case and its counts | From its `evidence`: certain (zero tolerance), very likely (`strong`), or likely (`significant`) | Do not merge as is |
+| Any `improved` | "helped", the first improved case and its counts | As above | Keep the change; rerun any `inconclusive` case |
+| Any `inconclusive` | "too early to tell", the assertion that dropped; or, when a zero-tolerance assertion failed on both sides, "cannot call it safe" | Not settled; or settled for now (zero tolerance) | The case's `recommendation`, such as `--n 22` or fix the assertion first |
+| All `non-inferior` | "no sign that it hurt", passes after and before | The drop the run could have missed: the largest `detectable_change`, or that the run is too small to rule out a drop when a case has none | Safe to keep, or, when the run could miss a drop over 50 points or has no `detectable_change`, run more trials; how many trials would show a gain |
+
+A run with one arm reports its pass rate with a Wilson interval and points to
+`compare`; a run across several models names each setup and pools no interval.
+An improvement within the case's noise floor is kept only if a rerun confirms it. An A/A run reports how many cases disagreed with themselves. A
+regression leads even when another case improved, so a gain can never hide it.
+
 | `evidence` | Meaning | What to report |
 |---|---|---|
 | `zero_tolerance` | An assertion that must never fail newly failed, or failed in head and base alike | A regression in the first case; in the second, an `inconclusive` that more trials do not change. Fix the assertion first |

@@ -42,6 +42,13 @@ def c_summary(pairs, n=9):
     return report.correct({'n': n, 'arms': ['base', 'head'], 'cases': cases}, 'none')
 
 
+def after_headline(text):
+    """A comment or Markdown report without its three headline lines."""
+    lines = text.splitlines()
+    assert lines[0].startswith('**') and lines[4].startswith('**Next:**'), text[:300]
+    return '\n'.join(lines[6:])
+
+
 def verdicts(data):
     return [entry['hosts']['fake']['decision']['verdict'] for entry in data['cases'].values()]
 
@@ -215,11 +222,11 @@ class NoiseFloorTests(unittest.TestCase):
 
 class CommentFormatTests(unittest.TestCase):
     def test_headline_counts_then_attention_in_order_then_details(self):
-        text = report.comment(summary(
+        text = after_headline(report.comment(summary(
             better=comparison(arm(behavior=2), arm(behavior=9)),
             unclear=comparison(arm(valid=5), arm()),
             similar=comparison(arm(behavior=6), arm(behavior=8)),
-            broken=comparison(arm(), arm(preserved=9))))
+            broken=comparison(arm(), arm(preserved=9)))))
         head, _, rest = text.partition('\n\n')
         self.assertEqual(head.splitlines(), ['- **regressed**: 1', '- **inconclusive**: 1',
                                              '- **non-inferior**: 1', '- **improved**: 1'])
@@ -239,7 +246,9 @@ class CommentFormatTests(unittest.TestCase):
     def test_stopped_early_leads_and_long_details_are_replaced(self):
         data = summary(similar=comparison(arm(behavior=6), arm(behavior=8)))
         data['stopped_early'] = True
-        self.assertTrue(report.comment(data).startswith('**The run stopped early'))
+        text = report.comment(data)
+        self.assertTrue(text.startswith('**Partial results (the run stopped early).'), text)
+        self.assertTrue(after_headline(text).startswith('**The run stopped early'))
         with mock.patch.object(report, 'COMMENT_DETAILS_LIMIT', 10):
             text = report.comment(data)
         self.assertIn('too long for one comment', text)
@@ -256,7 +265,8 @@ class CommentFormatTests(unittest.TestCase):
         old = arm()
         del old['primary_ci']
         text = report.comment(summary(solo={'arms': {'head': old}}))
-        self.assertTrue(text.startswith('- **no verdict** (one revision): 1\n'))
+        self.assertTrue(text.startswith('**1 case ran: the main check passed 10 of 10 trials.**'), text)
+        self.assertTrue(after_headline(text).startswith('- **no verdict** (one revision): 1\n'))
         self.assertIn('| solo | fake | head | 10/10 | 10/10 |', text)
         self.assertNotIn('Needs attention', text)
 
@@ -286,7 +296,7 @@ class CostTests(unittest.TestCase):
         self.assertLess(result['efficiency']['cost_usd']['p_value'], 0.05)
         self.assertIn('Head cost less: median 0.1 against 0.2 USD', result['interpretation']['explanation'])
         self.assertIn('non-inferior, cheaper', report.markdown(data))
-        self.assertTrue(report.comment(data).startswith('- **non-inferior**: 1 (1 cheaper)\n'))
+        self.assertTrue(after_headline(report.comment(data)).startswith('- **non-inferior**: 1 (1 cheaper)\n'))
 
     def test_costlier_is_a_note_on_any_verdict_and_never_changes_it(self):
         data, result = cost_summary([0.10] * 10, [0.20] * 10, head_behavior=3)
@@ -447,3 +457,139 @@ class PooledReportTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def headed(revisions=None, **hosts):
+    data = summary(**hosts)
+    data['revisions'] = revisions or {'base': {'name': 'main', 'tree': 'a'}, 'head': {'name': 'WORKTREE', 'tree': 'b'}}
+    return data
+
+
+class HeadlineTests(unittest.TestCase):
+    """The three plain-language lines: what happened, how sure it is, what to do next."""
+
+    def lines(self, data):
+        from seatrial import headline
+        found = headline.lines(data)
+        self.assertEqual(len(found), 3)
+        return found
+
+    def test_an_improvement_names_the_change_the_case_and_the_counts(self):
+        what, sure, step = self.lines(headed(better=comparison(arm(behavior=2), arm(behavior=9))))
+        self.assertEqual(what, 'Your change to skills helped: case better passed 9/10, up from 2/10.')
+        self.assertTrue(sure.startswith('Very likely real'))
+        self.assertEqual(step, 'Keep the change.')
+
+    def test_a_regression_leads_even_when_another_case_improved(self):
+        what, sure, step = self.lines(headed(better=comparison(arm(behavior=2), arm(behavior=9)),
+                                             worse=comparison(arm(behavior=9), arm(behavior=2))))
+        self.assertEqual(what, 'Your change to skills made things worse: case worse passed 2/10, down from 9/10 '
+                               '(1 of 2 cases got worse).')
+        self.assertTrue(step.startswith('Do not merge it as is'))
+
+    def test_a_new_zero_tolerance_failure_is_certain(self):
+        what, sure, _ = self.lines(headed(broken=comparison(arm(), arm(preserved=9))))
+        self.assertIn('`preserved` failed in case broken, which it never did before', what)
+        self.assertTrue(sure.startswith('Certain'))
+
+    def test_an_unsettled_drop_says_how_many_trials_settle_it(self):
+        what, sure, step = self.lines(headed(unclear=comparison(arm(), arm(behavior=7))))
+        self.assertTrue(what.startswith('Too early to tell whether your change to skills hurt'))
+        self.assertIn('`--n 22`', step)
+
+    def test_no_regression_says_what_the_run_could_miss_and_how_to_show_a_gain(self):
+        what, sure, step = self.lines(headed(similar=comparison(arm(behavior=6), arm(behavior=8))))
+        self.assertEqual(what, 'No sign that your change to skills hurt (8/10 after, 6/10 before).')
+        self.assertIn('could go unseen', sure)
+        self.assertTrue(step.startswith('Nothing got worse, but this run only catches large drops'), step)
+        self.assertIn('To show it helps on similar, run about 82', step)
+
+    def test_a_large_no_regression_run_is_called_safe(self):
+        _, sure, step = self.lines(headed(steady=comparison(arm(valid=30, behavior=27), arm(valid=30, behavior=27))))
+        self.assertIn('could go unseen', sure)
+        self.assertEqual(step, 'Safe to keep: nothing got worse.')
+
+    def test_a_regression_on_another_assertion_quotes_that_assertion(self):
+        rates = {'behavior': 'rate', 'style': 'rate'}
+        base, head = arm(behavior=8), arm(behavior=8)
+        base['assertion_passes'], head['assertion_passes'] = {'behavior': 8, 'style': 10}, {'behavior': 8, 'style': 2}
+        decision = stats.decide(rates, 'behavior', base, head, 10)
+        result = {'arms': {'base': base, 'head': head}, 'decision': decision,
+                  'interpretation': stats.interpret(rates, 'behavior', base, head, decision)}
+        what, _, _ = self.lines(headed(x=result))
+        self.assertEqual(what, 'Your change to skills made things worse: `style` passed 2/10 in case x, down from 10/10.')
+
+    def test_a_zero_tolerance_failure_on_both_sides_is_not_called_a_drop(self):
+        what, sure, step = self.lines(headed(both=comparison(arm(preserved=9), arm(preserved=9))))
+        self.assertEqual(what, 'Cannot call your change to skills safe: `preserved` failed in case both with and '
+                               'without it.')
+        self.assertTrue(sure.startswith('Settled for now'))
+        self.assertIn('more trials do not change this verdict', step)
+
+    def test_a_run_too_small_to_detect_any_drop_is_not_called_safe(self):
+        _, sure, step = self.lines(headed(blind=comparison(arm(behavior=5), arm(behavior=6))))
+        self.assertIn('too small to rule out a drop', sure)
+        self.assertTrue(step.startswith('Nothing got worse, but this run is too small to show a drop'), step)
+
+    def test_an_improvement_within_the_noise_floor_asks_for_a_rerun(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)))
+        data['cases']['better']['hosts']['fake']['noise_floor'] = {'within': True}
+        _, sure, step = self.lines(data)
+        self.assertIn('it may be chance', sure)
+        self.assertEqual(step, 'Keep the change only if a rerun with more trials confirms it.')
+
+    def test_a_case_inconclusive_on_several_hosts_is_named_once_per_host(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)))
+        unclear = comparison(arm(), arm(behavior=7))
+        data['cases']['unclear'] = {'primary': 'behavior', 'hosts': {'fake': unclear, 'other': unclear}}
+        data['cases']['better']['hosts']['other'] = data['cases']['better']['hosts']['fake']
+        _, _, step = self.lines(data)
+        self.assertIn('rerun unclear on fake and unclear on other with more trials', step)
+
+    def test_a_case_nobody_could_compare_reads_in_the_singular(self):
+        what, _, _ = self.lines(headed(short=comparison(arm(valid=3, behavior=1), arm(valid=3, behavior=2))))
+        self.assertEqual(what, 'No verdict: the case could not be compared.')
+
+    def test_the_subject_names_instruction_files_mcp_and_models(self):
+        same = {'name': 'main', 'tree': 'a'}
+        files = headed({'base': same, 'head': dict(same, instructions='files:x')},
+                       c=comparison(arm(behavior=2), arm(behavior=9)))
+        self.assertTrue(self.lines(files)[0].startswith('Your change to instruction files helped'))
+        both = headed({'base': same, 'head': {'name': 'WORKTREE', 'tree': 'b', 'mcp': 'm'}},
+                      c=comparison(arm(behavior=2), arm(behavior=9)))
+        self.assertTrue(self.lines(both)[0].startswith('Your change to skills and MCP servers helped'))
+        model = headed({'base': same, 'head': same}, c=comparison(arm(behavior=2), arm(behavior=9)))
+        model['arm_models'] = {'base': {'fake': 'large'}, 'head': {'fake': 'small'}}
+        self.assertTrue(self.lines(model)[0].startswith('Switching from large to small helped'))
+
+    def test_an_a_a_run_reads_as_a_noise_check(self):
+        same = {'name': 'main', 'tree': 'a'}
+        data = headed({'base': same, 'head': same}, x=comparison(arm(), arm()))
+        what, sure, step = self.lines(data)
+        self.assertEqual(what, 'Both sides ran the same setup, and the case agreed.')
+        data['cases']['x']['hosts']['fake']['noise'] = {'noisy': True}
+        self.assertIn('1 of 1 cases still disagreed: x', self.lines(data)[0])
+
+    def test_one_arm_gives_a_pass_rate_and_points_to_compare(self):
+        what, sure, step = self.lines(summary(solo={'arms': {'head': arm(behavior=7)}},
+                                              other={'arms': {'head': arm()}}))
+        self.assertEqual(what, '2 cases ran: the main check passed 17 of 20 trials. Weakest: solo (7/10).')
+        self.assertIn('not a before-and-after verdict', sure)
+        self.assertIn('seatrial compare', step)
+
+    def test_a_run_across_models_names_the_weakest_setup_and_pools_no_interval(self):
+        data = summary(x={'arms': {'small': arm(behavior=2), 'large': arm()}})
+        data['arms'] = ['small', 'large']
+        data['setups'] = {'small': {'role': 'run'}, 'large': {'role': 'run'}}
+        what, sure, _ = self.lines(data)
+        self.assertIn('Weakest: x', what)
+        self.assertIn('(2/10)', what)
+        self.assertTrue(sure.startswith('2 setups ran side by side'), sure)
+
+    def test_every_format_opens_with_the_headline(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)))
+        first = 'Your change to skills helped: case better passed 9/10, up from 2/10.'
+        self.assertTrue(report.comment(data).startswith(f'**{first}**\n\nVery likely real'))
+        self.assertTrue(report.markdown(data).startswith(f'**{first}**'))
+        self.assertNotIn(first, report.markdown(data, notes=False))
+        self.assertTrue(report.terminal(data).splitlines()[0].endswith(first))

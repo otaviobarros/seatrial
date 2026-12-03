@@ -31,8 +31,11 @@ An error prints `{"ok": false, "error": "...", "exit": 2}` on stdout, with
 the exit code it names.
 
 The final document of `run`, `compare`, and `regrade` has `run_dir`,
-`stopped_early`, `regressed` and `underpowered` (lists of `"<case> <host>"`), and
-`summary`, whose `revisions` maps each arm to the revision it ran.
+`stopped_early`, `headline`, `regressed` and `underpowered` (lists of `"<case> <host>"`), and
+`summary`. `headline` is `{result, certainty, next}`: three plain sentences that
+say what happened, how sure the run is, and what to do next, read from the
+verdicts below without changing them. `report --json` has it too. `summary` is
+the full result, whose `revisions` maps each arm to the revision it ran.
 `summary.arms` lists the arm keys, base first in a compare, and
 `summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a
 bare revision), `role` (`base`, `head`, or `run`), `revision`, and `skills`,

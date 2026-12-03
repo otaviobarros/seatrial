@@ -28,6 +28,8 @@ IMPORT = re.compile(r'(?:^|(?<=\s))@([A-Za-z0-9_.][A-Za-z0-9_./-]*)')
 FENCE = re.compile(r'^(```|~~~).*?^\1', re.M | re.S)
 IMPORT_DEPTH = 5  # Hops of @imports a host follows from an instruction file.
 MAX_DOCS = 50
+MAX_NESTED = 100
+NESTED_DEPTH = 6  # Folder levels below the root that the search for nested instruction files reaches.
 MAX_BYTES = 1_000_000
 
 
@@ -52,8 +54,9 @@ def arm_paths(cfg=None):
 def is_instruction(rel, cfg=None):
     """True when a project-relative path is an instruction file or lies under an arm's `files` path.
 
-    Patterns without a folder match the project root only: a nested AGENTS.md belongs to its folder,
-    which no trial project has."""
+    Patterns without a folder match the project root only: a nested AGENTS.md counts when an arm lists
+    it, as `init` does in arm `current`, since a trial project built from a repository snapshot holds
+    its folder."""
     cfg = cfg or config.current()
     if any(rel == f or PurePosixPath(rel).is_relative_to(f) for f in arm_paths(cfg)):
         return True
@@ -67,6 +70,38 @@ def instruction_files(cfg=None, every_host=False):
     found = {p.relative_to(cfg.root).as_posix() for pattern in instruction_patterns(cfg, every_host)
              for p in cfg.root.glob(pattern) if p.is_file()}
     return sorted(r for r in found if not is_evaluation_input(r))
+
+
+def nested_instruction_files(cfg=None, every_host=False):
+    """Instruction files in subfolders that a host reads by name, such as pkg/AGENTS.md, relative to the
+    project root, sorted; at most MAX_NESTED.
+
+    A trial project built from a snapshot of the repository holds these folders, so an arm that should
+    run without the setup must not get them: listing them in arm `current` leaves them out of the
+    snapshot and gives them to that arm only. Folders a tool generates, linked worktrees, the skills
+    folder, and evaluation inputs (case fixtures hold their own) are skipped."""
+    cfg = cfg or config.current()
+    from seatrial import setup
+    names = [p for p in instruction_patterns(cfg, every_host) if '/' not in p]
+    skills = cfg.skills if arms.has_skills(cfg) and cfg.skills != cfg.root else None
+    found = []
+    for current, directories, files in os.walk(cfg.root):
+        here = Path(current)
+        rel = here.relative_to(cfg.root)
+        directories[:] = sorted(d for d in directories if d != '.git' and d not in setup.SKIP
+                                and (not d.startswith('.') or d in setup.DOT_FOLDERS)
+                                and not setup.linked_worktree(here / d)
+                                and not (skills and (here / d).resolve() == skills)
+                                and not is_evaluation_input((rel / d).as_posix()))
+        if len(rel.parts) >= NESTED_DEPTH:
+            directories[:] = []
+        if not rel.parts:
+            continue  # instruction_files() lists the root's own.
+        found += [(rel / name).as_posix() for name in sorted(files)
+                  if any(fnmatchcase(name, p) for p in names) and (here / name).is_file()]
+        if len(found) >= MAX_NESTED:
+            break
+    return sorted(r for r in found[:MAX_NESTED] if not is_evaluation_input(r))
 
 
 def mcp_candidates(cfg=None):
@@ -192,7 +227,7 @@ def snapshot(cfg=None, every_host=False):
     every_host lists instruction files for every registered host, not only the enabled ones."""
     cfg = cfg or config.current()
     from seatrial import setup
-    instructions = instruction_files(cfg, every_host)
+    instructions = list(dict.fromkeys(instruction_files(cfg, every_host) + nested_instruction_files(cfg, every_host)))
     return {'skills': setup.skill_names(cfg) if mounts_skills(cfg) else [],
             'instructions': instructions,
             'docs': linked_docs(instructions, cfg),

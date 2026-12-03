@@ -125,12 +125,7 @@ def resolve(value, role, cfg=None):
         setup = {'name': value, 'role': role, **{k: dict(v) if isinstance(v, dict) else v
                                                   for k, v in cfg.arms[value].items()}}
         try:
-            check_revision(setup['revision'])
-            if setup.get('files'):
-                arm_files(setup['revision'], setup['files'])
-            if setup.get('mcp'):
-                from seatrial import arm_mcp
-                arm_mcp.read(setup)
+            check(setup)
         except ValueError as error:
             raise ValueError(f'arm {value!r}: {error}') from None
         return setup
@@ -146,6 +141,16 @@ def resolve(value, role, cfg=None):
         # plugin would copy the whole project into each trial and invoke a skill that does not exist.
         return {'name': None, 'role': role, 'revision': value, 'skills': False}
     return {'name': None, 'role': role, 'revision': value}
+
+
+def check(setup):
+    """Raise ValueError before any trial when the setup's revision, files, or MCP file cannot be read."""
+    check_revision(setup['revision'])
+    if setup.get('files'):
+        arm_files(setup['revision'], setup['files'])
+    if setup.get('mcp'):
+        from seatrial import arm_mcp
+        arm_mcp.read(setup)
 
 
 def has_skills(cfg):

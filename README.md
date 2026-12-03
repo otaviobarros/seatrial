@@ -282,7 +282,7 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 | `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision; `--model HOST=A,B` reports each model without a verdict |
 | `compare --base ARM [--head ARM]` | Run both arms (named setups or revisions), interleaved, and give a verdict per case and host; the same arm twice measures the noise floor; `--base-model` and `--head-model` compare two models |
 | `runs` | List retained run directories, newest first |
-| `report [RUN_DIR\|latest]` | Print a run summary; `--format markdown` for a Markdown table, `--format comment` for a pull request comment or job summary, `--correction` to re-apply a method, `--noise-floor` to read it against an A/A run |
+| `report [RUN_DIR\|latest]` | Print a run summary; `--format markdown` for a Markdown table, `--format comment` for a pull request comment or job summary, `--format badge` for a README badge, `--format html` for a shareable page, `--correction` to re-apply a method, `--noise-floor` to read it against an A/A run |
 | `regrade [RUN_DIR\|latest]` | Grade retained trials again with the current case code; no host calls; `--correction` to change the run's method |
 | `trend` | Show each case's results across runs, with arm, skill, case, fixture, model, and CLI changes marked, and test the latest run for drift; `--format markdown` for a compact job summary, `--format markdown-tables` for the per-run tables, `--fail-on-drift` to exit 6 on a significant decline |
 | `hosts` | List host adapters, models, and CLI versions |
@@ -516,6 +516,15 @@ collapsed block. Progress goes to stderr, so stdout holds only the Markdown.
 summary. [Continuous integration](https://github.com/otaviobarros/seatrial/blob/main/docs/ci.md)
 has recipes for GitHub Actions, GitLab CI, Azure Pipelines, and any other platform,
 a GitHub Marketplace action, a reusable workflow, API key sign-in, and pull request and nightly lanes.
+
+`--format badge` prints a shields.io endpoint document, so a README can show
+the latest result of a repository's agent setup, such as `no regression` or
+`regressed`. `--format html` prints one self-contained page to share a run:
+the headline beside a sonar chart that places each case by its effect, each
+pass rate before and after with its interval drawn as a band, every verdict
+with its reading in a row you can open, and a guide to reading them. Both work on any saved run with
+`seatrial report`. [Badge and shareable page](https://github.com/otaviobarros/seatrial/blob/main/docs/ci.md#badge-and-shareable-page)
+shows how to publish them.
 
 <p align="center">
   <img alt="Terminal output of seatrial compare: progress lines, then a table of valid trials, pass counts with intervals, pass^k, wall time, median cost, turns, tool errors, effect sizes, and verdicts for two cases on Claude and Codex, the reading of each verdict, and one pooled verdict for the skill" src="https://raw.githubusercontent.com/otaviobarros/seatrial/main/docs/images/terminal.svg" width="880">

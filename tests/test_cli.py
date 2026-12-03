@@ -391,7 +391,7 @@ class CommandTests(ProjectCase, unittest.TestCase):
         self.assertIn('mcp', schema['case_toml']['optional'])
         self.assertEqual(set(schema['case_toml']['mcp']), {'name', 'responses'})
         self.assertIn('responses', schema['mcp_responses']['<tool name>'])
-        self.assertEqual(schema['report_formats'], ['table', 'markdown', 'comment'])
+        self.assertEqual(schema['report_formats'], ['table', 'markdown', 'comment', 'badge', 'html'])
         self.assertIn('not_significant', schema['evidence_levels'])
         self.assertIn('trials_needed', schema['interpretation_fields'])
 

@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from seatrial import arm_mcp, arms as named, checks, config, report, stub_mcp
+from seatrial import arm_mcp, arms as named, checks, config, report, shims, stub_mcp
 from seatrial.ports import Trial, git_environment, validate_evidence
 from seatrial.process import launch
 from seatrial.workspace import (NONE, arm_files, check_revision, delta, manifest, mount, mount_files, new_run_directory,
@@ -208,9 +208,13 @@ def run_trial(job, context):
                   manifest(installed) if installed else {})
         project_base = _project_base(project)
         started = datetime.datetime.now(datetime.timezone.utc)
-        process = launch(host.command(trial), project, host.environment(trial, os.environ),
-                         trial.trace, trial.stderr, trial.timeout)
+        environment = host.environment(trial, os.environ)
+        if case.cli:  # After the manifests: the wrappers live outside the project, the log in its scratch folder.
+            environment = shims.on_path(environment, shims.install(directory, project, case.cli))
+        process = launch(host.command(trial), project, environment, trial.trace, trial.stderr, trial.timeout)
         evidence = stub_mcp.attach(trial, host.collect(trial))
+        if case.cli:
+            evidence['cli_calls'] = shims.collect(project)
     finally:
         record.update(host.release(trial, context['lock']))
     problems = validate_evidence(evidence)
@@ -267,6 +271,11 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     missing = [name for name, version in versions.items() if version is None]
     if missing:
         raise SystemExit(f'host CLI unavailable: {", ".join(missing)}')
+    for name in sorted({name for case in cases for name in case.cli}):  # Fail before any trial, not in each.
+        try:
+            shims.target(name)
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
     arms = list(revisions)
     roles = ('run',) if len(arms) == 1 else ('base', 'head')
     setups = setups or {arm: {'name': None, 'role': role, 'revision': revision}
@@ -338,6 +347,8 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
                'max_cost_usd': options['max_cost_usd'], 'budget_usd': options['budget_usd'],
                'scheduled': len(jobs), 'correction': options.get('correction'),
                'looks': options.get('looks')}
+    if options.get('invocation'):  # How to repeat the run; the headline builds its next command from it.
+        started['invocation'] = options['invocation']
     # Present only when an arm runs a model of its own, so a run without one keeps its summary shape.
     if arm_hosts is not None or any(models != run_models for models in arm_models.values()):
         started['arm_models'] = arm_models

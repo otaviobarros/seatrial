@@ -219,9 +219,10 @@ def trial_hosts(compared, because, found, hosts=()):
     return sorted(h for h in reached if not hosts or h in hosts)
 
 
-def looks(cap):
-    """The sequential looks under the project's max_n."""
-    return sorted({min(n, cap) for n in LOOKS})
+def looks(cap, n=None):
+    """The sequential looks under the project's max_n, ending at n trials per side when given."""
+    top = min(n or LOOKS[-1], cap)
+    return sorted({min(look, top) for look in LOOKS} | {top})
 
 
 def describe(found):

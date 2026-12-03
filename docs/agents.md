@@ -10,7 +10,7 @@ and stdout are a terminal; every value has a flag.
 | 0 | Success |
 | 1 | The run stopped early (usage limit, sign-in, time, or cost cap) |
 | 2 | Usage error: bad option, unknown case, or a cap exceeded |
-| 3 | Configuration error, a failed `doctor` check, or a case that fails `check-case` |
+| 3 | Configuration error, a failed `doctor` check, a case that fails `check-case`, or a locked case that changed (`preregister --verify`) |
 | 4 | A `regressed` verdict with `--fail-on-regression`, or from `check` |
 | 5 | `--changed REF` found no affected case, or `check` found no cases at all |
 | 6 | `trend --fail-on-drift` found a corrected significant decline |
@@ -42,9 +42,24 @@ trial with exit 3, and the document lists the `cases` results.
 
 The final document of `run`, `compare`, and `regrade` has `run_dir`,
 `stopped_early`, `headline`, `regressed` and `underpowered` (lists of `"<case> <host>"`), and
-`summary`. `headline` is `{result, certainty, next}`: three plain sentences that
-say what happened, how sure the run is, and what to do next, read from the
-verdicts below without changing them. `report --json` has it too. `summary` is
+`summary`. `headline` is `{result, certainty, next, next_command}`: three plain
+sentences that say what happened, how sure the run is, and what to do next, read
+from the verdicts below without changing them, and `next_command`, the exact
+seatrial command that carries out `next`. `next_command` repeats the run (the
+same `check`, `compare`, or `run`, with the same arms, cases, hosts, and the
+flags that shape a trial), narrowed to the open cases and raised to the trials
+they need when `next` asks for more trials; a sequential `compare` reruns for
+more trials at a fixed n, as `next` says. `check` has no case selector, so its
+rerun repeats every case it compared, not only the open ones. After a noisy A/A
+run, `next_command` is the `check-case` to run once the graders or fixtures are
+tightened. It is `null` when the next step is not a seatrial command (keep the
+change) or needs more trials than `[limits] max_n` allows; then report `next`
+and ask before raising the limit. Run it only after doing what `next` says
+first, such as fixing a regression or tightening a grader. `report --json` has
+the headline too. `summary.invocation` records
+how the run was started (`command`, and `base_ref` and `hosts` for `check`,
+else `flags` and `sequential`); runs from before it existed rebuild the command
+from `summary.arms` and `summary.setups`. `summary` is
 the full result, whose `revisions` maps each arm to the revision it ran.
 `summary.arms` lists the arm keys, base first in a compare, and
 `summary.setups.<arm>` holds each arm's resolved setup: `name` (`null` for a
@@ -204,6 +219,52 @@ without the skills. Arms that differ in more than one of these give a verdict on
 the combination, not on either change. [Configuration](configuration.md#arms)
 has the keys.
 
+## Where to start
+
+`seatrial status --json` says where the project is and what to run next, with no
+model calls and no case code. Run it first in every task. It prints `{ok, state,
+next, next_command}` plus what it read: `config`, `cases` (the project's own
+cases, without held-out cases and the smoke case `init` writes), `baseline`
+(the newest run that graded arm `current`: `run_dir`, `date`, `commit`,
+`stopped_early`, or `null`), and `change` (`base_ref`, `base`, `changed`
+phrases, and the `cases` the change reaches, or `error` when there is no base
+branch). The first state that holds wins:
+
+| `state` | Meaning | `next_command` |
+|---|---|---|
+| `no_config` | No `seatrial.toml` here or above | `seatrial init --json` |
+| `no_cases` | No case besides the smoke case | `seatrial new-case --from-commit HEAD --no-model --json` |
+| `no_baseline` | Arms `current` and `no-setup` exist, and no run graded them | the baseline compare with `--dry-run` |
+| `change_to_check` | The branch changed the agent setup against its base | `seatrial check --base REF --dry-run --json` |
+| `stale_baseline` | The setup changed since the newest baseline run | the baseline compare with `--dry-run` |
+| `up_to_date` | Nothing to run | `null` |
+
+A `next_command` that spends quota is always a dry run: show its plan and
+cost, ask, then run it without `--dry-run`. A project without the baseline arms
+skips the two baseline states. Exit 3 with `ok: false` means `seatrial.toml`
+or the cases cannot be read; `error` says which, and `next_command` is then
+`seatrial doctor --json`.
+
+## Pre-registration
+
+`seatrial preregister --claim ID --json` locks the selected cases before the
+change they judge is written, in `preregistration.json` beside the case folder
+(`--file` sets another path). It prints `{ok: true, file}` plus the document:
+`schema`, `locked_at`, `note`, `plan` (`claim_n`, `guard_n`, `correction`,
+`hosts`, `models`), `cases` (each id's `role`, `claim` or `guard`, `skill`, and
+`identity` hashes), and `amendments`. Writing over a locked file needs
+`--reason`; each amendment records `date`, `reason`, the `cases` whose role or
+identity changed, `plan_changed`, and `before`, what it replaced. A rewrite
+without `--note` keeps the earlier note.
+
+`seatrial preregister --verify --json` prints `{file, locked_at, ok, changed,
+missing, unlocked}`. `changed` lists `{case, role, fields}` for each locked case
+whose identity changed, `missing` the locked cases that are gone, and
+`unlocked` the current cases the file does not lock (not a failure). Exit 3
+with `ok: false` here means a locked case changed or is gone, not a
+configuration error: report each case and its fields, and do not run `doctor`.
+A file that cannot be read also exits 3, with `{ok: false, error}`.
+
 ## Procedure
 
 1. Run `seatrial doctor --json`. On exit 3, report each check whose `level` is
@@ -265,6 +326,23 @@ seatrial init --yes --skills plugins/my-plugin --host claude --json
 seatrial new-case --skill my-skill --id my-skill-001 --summary "Asks before deleting files." --json
 seatrial check-case --case my-skill-001 --json
 ```
+
+To grade a setup on the repository's own code, draft a case from a commit that
+added tests, then check it:
+
+```sh
+seatrial new-case --from-commit REV --json
+seatrial check-case --case CASE_ID --json
+```
+
+It runs one or two sessions of the first configured host to write the request;
+pass `--draft-host HOST` to choose it, or `--no-model` to use the commit message.
+The JSON gives `case`, `commit`, `parent`, `tests`, `command`, `request`,
+`request_by` (`host/model`, or null when the commit message was used), `names`
+(what the tests rely on), and `warnings`. Report each warning. Before a trial,
+check that `REQUEST` in `case.py` names every entry of `names` and does not
+describe the implementation. On exit 2, the commit has no test files, changes
+only tests, or needs `--test-command`.
 
 `init` refuses to replace an existing `seatrial.toml` without `--force`.
 

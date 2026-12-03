@@ -460,6 +460,7 @@ def doctor(cfg=None, probe_hosts=True, path=None):
         add('cases', 'ok' if found else 'warn',
             f'{ui.count(len(found), "case")} in {relative(cfg.cases, cfg.root)}' if found else
             'no cases yet; run `seatrial new-case`')
+        unknown = [s for s in unknown if s != SMOKE_GROUP]  # Setup-wide cases, such as drafted ones.
         if unknown and not skill_free:
             add('case skills', 'warn', 'cases name skills that are not in the skills folder: ' + ', '.join(unknown))
         tuned = [c for c in found.values() if not c.holdout]  # Held-out cases stay unread, as in check-case.

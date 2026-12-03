@@ -1559,6 +1559,7 @@ class GitManifestTests(unittest.TestCase):
         self.project = Path(scratch.name) / 'p'
         init_repo(self.project)
         (self.project / 'a.txt').write_text('one\n')
+        (self.project / 'b.txt').write_text('same\n')
         commit_all(self.project, 'Initial')
         # An uncommitted edit right after the commit, as a case build leaves it. The index is
         # dated no later than its entry, so the entry is racily clean whatever the clock does,
@@ -1574,7 +1575,10 @@ class GitManifestTests(unittest.TestCase):
     def test_status_and_diff_leave_it_unchanged(self):
         before = runner._git_manifest(self.project)
         raw = manifest(self.project / '.git')
-        time.sleep(1.1)
+        # A touched file with unchanged content: `git status` refreshes its stat data and must
+        # rewrite the index, whatever the file system's timestamp granularity.
+        touched = (self.project / 'b.txt').stat().st_mtime_ns + 5_000_000_000
+        os.utime(self.project / 'b.txt', ns=(touched, touched))
         self.git('status', '--short')
         self.git('diff')
         self.assertNotEqual(manifest(self.project / '.git'), raw, 'git status did not rewrite the index')

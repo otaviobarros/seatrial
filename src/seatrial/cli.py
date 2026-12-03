@@ -28,7 +28,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from seatrial import __version__, arm_mcp, arms, casecheck, config, drift, history, report, runner, setup, stats, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, casecheck, config, drift, headline, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS
@@ -594,6 +594,7 @@ def publish(args, meta, records, chosen, work, name='summary.json', command=None
     fmt = getattr(args, 'format', 'table')
     if args.json:
         print(json.dumps({'run_dir': str(work), 'stopped_early': bool(meta.get('stopped_early')),
+                          'headline': headline.as_dict(summary),
                           'regressed': regressed, 'underpowered': underpowered, 'summary': summary},
                          indent=2, default=str))
     else:
@@ -667,7 +668,8 @@ def command_report(parser, args):
     if args.correction or args.noise_floor:  # Rebuilds the interpretation, so a reading is never added twice.
         summary = report.correct(summary, args.correction or (summary.get('multiple_comparisons') or {}).get('method')
                                  or 'none')
-    emit(args, {'run_dir': str(work), 'summary': summary}, report.render(summary, args.format))
+    emit(args, {'run_dir': str(work), 'headline': headline.as_dict(summary), 'summary': summary},
+         report.render(summary, args.format))
     append_summary(args, summary)
     return EXIT['ok']
 
@@ -998,6 +1000,9 @@ def command_schema(parser, args):
                      'per-look threshold of a sequential run), divided by family_size under a correction',
             'explanation': 'str', 'recommendation': 'str | None'},
         'report_formats': list(report.FORMATS),
+        'headline': '{result, certainty, next}: three plain-language sentences that open every report and '
+                    'appear in the --json output of run, compare, and report; read from the verdicts, never '
+                    'changing them',
         'history_file': f'<state>/{history.FILENAME}; one JSON row per case, host, and arm of each finished run '
                         'or compare; `trend` reads the rows whose root is this project',
         'history_fields': {

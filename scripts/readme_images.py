@@ -189,14 +189,17 @@ def capture():
                                 'cost_usd': round(random.uniform(0.02, 0.06), 3) if host == 'claude' else None,
                                 'usage': {'num_turns': random.randint(6, 14)},
                                 'tool_errors': random.randint(0, 2), 'lines_added': 0})
-    summary = report.summarize({'arms': ['base', 'head'], 'n': 10}, records, cases)
+    summary = report.summarize({'arms': ['base', 'head'], 'n': 10, 'revisions': {'base': {'name': 'main', 'tree': 'a'},
+                                                                       'head': {'name': 'WORKTREE', 'tree': 'b'}}},
+                               records, cases)
     order = sorted(records, key=lambda r: (r['trial_index'], r['case_id'], r['host'], r['arm'] != 'base'))
     lines = [ui.style('$ ', 'gray') + 'seatrial compare --base main --n 10 --max-cost-usd 5',
              ui.banner('seatrial', f'{len(records)} trials on claude, codex')]
     lines += [ui.trial_line(order[k], k + 1, len(records)) for k in range(3)]
     lines += [ui.style('  …', 'dim'), ui.trial_line(order[-1], len(records), len(records)), '']
     table = report.terminal(summary).split('\n')
-    width = max(len(ui.ANSI.sub('', line)) for line in table if not ui.ANSI.sub('', line).startswith('›'))
+    # The table sets the width; the headline above it and the reading notes below wrap to it.
+    width = max(len(ui.ANSI.sub('', line)) for line in table[4:] if not ui.ANSI.sub('', line).startswith('›'))
     for line in table:  # Wrap the reading notes to the table width, as a narrow terminal would.
         plain = ui.ANSI.sub('', line)
         lines += [line] if len(plain) <= width else textwrap.wrap(plain, width, subsequent_indent='  ')

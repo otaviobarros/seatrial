@@ -669,8 +669,10 @@ def arm_label(summary, arm):
 
 
 def markdown(summary, notes=True):
-    """The summary as a Markdown table; notes=False leaves out run notes a caller prints itself."""
-    lines = ['| Case | Host | Arm | Valid | Primary pass (95% CI) | All pass | pass^k | Mean wall s | Lines added median '
+    """The summary as a Markdown table under the headline; notes=False leaves out the headline and the
+    run notes, which a caller prints itself."""
+    top = headline_markdown(summary) + [''] if notes else []
+    lines = top + ['| Case | Host | Arm | Valid | Primary pass (95% CI) | All pass | pass^k | Mean wall s | Lines added median '
              '| Cost USD median | Turns median | Tool errors median | Effect (95% CI) | Verdict |',
              '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
     for case_id, entry in case_order(summary):
@@ -715,6 +717,13 @@ VERDICT_ORDER = ('regressed', 'inconclusive', 'non-inferior', 'improved', 'none'
 ATTENTION = ('regressed', 'inconclusive')
 # Keeps a comment under the 65,536-character body limit common to code hosts, with room for the headline.
 COMMENT_DETAILS_LIMIT = 50000
+
+
+def headline_markdown(summary):
+    """The plain-language headline as Markdown: the result in bold, how sure it is, and the next step."""
+    from seatrial import headline
+    what, sure, step = headline.lines(summary)
+    return [f'**{what}**', '', sure, '', f'**Next:** {step}']
 
 
 def comment(summary):
@@ -763,6 +772,7 @@ def comment(summary):
         lines[:0] = [f'{note[0].upper()}{note[1:]}.', '']
     if summary.get('stopped_early'):
         lines[:0] = ['**The run stopped early: these are partial results.**', '']
+    lines[:0] = headline_markdown(summary) + ['']
     for note in (noise_note(summary), correction_note(summary), sequential_note(summary)):
         if note:
             lines += ['', f'{note[0].upper()}{note[1:]}.']
@@ -817,7 +827,10 @@ def terminal(summary):
                      'Tool err', 'Effect', 'Verdict'], rows)
     total = summary.get('cost_usd_total')
     footer = [ui.style(f'total cost USD {total:.2f}', 'dim')] if total is not None else []
-    return '\n'.join([text] + notes + footer)
+    from seatrial import headline
+    what, sure, step = headline.lines(summary)
+    top = [ui.style(what, 'bold'), sure, f"{ui.style('Next:', 'bold')} {step}", '']
+    return '\n'.join(top + [text] + notes + footer)
 
 
 def runs(state, root=None):

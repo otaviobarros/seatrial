@@ -128,7 +128,9 @@ needs; see [statistics](https://github.com/otaviobarros/seatrial/blob/main/docs/
 
 ## Read results
 
-1. Read `summary.cases.<id>.hosts.<host>` in the final JSON document.
+1. Open your answer with `headline` from the final JSON document: `result`,
+   then `certainty`, then `next`. It is written for the user; keep its numbers.
+   Then read `summary.cases.<id>.hosts.<host>` for the details below.
 2. Quote each verdict from `interpretation`: `verdict`, `evidence`, and the
    primary pass counts with their 95% intervals (`primary.base.ci`,
    `primary.head.ci`). Verdicts are `regressed`, `improved`, `non-inferior`, and

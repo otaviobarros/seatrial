@@ -327,7 +327,8 @@ class RunnerTests(FakeProject, unittest.TestCase):
         step.write_text('earlier step\n')
         ok, out = self.cli('report', str(work), '--format', 'comment', '--summary-file', str(step))
         self.assertTrue(ok, out)
-        self.assertTrue(out.startswith('- **improved**: 1\n'), out)
+        self.assertTrue(out.startswith('**Your change to skills helped: case demo-001 passed 10/10, up from 0/10.**'), out)
+        self.assertIn('\n**Next:** Keep the change.\n\n- **improved**: 1\n', out)
         self.assertIn('<details>', out)
         self.assertNotIn('Needs attention', out)
         self.assertNotIn(str(work), out)
@@ -349,7 +350,7 @@ class RunnerTests(FakeProject, unittest.TestCase):
                     self.assertIn('underpowered', payload)
                     self.assertTrue(Path(payload['run_dir']).is_dir())
                 else:
-                    self.assertTrue(out.getvalue().startswith('- **'), out.getvalue())
+                    self.assertTrue(out.getvalue().startswith('**Both sides ran the same setup'), out.getvalue())
                     self.assertIn('<details>', out.getvalue())
                     self.assertNotIn('run directory', out.getvalue())
                     self.assertIn('run directory (local only): ', err.getvalue())
@@ -1427,7 +1428,11 @@ class ModelArmTests(FakeProject, unittest.TestCase):
                           ('non-inferior', 'inconclusive'))
         comment = self.cli('report', str(work), '--format', 'comment')[1]
         self.assertIn('differ only in model (fake: fake-large (base) against fake-small (head))', comment)
-        self.assertTrue(comment.startswith('The arms ran the same skills'))
+        self.assertTrue(comment.startswith('**No sign that switching from fake-large to fake-small hurt')
+                        or comment.startswith('**Too early to tell whether switching from fake-large to fake-small'),
+                        comment)
+        self.assertIn('**Next:**', comment)
+        self.assertIn('\n\nThe arms ran the same skills', comment)
 
     def test_named_arms_carry_their_model_tables(self):
         ok, out = self.cli('compare', '--base', 'large', '--head', 'small', '--case', 'demo-001', '--host', 'fake',

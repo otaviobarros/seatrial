@@ -16,17 +16,21 @@ verdict. [Exit codes](agents.md#exit-codes) lists the rest.
 
 `--format comment` prints Markdown in this order:
 
-1. One line per verdict count, such as `- **regressed**: 1`, with how many
+1. **The headline**: what happened in one bold sentence, such as "Your change
+   to skills helped: case greet-001 passed 9/10, up from 2/10", how sure the run
+   is, and **Next:** what to do. A regression always leads, even when another
+   case improved.
+2. One line per verdict count, such as `- **regressed**: 1`, with how many
    of them are `cheaper` or `costlier`.
-2. **Noisy cases**, in an A/A run: cases whose identical arms still gave
+3. **Noisy cases**, in an A/A run: cases whose identical arms still gave
    `improved` or `regressed`, with how far they drifted.
-3. **Needs attention**: the `regressed` and `inconclusive` results, each with
+4. **Needs attention**: the `regressed` and `inconclusive` results, each with
    its effect, its reading and, when the run was too small, how many trials
    would decide it.
-4. **Pooled by skill**: one line per skill, marked as reported and not gated.
-5. Notes on the A/A label or noise floor, the correction, and sequential
+5. **Pooled by skill**: one line per skill, marked as reported and not gated.
+6. Notes on the A/A label or noise floor, the correction, and sequential
    stops, when the run used them, then the total host-reported cost.
-6. The full results table and the reading of every verdict, inside an HTML
+7. The full results table and the reading of every verdict, inside an HTML
    `<details>` block. Renderers without HTML support show the tags as text.
 
 Progress and the run directory go to stderr, so stdout holds only the Markdown.

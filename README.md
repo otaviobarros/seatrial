@@ -389,6 +389,19 @@ points. With 3 trials, `improved` is not possible. Report a non-significant
 result as "no detected effect". Use `--fail-on-regression` to exit 4 on any
 `regressed` verdict; it is the only exit code that reads verdicts.
 
+Every report opens with three plain lines: what happened, how sure the run is,
+and what to do next.
+
+```text
+Your change to skills helped: case greet-001 passed 9/10, up from 2/10.
+Very likely real: a change this large would happen by chance less than 1% of the time.
+Next: Keep the change.
+```
+
+A regression leads even when another case improved. A run with no detected
+effect says what size of drop it could have missed, and how many trials would
+show a gain. The statistics sit underneath.
+
 Beside each verdict, the report shows:
 
 - **Pass counts with 95% Wilson intervals**, such as `7/10 (40–89%)`: the true
@@ -431,7 +444,7 @@ explains each method, its math, how the methods combine, and how to read the
 results.
 
 `--format comment` on `run`, `compare`, or `report` prints Markdown for a pull
-request comment on any platform: verdict counts, then noisy cases, the cases
+request comment on any platform: the headline, verdict counts, then noisy cases, the cases
 that need attention, and the pooled verdicts, then the full table in a
 collapsed block. Progress goes to stderr, so stdout holds only the Markdown.
 `--summary-file PATH` also appends that Markdown to a file, such as a CI job

@@ -35,6 +35,7 @@ def build(cases, claims, plan, note=None, previous=None, reason=None, today=None
                          or (before.get(c) or {}).get('role') != (locked.get(c) or {}).get('role'))
         changed_plan = previous.get('plan') != plan
         amendments.append({'date': today, 'reason': reason, 'cases': changed, 'plan_changed': changed_plan})
+    note = note if note is not None else (previous or {}).get('note')  # An amendment keeps the expectation.
     return {'schema': SCHEMA, 'locked_at': (previous or {}).get('locked_at') or today, 'note': note,
             'plan': plan, 'cases': locked, 'amendments': amendments}
 
@@ -69,4 +70,5 @@ def read(path):
 
 
 def write(path, document):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps(document, indent=2, sort_keys=False) + '\n')

@@ -68,12 +68,13 @@ def check_names(names):
 
 def target(name, path=None):
     """(argv prefix, PYTHONPATH to prepend or None) that runs `name`; ValueError when it is not found."""
-    if name == SELF:
-        return [sys.executable, '-m', 'seatrial'], PACKAGE_ROOT
+    if name == SELF:  # -P: the agent's working folder must not shadow this seatrial or the standard library.
+        return [sys.executable, '-P', '-m', 'seatrial'], PACKAGE_ROOT
     found = shutil.which(name, path=path if path is not None else os.environ.get('PATH'))
     if not found:
         raise ValueError(f'cli {name!r} is not on PATH, so the trial cannot run it')
-    return [str(Path(found).resolve())], None
+    # Absolute, not resolved: a tool that reads its name from argv[0] (busybox, clang++) must keep it.
+    return [str(Path(found).absolute())], None
 
 
 def install(directory, project, names, path=None):

@@ -3,6 +3,7 @@
 Three lines, read from the verdicts and interpretations already in a summary; nothing here changes
 a verdict. The tables and per-case readings stay underneath for anyone who wants the statistics.
 """
+import re
 import shlex
 
 from seatrial import report, stats
@@ -35,11 +36,18 @@ def _limit():
     return runner.limits()['max_n']
 
 
+def _needed(result):
+    """Trials per side the result's recommendation names (`--n N`), else its trials_needed. A sequential
+    run's recommendation sizes a fixed-n rerun, which trials_needed at the per-look threshold does not."""
+    meaning = result.get('interpretation') or {}
+    named = re.search(r'`--n (\d+)`', meaning.get('recommendation') or '')
+    return int(named.group(1)) if named else meaning.get('trials_needed')
+
+
 def _more(summary, results):
     """Trials per side for a rerun that can settle these results: the most any of them needs, else twice
     this run's n. 0 when that is above the project's max_n, so no command is offered."""
-    needed = [r['interpretation']['trials_needed'] for r in results
-              if (r.get('interpretation') or {}).get('trials_needed')]
+    needed = [found for found in map(_needed, results) if found]
     n = summary.get('n') or 0
     want = max(needed) if needed else n * 2
     want = max(want, n + 1) if n else want
@@ -52,8 +60,12 @@ def rerun(summary, cases=None, n=SAME):
     None when n is 0 (more trials than the project allows) or the run cannot be repeated from its summary."""
     if n == 0:
         return None
+    more = n is not SAME
     n = summary.get('n') if n is SAME else n
     found = summary.get('invocation') or {}
+    if not found and any(not s.get('name') and (s.get('files') or s.get('mcp') or s.get('model'))
+                         for s in (summary.get('setups') or {}).values()):
+        return None  # An older check, or flags this summary did not record: a bare revision would differ.
     command = found.get('command') or ('compare' if report.arms_pair(summary) else 'run')
     hosts = sorted({host for entry in summary['cases'].values() for host in entry['hosts']})
     if command == 'check':
@@ -73,7 +85,8 @@ def rerun(summary, cases=None, n=SAME):
         parts.append('--holdout')
     parts += [t for host in hosts for t in ('--host', host)]
     parts += list(found.get('flags') or [])
-    if found.get('sequential'):
+    # More looks shrink a sequential run's per-look threshold, so a rerun for more trials runs fixed-n.
+    if found.get('sequential') and not more:
         parts.append('--sequential')
     return _join_command(parts + (['--n', str(n)] if n else []))
 
@@ -86,8 +99,12 @@ def _baseline_command(summary):
     if not value or value == 'WORKTREE':
         return 'seatrial check --dry-run'
     hosts = sorted({h for e in summary['cases'].values() for h in e['hosts']})
-    return _join_command(['seatrial', 'compare', '--base', value] + [t for c in summary['cases'] for t in ('--case', c)]
-                         + [t for h in hosts for t in ('--host', h)] + ['--dry-run'])
+    parts = ['seatrial', 'compare', '--base', value] + [t for c in summary['cases'] for t in ('--case', c)]
+    if summary['cases'] and all(e.get('holdout') for e in summary['cases'].values()):
+        parts.append('--holdout')
+    parts += [t for h in hosts for t in ('--host', h)]
+    parts += list((summary.get('invocation') or {}).get('flags') or [])
+    return _join_command(parts + ['--dry-run'])
 
 
 def _plural(n, word):
@@ -252,8 +269,8 @@ def _plan(summary):
         step = ('Keep the change only if a rerun with more trials confirms it.' if noise else 'Keep the change.') \
             + (f" Before you rely on it, rerun {_join(open_cases)} with more "
                'trials: a drop there is not ruled out yet.' if open_cases else '')
-        if noise:
-            command = rerun(summary, n=_more(summary, [result]))
+        if noise:  # Significant, so its trials_needed is below n; within the noise floor, double n.
+            command = rerun(summary, n=_more(summary, []))
         elif open_cases:
             command = rerun(summary, cases=[r[0] for r in by['inconclusive']],
                             n=_more(summary, [r[3] for r in by['inconclusive']]))

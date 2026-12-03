@@ -1322,7 +1322,7 @@ def command_preregister(parser, args):
         lines += [ui.info(f'{c}: not locked') for c in result['unlocked']]
         emit(args, result, '\n'.join(lines))
         return EXIT['ok'] if result['ok'] else EXIT['config']
-    found = selected(parser, args, False)
+    found = selected(parser, args, args.holdout)
     ids = {c.id for c in found}
     unknown = sorted(set(args.claim) - ids)
     if unknown:
@@ -1339,7 +1339,7 @@ def command_preregister(parser, args):
             previous = preregistration.read(path)
         except ValueError as error:
             parser.error(str(error))
-    hosts = sorted({h for c in found for h in c.hosts})
+    hosts = sorted({h for c in found for h in c.hosts if not args.host or h in args.host})
     models = inventory.models()
     plan = {'claim_n': args.n, 'guard_n': args.guard_n, 'correction': args.correction, 'hosts': hosts,
             'models': {h: models[h] for h in hosts if h in models}}
@@ -1644,7 +1644,8 @@ def main(argv=None):
         from seatrial import interactive
         return interactive.main(args.config)
     if args.command in ('doctor', 'status') and (args.config or config.find()):
-        load_config(parser, args)
+        if not load_config(parser, args) and args.command == 'status':
+            return EXIT['config']  # load_config reported it; status would read the broken file again.
     elif NEEDS_CONFIG.get(args.command, True) and not load_config(parser, args):
         return EXIT['config']
     handlers = {'init': command_init, 'doctor': command_doctor, 'list': command_list,

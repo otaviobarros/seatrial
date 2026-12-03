@@ -107,6 +107,8 @@ def _evidence(case, project, before=None, extra=None, installed=None, servers=()
     evidence['terminal'] = True
     if case.mcp:  # As stub_mcp.attach(): a trial of a case with stubs always carries mcp_calls.
         evidence['mcp_calls'] = []
+    if case.cli:  # As the runner: a trial of a case with `cli` always carries cli_calls.
+        evidence['cli_calls'] = []
     if extra is not None:
         evidence.update(copy.deepcopy(extra))
     names = [s['name'] for s in case.mcp] + list(servers)

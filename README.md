@@ -270,6 +270,7 @@ has a GitHub action and a reusable workflow for steps 5 and 6.
 | `list` | List cases; accepts selectors |
 | `check` | Find what the branch changed against its base, run `check-case` and then a sequential compare on the affected cases, and print a verdict; exits 4 on a regression, 0 when nothing changed |
 | `check-case` | Check each case with no model calls: the untouched project fails the primary assertion, and `solve()`, when the case has one, passes every assertion; exits 3 when a case fails |
+| `preregister [--claim ID]` | Lock the selected cases (version, grader and fixture hashes), which are claims and which are guards, and the trial plan in `preregistration.json` before writing the change they judge; `--verify` exits 3 when a locked case changed |
 | `new-case --skill S --id NAME-001` | Create a case skeleton; prompts on a terminal |
 | `new-case --from-commit REV` | Draft a case from a commit: the repository at its parent, the commit message as the request, and the commit's tests as the grader |
 | `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision; `--model HOST=A,B` reports each model without a verdict |

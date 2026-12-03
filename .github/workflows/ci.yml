@@ -34,6 +34,11 @@ jobs:
       - name: Run unit tests
         run: make test
 
+      # Locked eval cases must not change silently; see docs/cases.md#pre-register-the-cases.
+      - name: Verify the pre-registered cases
+        if: hashFiles('evals/preregistration.json') != ''
+        run: PYTHONPATH=src python -m seatrial preregister --verify
+
   package:
     name: Install and run the package
     runs-on: ubuntu-latest

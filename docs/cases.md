@@ -267,6 +267,42 @@ A held-out case that you read, debug, or change while you edit the skill stops
 being held out. Turn it into a tuning case by removing `holdout = true`, and
 write a new held-out case in its place.
 
+## Pre-register the cases
+
+A verdict means something only when the cases were fixed before the change they
+judge. Lock them before you write the change:
+
+```sh
+seatrial preregister --claim my-skill-002 --note "002 should improve: the skill now covers removals"
+```
+
+`preregister` writes `preregistration.json` beside the case folder (`--file`
+names another). It records, for each selected case, its `identity` (`version`,
+`grader_sha256`, and `fixture_sha256`, the same hashes trials record) and its
+`role`: `claim` for a case named with `--claim`, which the change is expected to
+improve, and `guard` for every other selected case, which must not regress. It
+also records the `plan`: `claim_n` and `guard_n` trials per side (default 10
+and 5), the `correction` (default `holm`), the `hosts`, and each host's model,
+so both arms run the same host, model, and n. `--note` keeps the written
+expectation. Held-out cases stay out unless you select them with `--holdout`;
+keep a sealed held-out set outside the repository if the person who writes the
+change can read it.
+
+Commit the file with the cases, before the change. Then check it at any time,
+and in CI:
+
+```sh
+seatrial preregister --verify
+```
+
+It exits 3 and lists each locked case whose identity changed (with the hashes
+that changed) or that is gone, and lists cases the file does not lock without
+failing. Writing the file again needs `--reason TEXT`: the new file keeps the
+first `locked_at` and appends an `amendments` entry with the date, the reason,
+the cases whose identity or role changed, and whether the plan changed. A
+changed case needs both arms run again; report every locked case, not only
+those that improved.
+
 ## case.py
 
 - `build(project)` creates the fictional project and returns the request text.

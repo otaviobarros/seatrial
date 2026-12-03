@@ -8,6 +8,7 @@
   seatrial list [selectors]     list cases
   seatrial check                what this branch changed: affected cases, base against working tree, verdict
   seatrial check-case [selectors] check case graders; no model calls
+  seatrial preregister --claim ID   lock cases, grader hashes, and the trial plan before a change
   seatrial new-case --skill S --id NAME-001
   seatrial new-case --from-commit REV   draft a case from a commit and the tests it added
   seatrial run [--rev REV] [selectors] [options]
@@ -34,7 +35,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, report, runner, setup, stats, status, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, preregistration, report, runner, setup, stats, status, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS, reads_instructions
@@ -187,6 +188,22 @@ def build_parser():
                                    'project must fail, solve() must pass')
     add_selectors(checking)
     add_json(checking)
+    prereg = commands.add_parser('preregister', help='Lock the cases and the trial plan before the change they '
+                                 'will judge: case and grader hashes, claims and guards, n, and correction')
+    add_selectors(prereg)
+    prereg.add_argument('--claim', action='append', default=[], metavar='ID',
+                        help='A case the change is expected to improve; repeatable. Other selected cases are guards')
+    prereg.add_argument('--n', type=int, default=10, help='Trials per side for claim cases (default 10)')
+    prereg.add_argument('--guard-n', type=int, default=5, help='Trials per side for guard cases (default 5)')
+    prereg.add_argument('--correction', choices=stats.CORRECTIONS, default='holm',
+                        help='Correction the verdicts will use (default holm)')
+    prereg.add_argument('--note', help='The written expectation, such as which cases should improve and why')
+    prereg.add_argument('--file', type=Path, default=None,
+                        help='Pre-registration file (default: preregistration.json beside the case folder)')
+    prereg.add_argument('--reason', help='Why a locked file is written again; required to replace one')
+    prereg.add_argument('--verify', action='store_true',
+                        help=f'Check the locked cases are unchanged; exit {EXIT["config"]} when one changed or is gone')
+    add_json(prereg)
     new = commands.add_parser('new-case', help='Create a case skeleton, or draft a case from a real commit')
     new.add_argument('--skill', help='Skill folder of the case; with --from-commit, default: agent')
     new.add_argument('--id')
@@ -1288,6 +1305,54 @@ def command_schema(parser, args):
     return EXIT['ok']
 
 
+def command_preregister(parser, args):
+    """Write the pre-registration, or with --verify compare it with the cases as they are now."""
+    path = args.file or preregistration.default_path()
+    if args.verify:
+        try:
+            document = preregistration.read(path)
+            result = preregistration.verify(document, case_index.discover())
+        except ValueError as error:
+            return report_error(str(error), 'config')
+        result = {'file': str(path), 'locked_at': document.get('locked_at')} | result
+        lines = [ui.ok(f'{len(document["cases"])} locked cases unchanged since {document.get("locked_at")}')
+                 if result['ok'] else ui.bad(f'locked cases changed since {document.get("locked_at")}')]
+        lines += [ui.bad(f"{c['case']} ({c['role']}): {', '.join(c['fields'])} changed") for c in result['changed']]
+        lines += [ui.bad(f'{c}: gone') for c in result['missing']]
+        lines += [ui.info(f'{c}: not locked') for c in result['unlocked']]
+        emit(args, result, '\n'.join(lines))
+        return EXIT['ok'] if result['ok'] else EXIT['config']
+    found = selected(parser, args, False)
+    ids = {c.id for c in found}
+    unknown = sorted(set(args.claim) - ids)
+    if unknown:
+        parser.error(f'--claim names cases that are not selected: {", ".join(unknown)}')
+    cap = runner.limits()['max_n']
+    for name, value in (('n', args.n), ('guard-n', args.guard_n)):
+        if not 1 <= value <= cap:
+            parser.error(f'--{name} must be between 1 and {cap} (limits in {config.FILENAME})')
+    previous = None
+    if path.exists():
+        if not args.reason:
+            parser.error(f'{path} is locked already; changing it needs a written reason: --reason TEXT')
+        try:
+            previous = preregistration.read(path)
+        except ValueError as error:
+            parser.error(str(error))
+    hosts = sorted({h for c in found for h in c.hosts})
+    models = inventory.models()
+    plan = {'claim_n': args.n, 'guard_n': args.guard_n, 'correction': args.correction, 'hosts': hosts,
+            'models': {h: models[h] for h in hosts if h in models}}
+    document = preregistration.build(found, set(args.claim), plan, args.note, previous, args.reason)
+    preregistration.write(path, document)
+    claims = sorted(c for c, e in document['cases'].items() if e['role'] == 'claim')
+    emit(args, {'ok': True, 'file': str(path)} | document,
+         ui.ok(f"locked {ui.count(len(found), 'case')} in {path}: {len(claims)} claim, "
+               f"{len(found) - len(claims)} guard; n {args.n} per side for claims, {args.guard_n} for guards, "
+               f"{args.correction} correction"))
+    return EXIT['ok']
+
+
 def command_status(parser, args):
     """Report the journey state and the next command; never spends quota."""
     found = status.read(config.active())
@@ -1585,7 +1650,7 @@ def main(argv=None):
     handlers = {'init': command_init, 'doctor': command_doctor, 'list': command_list,
                 'check': command_check, 'check-case': command_check_case, 'new-case': command_new_case, 'runs': command_runs,
                 'report': command_report, 'regrade': command_regrade, 'hosts': command_hosts, 'schema': command_schema,
-                'trend': command_trend, 'status': command_status}
+                'trend': command_trend, 'status': command_status, 'preregister': command_preregister}
     if args.command in handlers:
         return handlers[args.command](parser, args)
     if args.command == 'run':

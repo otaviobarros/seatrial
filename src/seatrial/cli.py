@@ -27,6 +27,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -34,7 +35,7 @@ import tempfile
 from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, report, runner, setup, stats, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
-from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS
+from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS, reads_instructions
 from seatrial.workspace import NONE, WORKTREE
 
 # Exit codes. Agents and CI can branch on them.
@@ -1236,9 +1237,11 @@ def command_init(parser, args):
     if not run:
         steps = ['  seatrial doctor', '  seatrial check-case']
         if plan['command']:
-            if not plan['cases']:
-                steps.append('  seatrial new-case   # a case from real work, where the setup should matter')
-            steps.append(f"  {plan['command']}")
+            if not plan['cases']:  # Name the new cases: without --case, the example smoke case runs too.
+                steps += ['  seatrial new-case   # a case from real work, where the setup should matter',
+                          f"  {plan['command']} --case ID   # each case of your own"]
+            else:
+                steps.append(f"  {plan['command']}")
         print('\n' + '\n'.join([ui.style('Next:', 'bold'), *steps,
                                  '  seatrial check      # after each change: did it help?']))
         # --baseline asked for trials; none ran, so say so in the exit code. seatrial.toml is written.
@@ -1292,6 +1295,12 @@ def baseline_plan(result, probe=True):
                           'then run init again with --force')
         return plan
     hosts = [h for h in result['hosts'] if not probe or answers(h)]
+    listening = reached_hosts(result, hosts)
+    if hosts and not listening:
+        plan['reason'] = (f"no host here reads the instruction files arm current mounts "
+                          f"({', '.join(result['files'])}), so its arms would run the same setup")
+        return plan
+    hosts = listening
     try:
         cases = case_index.discover()
         chosen = [c for c in case_index.select(cases, hosts=hosts, holdout=False)
@@ -1336,8 +1345,35 @@ def baseline_plan(result, probe=True):
     if refused:
         plan['reason'] = f'compare refuses it: {refused}'
         return plan
+    unset = unset_variables(result['mcp'])
+    if unset:  # The dry run does not check these; the runner stops on them before the first trial.
+        plan['reason'] = (f"MCP servers in {result['mcp']} read {', '.join(unset)}, which is not set here; set "
+                          'it, then run the command')
+        return plan
     plan['ready'] = True
     return plan
+
+
+def reached_hosts(result, hosts):
+    """The hosts whose trials differ between the baseline arms. Skills and an MCP file reach every host;
+    instruction files alone reach only the hosts that read one of them, as in `seatrial check`."""
+    if result['inventory']['skills'] or result['mcp']:
+        return list(hosts)
+    adapters = registry.available()
+    mounted = [rel for rel in result['files'] if rel in result['inventory']['instructions']]
+    return [h for h in hosts if any(reads_instructions(adapters[h], rel) for rel in mounted)]
+
+
+def unset_variables(mcp):
+    """Variables that arm current's MCP servers read and this environment does not set, sorted."""
+    if not mcp:
+        return []
+    try:
+        servers = arm_mcp.read(config.current().arms[setup.BASELINE[1]])[0]
+    except ValueError:  # compare_refuses reports an unreadable file.
+        return []
+    return sorted({name for server in servers.values() for name in arm_mcp.references(server)
+                   if name not in os.environ})
 
 
 def answers(host):

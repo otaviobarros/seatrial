@@ -707,6 +707,71 @@ class InitBaselineTests(unittest.TestCase):
         self.assertEqual((plan['ready'], plan['trials']), (False, 120))
         self.assertIn('above max_runs = 100', plan['reason'])
 
+    def test_an_instruction_file_a_case_fixture_holds_stays_out_of_arm_current(self):
+        root = git_project(self.tmp / 'fixture-agents', {'AGENTS.md': '# Rules\n', 'CLAUDE.md': '# Claude\n'})
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        (root / 'evals/cases/agent/agent-real-001/fixture/AGENTS.md').write_text('# The fixture project\n')
+        result = self.init(root, '--yes', '--host', 'claude', '--force', '--no-example')
+        self.assertEqual(result['files'], ['CLAUDE.md'])
+        self.assertIn('arm current leaves out AGENTS.md', result['note'])
+        self.assertNotIn('arm files', self.doctor(root))
+
+    def test_an_mcp_file_seatrial_cannot_attach_stays_out(self):
+        root = git_project(self.tmp / 'http-mcp', {'AGENTS.md': '# Rules\n', '.mcp.json': json.dumps(
+            {'mcpServers': {'remote': {'type': 'http', 'url': 'https://example.com/mcp'}}})})
+        result = self.init(root, '--yes', '--host', 'claude')
+        self.assertEqual((result['mcp'], result['setup']), (None, 'instructions'))
+        self.assertIn('arm current leaves out .mcp.json', result['note'])
+        self.assertNotIn('mcp', config.load(root / config.FILENAME).arms['current'])
+
+    def test_hosts_that_read_no_mounted_file_leave_the_plan(self):
+        root = git_project(self.tmp / 'claude-md', {'CLAUDE.md': '# Rules\n'})
+        self.init(root, '--yes')
+        self.real_case(root)
+        case = root / 'evals/cases/agent/agent-real-001/case.toml'
+        case.write_text(case.read_text() + 'hosts = ["claude", "codex"]\n' if 'hosts' not in case.read_text()
+                        else case.read_text())
+        with mock.patch.object(cli, 'answers', return_value=True):
+            plan = self.init(root, '--yes', '--force', '--no-example')['baseline']
+        self.assertNotIn('codex', plan['hosts'])  # Codex reads no CLAUDE.md: its two arms would be the same.
+        with mock.patch.object(cli, 'answers', return_value=True):
+            plan = self.init(root, '--yes', '--force', '--no-example', '--host', 'codex')['baseline']
+        self.assertFalse(plan['ready'])
+        self.assertIn('no host here reads the instruction files', plan['reason'])
+
+    def test_an_empty_skills_folder_is_no_setup(self):
+        root = git_project(self.tmp / 'empty-skills', {'README.md': '# x\n'})
+        (root / 'skills').mkdir()
+        result = self.init(root, '--yes', '--skills', 'skills', '--host', 'claude')
+        self.assertEqual(result['setup'], 'none')
+        self.assertFalse(result['baseline']['ready'])
+
+    def test_gitignored_and_uncommitted_setup_get_notes(self):
+        root = git_project(self.tmp / 'local', {'AGENTS.md': '# Rules\n', '.gitignore': 'AGENTS.override.md\n'})
+        (root / 'AGENTS.override.md').write_text('# Mine\n')
+        (root / 'AGENTS.md').write_text('# Rules, edited\n')
+        result = self.init(root, '--yes', '--host', 'codex')
+        self.assertEqual(result['files'], ['AGENTS.md'])
+        self.assertIn('arm current leaves out AGENTS.override.md: Git ignores it', result['note'])
+        self.assertIn('leaves out uncommitted changes to AGENTS.md', result['note'])
+
+    def test_an_unreadable_case_leaves_no_seatrial_toml(self):
+        root = git_project(self.tmp / 'broken', {'AGENTS.md': '# Rules\n'})
+        (root / 'evals/cases/agent/agent-bad-001').mkdir(parents=True)
+        (root / 'evals/cases/agent/agent-bad-001/case.toml').write_text('id = "agent-bad-001"\n')
+        code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--json')
+        self.assertNotEqual(code, 0)
+        self.assertFalse((root / config.FILENAME).exists())
+
+    def test_a_project_model_that_raises_is_ignored(self):
+        from seatrial import inventory
+        adapter = mock.Mock()
+        adapter.project_model.side_effect = RuntimeError('broken adapter')
+        self.assertIsNone(inventory._project_model(adapter, self.tmp))
+        adapter.project_model.side_effect, adapter.project_model.return_value = None, 3
+        self.assertIsNone(inventory._project_model(adapter, self.tmp))
+
     def test_a_host_adapter_that_raises_counts_as_not_answering(self):
         with mock.patch.object(cli.registry, 'get') as get:
             get.return_value.version.side_effect = RuntimeError('broken adapter')

@@ -173,7 +173,16 @@ def _doc(raw, source, cfg):
 def project_models(cfg=None):
     """{host: model or None}: the model each enabled host's own project settings choose."""
     cfg = cfg or config.current()
-    return {a.name: a.project_model(cfg.root) for a in adapters(cfg)}
+    return {a.name: _project_model(a, cfg.root) for a in adapters(cfg)}
+
+
+def _project_model(adapter, root):
+    """adapter.project_model(root) as a non-empty string, or None. A third-party adapter's error stops nothing."""
+    try:
+        value = adapter.project_model(root)
+    except Exception:
+        return None
+    return value if isinstance(value, str) and value else None
 
 
 def snapshot(cfg=None, every_host=False):

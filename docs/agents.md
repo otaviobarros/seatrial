@@ -285,14 +285,19 @@ seatrial check-case --case my-skill-001 --json
   on the model reported a cost; Codex reports none). `command` runs exactly
   that plan. Ask the user before you run it, and say the trial count and cost.
   When `ready` is false, relay `reason`: no case of the project's own yet (the
-  example case does not count), equal arms, a host CLI missing, or a check the
-  compare would fail before its first trial, such as more trials than
-  `[limits] max_runs`. `command`, when set, is the compare to run once fixed.
+  example case does not count), equal arms, a host CLI missing, no host that
+  reads the mounted instruction files, or a check the compare would fail before
+  its first trial, such as more trials than `[limits] max_runs` or an MCP
+  variable that is not set. `command`, when set, is the compare to run once
+  fixed; when `cases` is empty, add `--case ID` for each case of the project's
+  own, or the example case runs too.
 
 `note` is a string, or `null`, that says what the user must still add or fix,
 such as a host that reads none of `files`, instruction files that `HEAD` does
-not have yet (commit them before the baseline), or an MCP server that reads a
-variable `[run] pass_env` does not list. Relay it. If the user has skills that
+not have yet (commit them before the baseline), uncommitted changes the baseline
+leaves out, files that `current` leaves out (a case fixture holds them, Git
+ignores them, or seatrial cannot attach the MCP file), or an MCP server that
+reads a variable `[run] pass_env` does not list. Relay it. If the user has skills that
 `init` did not find, run `init --skills PATH --force`. The example case is
 `<skill>-smoke-001`, or `agent-smoke-001` in the group `agent` when the project
 has no skills; it passes when the agent answers and changes no file.

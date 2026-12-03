@@ -134,30 +134,38 @@ def init(root, skills=None, layout=None, namespace=None, cases='evals/cases', ho
                          cases, hosts)
     # Activate the file before writing it: the inventory leaves out evaluation inputs, which it names.
     cfg = config.activate(config.from_dict(tomllib.loads(text), root, target))
-    found = inventory.snapshot(cfg, every_host=True)  # A file no enabled host reads gets a note.
-    current, notes = current_arm(cfg, found, fixture_docs(cfg, found['docs'], example))
+    # Read the cases before writing anything: an unreadable case stops init without leaving a seatrial.toml.
+    existing = case_index.discover(cfg.cases)
+    names = skill_names(cfg) if skills else []
+    if skills:
+        example_id = f'{names[0]}-smoke-001' if names and case_index.ID.match(f'{names[0]}-smoke-001') else None
+    else:
+        example_id = f'{SMOKE_GROUP}-smoke-001'
+    found = inventory.snapshot(cfg, every_host=True)  # deaf_hosts notes an enabled host that reads none of them.
+    blocked = fixture_files(existing.values(), found['instructions'] + found['docs'],
+                            example and example_id is not None)
+    current, notes = current_arm(cfg, found, blocked)
     from seatrial import check
     target.write_text(text + models_comment(found) + arms_text(current, found, check.looks(cfg.limits['max_n'])))
     written = [str(target)]
     cfg = config.activate(config.load(target))
-    notes.append(head_problem(cfg, current.get('files')))
-    notes += deaf_hosts(hosts, found['instructions'])
+    mounted = [rel for rel in current.get('files') or () if rel in found['instructions']]
+    problem = head_problem(cfg, current.get('files'))
+    notes.append(problem or uncommitted_note(cfg, current))
+    notes += deaf_hosts(hosts, mounted)
     cfg.cases.mkdir(parents=True, exist_ok=True)
-    names = skill_names(cfg) if skills else []
     if skills:
-        example_id = f'{names[0]}-smoke-001' if names else None
-        if (example and names and case_index.ID.match(example_id)
-                and example_id not in case_index.discover(cfg.cases)):
+        if example and example_id and example_id not in existing:
             written += new_case(cfg, names[0], example_id, example=True)
-    else:
-        example_id = f'{SMOKE_GROUP}-smoke-001'
-        if (example and example_id not in case_index.discover(cfg.cases)
-                and not (cfg.cases / SMOKE_GROUP / example_id).exists()):
-            written += setup_case(cfg, example_id)
-    kind = 'skills' if skills else 'instructions' if current.get('files') else 'mcp' if current.get('mcp') else 'none'
+    elif (example and example_id not in existing
+            and not (cfg.cases / SMOKE_GROUP / example_id).exists()):
+        written += setup_case(cfg, example_id)
+    kind = ('skills' if found['skills'] else 'instructions' if current.get('files')
+            else 'mcp' if current.get('mcp') else 'none')
     if kind == 'none':
-        notes.append('no agent setup found (no skills, instruction files, or .mcp.json), so arms current and '
-                     'no-setup are the same; add AGENTS.md or another setup file and run init again with --force')
+        notes.append('no agent setup found that a trial can mount (skills, instruction files, or an MCP file), so '
+                     'arms current and no-setup are the same; add AGENTS.md or another setup file and run init '
+                     'again with --force')
     # The example case, written now or by an earlier init: a smoke case grades no setup, so the baseline skips it.
     example_case = example_id if example_id and any(cfg.cases.glob(f'*/{example_id}/case.toml')) else None
     return {'config': str(target), 'setup': kind, 'skills': str(cfg.skills), 'layout': cfg.layout if skills else 'skills',
@@ -185,22 +193,32 @@ def check_hosts(hosts, available):
         raise config.ConfigError(f'unknown hosts {unknown}; registered: {available}')
 
 
-def fixture_docs(cfg, docs, example):
-    """Linked docs that a case fixture holds, sorted: a trial cannot hold both, and the fixture's copy
-    belongs to the project the case builds. With example, the example case init writes counts too."""
+def fixture_files(cases, files, example):
+    """Instruction files and docs that a case fixture holds, sorted: a trial cannot hold both, and the
+    fixture's copy belongs to the project the case builds. With example, the example case init writes
+    counts too."""
     from seatrial import arms
+    found = {rel for case in cases for rel in arms.fixture_conflicts(case, files)}
+    return sorted(found | ({rel for rel in files if rel in EXAMPLE_FIXTURE} if example else set()))
+
+
+def ignored(cfg, files):
+    """The files Git ignores, sorted: HEAD never holds them, so an arm on HEAD cannot mount them."""
+    if not files:
+        return []
     try:
-        cases = list(case_index.discover(cfg.cases).values())
-    except (ValueError, OSError):  # check-case and doctor report unreadable cases.
-        cases = []
-    found = {rel for case in cases for rel in arms.fixture_conflicts(case, docs)}
-    return sorted(found | ({rel for rel in docs if rel in EXAMPLE_FIXTURE} if example else set()))
+        done = subprocess.run(['git', '-C', str(cfg.root), 'check-ignore', '--', *files],
+                              capture_output=True, text=True)
+    except OSError:
+        return []
+    return sorted(line for line in done.stdout.splitlines() if line) if done.returncode == 0 else []
 
 
 def current_arm(cfg, found, blocked=()):
     """(arm current as {field: value}, notes) from the inventory: everything a trial can mount.
 
-    blocked are linked docs that case fixtures hold; the arm leaves them out."""
+    blocked are instruction files and docs that case fixtures hold; the arm leaves them out, as it
+    leaves out files Git ignores when it mounts HEAD, and an MCP file seatrial cannot attach."""
     notes = []
     try:
         workspace.git('rev-parse', '--show-toplevel', cwd=cfg.root)
@@ -212,22 +230,29 @@ def current_arm(cfg, found, blocked=()):
     arm = {'revision': revision}
     if not found['skills']:
         arm['skills'] = False
-    files = found['instructions'] + [rel for rel in found['docs'] if rel not in blocked]
+    files = [rel for rel in found['instructions'] + found['docs'] if rel not in blocked]
+    local = ignored(cfg, files) if revision == 'HEAD' else []
+    files = [rel for rel in files if rel not in local]
     if files:
         arm['files'] = files
     if blocked:
-        notes.append(f'arm current leaves out {", ".join(blocked)}: the instruction files point to '
-                     f'{"it" if len(blocked) == 1 else "them"}, but case fixtures hold their own copy')
+        notes.append(f'arm current leaves out {", ".join(blocked)}: case fixtures hold their own copy, and a '
+                     'trial cannot hold both')
+    if local:
+        notes.append(f'arm current leaves out {", ".join(local)}: Git ignores '
+                     f'{"it" if len(local) == 1 else "them"}, so HEAD never holds {"it" if len(local) == 1 else "them"}')
     if found['mcp']:
-        arm['mcp'] = found['mcp'][0]
+        mcp = found['mcp'][0]
         from seatrial import arm_mcp
         try:
-            servers = arm_mcp.read({'revision': 'WORKTREE', 'mcp': arm['mcp']})[0]
+            servers = arm_mcp.read({'revision': 'WORKTREE', 'mcp': mcp})[0]
+        except ValueError as error:  # Mounting it would make every compare of arm current fail.
+            notes.append(f'arm current leaves out {mcp}, which seatrial cannot attach: {error}')
+        else:
+            arm['mcp'] = mcp
             missing = arm_mcp.unlisted(servers, arm_mcp.pass_patterns())
-            notes += [f'MCP server {server} in {arm["mcp"]} reads {", ".join(names)}; list them under [run] '
+            notes += [f'MCP server {server} in {mcp} reads {", ".join(names)}; list them under [run] '
                       'pass_env before the baseline' for server, names in missing.items()]
-        except ValueError as error:
-            notes.append(f'{arm["mcp"]}: {error}')
     if len(found['docs']) >= inventory.MAX_DOCS:  # linked_docs stops at MAX_DOCS, so it cannot tell 50 from more.
         notes.append(f'the instruction files point to {inventory.MAX_DOCS} docs or more; arm current mounts '
                      f'the first {inventory.MAX_DOCS} found')
@@ -243,14 +268,18 @@ def arms_text(current, found, looks):
             return '[' + ', '.join(toml_string(v) for v in item) + ']'
         return toml_string(item)
     lines = ['', '# The baseline: the agent setup init found (current) against no setup at all (no-setup).',
-             f'# Grade it: {baseline_command(looks)}',
+             f'# Grade it: {baseline_command(looks)} --case ID',
+             '# Name each case of your own with --case: the example smoke case passes either way.',
              '# After that, `seatrial check` compares each change against your base branch.',
              '', f'[arms.{BASELINE[0]}]', '# No skills, instruction files, docs, or MCP servers.',
              'revision = "NONE"', '', f'[arms.{BASELINE[1]}]']
-    docs = len(current.get('files') or ()) - len(found['instructions'])  # The docs the arm mounts.
+    mounted = current.get('files') or ()
+    instructions = [rel for rel in mounted if rel in found['instructions']]
+    docs = sum(1 for rel in mounted if rel in found['docs'])  # The docs the arm mounts.
+    listed = ([f'Instruction files: {", ".join(instructions)}.'] if instructions else []) + \
+        ([f'Docs they point to: {docs}.'] if docs else [])
     found_in = {'skills': f'# Skills: {", ".join(found["skills"])}.' if found['skills'] else None,
-                'files': (f'# Instruction files: {", ".join(found["instructions"])}.' if found['instructions'] else '')
-                + (f' Docs they point to: {docs}.' if docs else '')}
+                'files': '# ' + ' '.join(listed) if listed else None}
     lines += [line for line in found_in.values() if line]
     lines += [f'{key} = {value(item)}' for key, item in current.items()]
     return '\n'.join(lines) + '\n'
@@ -278,6 +307,32 @@ def head_problem(cfg, files):
     except ValueError as error:
         return f'arm current mounts HEAD: {error}; commit the setup before the baseline'
     return None
+
+
+def uncommitted_note(cfg, current):
+    """A note when arm current mounts HEAD but the setup init listed has uncommitted changes, else None:
+    the baseline would grade the committed setup, not the one in the working tree."""
+    if current.get('revision') != 'HEAD':
+        return None
+    paths = list(current.get('files') or ())
+    if current.get('skills', True) is not False and cfg.skills != cfg.root:
+        paths.append(relative(cfg.skills, cfg.root))
+    if current.get('mcp'):
+        paths.append(current['mcp'])
+    if not paths:
+        return None
+    try:
+        changed = workspace.git('diff', '--name-only', '--relative', 'HEAD', '--', *paths, cwd=cfg.root).splitlines()
+        added = workspace.git('ls-files', '--others', '--exclude-standard', '--', *paths, cwd=cfg.root).splitlines()
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    dirty = sorted({p for p in changed + added if p and not workspace._skipped(Path(p))
+                    and not inventory.is_evaluation_input(p)})
+    if not dirty:
+        return None
+    shown = ', '.join(dirty[:5]) + (f' and {len(dirty) - 5} more' if len(dirty) > 5 else '')
+    return (f'arm current mounts HEAD, so the baseline leaves out uncommitted changes to {shown}; '
+            'commit them to grade them')
 
 
 def deaf_hosts(hosts, files):

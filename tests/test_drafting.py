@@ -1,4 +1,5 @@
 """new-case --from-commit: cases drafted from a real commit, checked with no model calls."""
+import ast
 import contextlib
 import io
 import json
@@ -161,6 +162,8 @@ class DraftTests(ProjectCase, unittest.TestCase):
         self.assertIn('quotes', brief.leak('Write def subtract_numbers(first, second): in calc.', tests, diff))
         self.assertIn('test_calc.py', brief.leak('Make test_calc.py pass.', tests, diff))
         self.assertIn('empty', brief.leak('  ', tests, diff))
+        docs = '+++ b/README.md\n+Subtract the second number from the first with sub().\n' + diff
+        self.assertIsNone(brief.leak('Subtract the second number from the first with sub().', tests, docs))
 
     def test_the_host_gets_one_retry_then_the_draft_falls_back(self):
         self.seed()
@@ -184,6 +187,70 @@ class DraftTests(ProjectCase, unittest.TestCase):
             drafted = drafting.draft(self.cfg, 'HEAD', 'agent', host='claude')
         self.assertIsNone(drafted['request_by'])
         self.assertIn('host CLI unavailable', drafted['warnings'][0])
+        with mock.patch.object(brief, 'ask', side_effect=OSError(7, 'Argument list too long')):
+            drafted = drafting.draft(self.cfg, 'HEAD', 'agent', 'agent-sub-002', host='claude')
+        self.assertIn('Argument list too long', drafted['warnings'][0])
+
+    def test_binary_files_odd_paths_and_subjects_still_draft_a_loadable_case(self):
+        self.commit({'calc.py': CALC}, 'feat: calc')
+        self.commit({'calc.py': CALC_SUB, 'tests/test_café.py': TEST, 'tests/data/logo.png': '\x89PNG\x00'},
+                    'fix: read \\x escapes in sub() input, for callers that pass them')
+        (self.root / 'tests/data/logo.png').write_bytes(b'\x89PNG\r\n\x1a\n\xff\x00')
+        git(self.root, 'commit', '--quiet', '--amend', '--no-edit', '--all')
+        drafted = drafting.draft(self.cfg, 'HEAD', 'agent')
+        self.assertEqual(drafted['tests'], ['tests/data/logo.png', 'tests/test_café.py'])
+        module = ast.parse(Path(drafted['written'][1]).read_text())
+        self.assertIn('Read \\x escapes', ast.get_docstring(module))
+
+    def test_tests_named_with_any_file_name_are_hidden_and_run(self):
+        self.commit({'calc.py': CALC}, 'feat: calc')
+        self.commit({'calc.py': CALC_SUB, 'app/tests.py': TEST}, 'feat: add sub() to calc for callers')
+        drafted = drafting.draft(self.cfg, 'HEAD', 'agent', tests=['app/tests.py'],
+                                 command='python3 -m unittest app/tests.py')
+        self.assertEqual(drafted['tests'], ['app/tests.py'])
+        with self.assertRaisesRegex(ValueError, 'cannot tell how to run app/tests.py'):
+            drafting.draft(self.cfg, 'HEAD', 'agent', 'agent-sub-002', tests=['app/tests.py'])
+
+    def test_support_files_beside_the_tests_are_not_test_names(self):
+        tests = ['tests/test_calc.py', 'tests/__init__.py', 'tests/fixtures/config.json']
+        self.assertIsNone(brief.leak('Export sub from calc/__init__.py; read the default from the config.',
+                                     tests, ''))
+        self.assertIn('test_calc', brief.leak('Run tests/test_calc to check.', tests, ''))
+
+    def test_the_names_ignore_the_users_git_configuration(self):
+        sha = self.seed()
+        parent = git(self.root, 'rev-parse', 'HEAD^')
+        home = Path(self._tmp.name) / 'home'
+        home.mkdir()
+        (home / '.gitconfig').write_text('[grep]\n\tlineNumber = true\n[color]\n\tui = always\n')
+        with mock.patch.dict(os.environ, {'HOME': str(home)}):
+            diff = brief.source_diff(self.root, parent, sha, ['calc.py'])
+            self.assertEqual(brief.interface_names(self.root, parent, sha, ['tests/test_calc.py'], diff), ['sub'])
+
+    def test_the_snapshot_keeps_every_tracked_file_and_grading_writes_inside_its_copy(self):
+        (self.root / 'link').symlink_to('/nonexistent/target')
+        self.commit({'calc.py': CALC, '.gitattributes': 'calc.py export-ignore\n'}, 'feat: calc')
+        self.commit({'calc.py': CALC_SUB, 'tests/test_calc.py': TEST}, 'feat: add sub')
+        with tempfile.TemporaryDirectory() as folder:
+            project, outside = Path(folder) / 'p', Path(folder) / 'outside'
+            checks.repo_snapshot(project, 'HEAD^')
+            self.assertEqual((project / 'calc.py').read_text(), CALC)
+            self.assertTrue((project / 'link').is_symlink())
+            outside.mkdir()
+            (project / 'tests').symlink_to(outside)
+            passed, _ = checks.commit_tests(project, 'HEAD', ['tests/test_calc.py'],
+                                            'python3 -m unittest tests/test_calc.py')
+            self.assertFalse(passed)
+            self.assertEqual(list(outside.iterdir()), [])
+
+    def test_a_shallow_clone_says_how_to_fetch_the_history(self):
+        self.seed()
+        clone = Path(self._tmp.name) / 'clone'
+        git(self.root, 'clone', '--quiet', '--depth', '1', f'file://{self.root}', str(clone))
+        from seatrial import config
+        cfg = config.activate(config.load(clone / config.FILENAME))
+        with self.assertRaisesRegex(ValueError, 'shallow clone'):
+            drafting.draft(cfg, 'HEAD', 'agent')
 
     def test_cli_drafts_the_request_with_a_host(self):
         self.seed()

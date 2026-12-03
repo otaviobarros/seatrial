@@ -6,6 +6,7 @@ changed grade the trial: grading places them, as they are at the commit, in a co
 project and runs them. solve() applies the commit itself, so `seatrial check-case` shows that
 the tests fail on the parent and pass on the real change before any model call.
 """
+import os
 from pathlib import PurePosixPath
 import re
 import shlex
@@ -63,7 +64,8 @@ def test_command(top, sha, tests):
         runner = 'python3 -m pytest -q' if pytest else 'python3 -m unittest'
         return f'{prefix}{runner} {shlex.join(files)}'
     if files and all(f.endswith('.go') for f in files):
-        folders = sorted({'./' + str(PurePosixPath(f).parent).removeprefix('.') for f in files})
+        parents = {str(PurePosixPath(f).parent) for f in files}
+        folders = sorted('./' if p == '.' else './' + p for p in parents)  # ./.tools stays ./.tools.
         return 'go test ' + shlex.join(folders)
     return None
 
@@ -83,25 +85,30 @@ def draft(cfg, revision, group, case_id=None, command=None, tests=None, host=Non
     sha = checks.commit_sha(top, revision)
     parents = checks.git(top, 'rev-list', '--parents', '-n', '1', sha).split()[1:]
     if not parents:
+        if checks.git(top, 'rev-parse', '--is-shallow-repository') == 'true':
+            raise ValueError(f'{revision} has no parent in this shallow clone; fetch the full history '
+                             '(git fetch --unshallow, or fetch-depth: 0 in actions/checkout)')
         raise ValueError(f'{revision} is the first commit; it has no parent to start from')
     setup_path = checks.setup_filter()
-    status = checks.git(top, 'diff', '--name-status', '--no-renames', parents[0], sha).splitlines()
-    changed = {line.split('\t', 1)[1]: line.split('\t', 1)[0] for line in status if '\t' in line}
+    # NUL-separated, so Git does not quote paths with non-ASCII or special characters.
+    fields = checks.git(top, 'diff', '--name-status', '-z', '--no-renames', parents[0], sha).split('\0')
+    changed = dict(zip(fields[1::2], fields[0::2]))
     if tests:
         missing = [t for t in tests if changed.get(t) not in ('A', 'M')]
         if missing:
             raise ValueError(f'{", ".join(missing)}: not added or changed by {sha[:12]}')
     else:
         tests = sorted(p for p, kind in changed.items() if kind in ('A', 'M') and test_paths(p) and not setup_path(p))
-    if not any(is_test(t) for t in tests):
-        raise ValueError(f'{sha[:12]} adds or changes no test files, so nothing can grade the change; pick a '
-                         'commit with tests, or name them with --tests')
-    source = [p for p in changed if not test_paths(p) and not setup_path(p)]
+        if not any(is_test(t) for t in tests):
+            raise ValueError(f'{sha[:12]} adds or changes no test files, so nothing can grade the change; pick a '
+                             'commit with tests, or name them with --tests')
+    hidden = set(tests)  # Named tests count as tests whatever their file names.
+    source = [p for p in changed if p not in hidden and not test_paths(p) and not setup_path(p)]
     if not source:
         raise ValueError(f'{sha[:12]} changes only tests or setup files, so the agent would have nothing to do')
     command = command or test_command(top, sha, tests)
     if not command:
-        raise ValueError('cannot tell how to run ' + ', '.join(t for t in tests if is_test(t)) +
+        raise ValueError('cannot tell how to run ' + ', '.join([t for t in tests if is_test(t)] or tests) +
                          '; pass --test-command')
     message = checks.git(top, 'log', '-1', '--format=%B', sha)
     asked = request(message)
@@ -116,7 +123,8 @@ def draft(cfg, revision, group, case_id=None, command=None, tests=None, host=Non
         raise ValueError('a case id looks like name-001')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', group) or group.startswith('..'):
         raise ValueError('a skill name uses letters, digits, hyphens, underscores, and dots')
-    if case_id in existing:
+    directory = cfg.cases / group / case_id
+    if case_id in existing or os.path.lexists(directory):  # Before the host spends a session on the request.
         raise ValueError(f'case {case_id} already exists')
     written_by = brief.write(top, parents[0], sha, asked, tests, source, host, model)
     warnings = list(written_by['warnings'])
@@ -131,11 +139,10 @@ def draft(cfg, revision, group, case_id=None, command=None, tests=None, host=Non
     text = SNAPSHOT_TOML.format(id=toml_string(case_id), skill=toml_string(group),
                                 summary=toml_string(f'Redo {sha[:7]}: {subject}'[:200]))
     tomllib.loads(text)
-    directory = cfg.cases / group / case_id
     directory.mkdir(parents=True)
     (directory / 'case.toml').write_text(text)
-    (directory / 'case.py').write_text(SNAPSHOT_PY.format(
-        short=sha[:7], subject=subject.replace('"""', "'''"), commit=repr(sha),
+    (directory / 'case.py').write_text(SNAPSHOT_PY.format(  # The subject goes into a docstring: escape \x, \N.
+        short=sha[:7], subject=subject.replace('\\', '\\\\').replace('"""', "'''"), commit=repr(sha),
         tests='[\n' + ''.join(f'    {t!r},\n' for t in tests) + ']', command=repr(command),
         origin=origin, names=', '.join(written_by['names']) or 'none found',
         request=_literal(written_by['request'] + '\n\nMake this change in the repository. Do not commit.')))

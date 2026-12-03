@@ -359,7 +359,11 @@ The drafted case works as follows:
    fail on the parent and pass on the real change. It makes no model calls.
 
 The snapshot leaves out what the arms mount: the skills folder, instruction files
-such as `AGENTS.md`, MCP files, and `.agents`. It also leaves out the cases, the
+such as `AGENTS.md` at the root, every path an arm lists in `files`, MCP files, and
+`.agents`. Instruction files in subfolders, such as `pkg/AGENTS.md`, stay as they
+are at the parent, the same in every arm, since the project's code and tests may
+read them. To measure them, list them in an arm's `files`; the snapshot then
+leaves them out, and only that arm gets them. It also leaves out the cases, the
 run state, and `seatrial.toml`. A trial then gets its setup only from its arm, so
 `compare` measures the setup and not the copy that the commit's parent carried.
 
@@ -388,8 +392,10 @@ answer out of the request:
 - Names. seatrial lists the identifiers and flags that the tests use, that the
   change adds, and that the parent lacks. The host must name them; a request that
   leaves one out gets a warning, since a correct change could then fail.
-- Leak check. A request that quotes a changed line of 30 or more characters, or
-  names a hidden test file, is refused. The host gets one retry with the reason.
+- Leak check. A request that quotes a changed line of code of 30 or more
+  characters, or names a hidden test file, is refused. Lines of documentation
+  files, such as the README, the changelog, and `docs/`, are not checked: they
+  describe the behavior, which the request should do too. The host gets one retry with the reason.
   After a second refusal, or when the host fails, the request is the commit
   message followed by the names, with a warning.
 

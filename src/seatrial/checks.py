@@ -341,17 +341,18 @@ def repo_snapshot(project, revision):
     """Build the project as the repository at revision, without setup paths, in one commit.
 
     Return the repository paths left out. A trial then gets the setup only from its arm."""
-    import tarfile
     top = repository()
     sha = commit_sha(top, revision)
     setup = setup_filter()
     init_repo(project)
-    archive = subprocess.Popen(['git', '-C', str(top), 'archive', '--format=tar', sha],
-                               stdout=subprocess.PIPE, env=git_environment(os.environ))
-    with archive.stdout, tarfile.open(fileobj=archive.stdout, mode='r|') as tar:
-        tar.extractall(project, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
-    if archive.wait():
-        raise ValueError(f'git archive {sha[:12]} failed')
+    # Check out every tracked file through a private index. git archive would leave out export-ignore
+    # paths and rewrite export-subst files, and extracting its tar refuses links to absolute paths.
+    env = git_environment(os.environ)
+    with tempfile.TemporaryDirectory(prefix='seatrial-index-') as folder:
+        env['GIT_INDEX_FILE'] = str(Path(folder) / 'index')
+        for args in (['read-tree', sha], ['checkout-index', '--all', f'--prefix={project}{os.sep}']):
+            subprocess.run(['git', '-c', 'index.sparse=false', '-c', 'core.sparseCheckout=false', '-C', str(top),
+                            *args], check=True, capture_output=True, env=env)
     left_out = []
     for path in sorted(project.rglob('*'), reverse=True):  # Children before their folders.
         rel = path.relative_to(project).as_posix()
@@ -397,8 +398,7 @@ def commit_tests(project, commit, tests, command, timeout=600):
         for rel in tests:
             data = subprocess.run(['git', '-C', str(top), 'cat-file', 'blob', f'{sha}:{rel}'], check=True,
                                   capture_output=True).stdout
-            (copy / rel).parent.mkdir(parents=True, exist_ok=True)
-            (copy / rel).write_bytes(data)
+            _place(copy, rel, data)
         scratch = Path(folder) / 'scratch'
         scratch.mkdir()
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1',
@@ -417,6 +417,22 @@ def commit_tests(project, commit, tests, command, timeout=600):
     if not tail and lines:
         tail = [lines[-1][-300:]]
     return False, f'exit {result.returncode}: ' + ' | '.join(t.strip() for t in tail if t.strip())
+
+
+def _place(copy, rel, data):
+    """Write data at rel inside copy. Whatever the trial left on the way is replaced: a link the agent
+    made is removed, never followed, so grading cannot write outside the copy."""
+    parts = PurePosixPath(rel).parts
+    for depth in range(1, len(parts) + 1):
+        path, last = copy.joinpath(*parts[:depth]), depth == len(parts)
+        if path.is_symlink() or (path.exists() and (last or not path.is_dir())):
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        if not last:
+            path.mkdir(exist_ok=True)
+    copy.joinpath(*parts).write_bytes(data)
 
 
 def git_preserved(evidence):

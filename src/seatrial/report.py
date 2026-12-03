@@ -711,7 +711,7 @@ def markdown(summary, notes=True):
                      + (['', '**How to read the verdicts**', ''] + readings if readings else []))
 
 
-FORMATS = ('table', 'markdown', 'comment')
+FORMATS = ('table', 'markdown', 'comment', 'badge', 'html')
 # Verdicts in the order the comment report counts and lists them; `none` is a single-revision run.
 VERDICT_ORDER = ('regressed', 'inconclusive', 'non-inferior', 'improved', 'none')
 ATTENTION = ('regressed', 'inconclusive')
@@ -788,8 +788,10 @@ def comment(summary):
 
 
 def render(summary, fmt):
-    """The summary in one text format: table, markdown, or comment."""
-    return {'markdown': markdown, 'comment': comment}.get(fmt, terminal)(summary)
+    """The summary in one text format: table, markdown, comment, badge (shields.io endpoint JSON), or html."""
+    from seatrial import share
+    return {'markdown': markdown, 'comment': comment, 'badge': share.badge_json,
+            'html': share.html}.get(fmt, terminal)(summary)
 
 
 def terminal(summary):

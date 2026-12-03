@@ -74,9 +74,11 @@ def slug(subject, sha):
     return text if text and text[0].isalpha() else f'commit-{sha[:7]}'
 
 
-def draft(cfg, revision, group, case_id=None, command=None, tests=None):
-    """Write a snapshot case for the commit; return {case, skill, written, commit, tests, command, warnings}."""
-    from seatrial import cases as case_index, setup
+def draft(cfg, revision, group, case_id=None, command=None, tests=None, host=None, model=None):
+    """Write a snapshot case for the commit; return {case, skill, written, commit, tests, command, request, warnings}.
+
+    host writes the request from the commit's message, diff, and tests (see brief.py); None uses the message."""
+    from seatrial import brief, cases as case_index, setup
     top = checks.repository()
     sha = checks.commit_sha(top, revision)
     parents = checks.git(top, 'rev-list', '--parents', '-n', '1', sha).split()[1:]
@@ -116,14 +118,16 @@ def draft(cfg, revision, group, case_id=None, command=None, tests=None):
         raise ValueError('a skill name uses letters, digits, hyphens, underscores, and dots')
     if case_id in existing:
         raise ValueError(f'case {case_id} already exists')
-    warnings = []
-    if len(asked) < SHORT:
+    written_by = brief.write(top, parents[0], sha, asked, tests, source, host, model)
+    warnings = list(written_by['warnings'])
+    if written_by['by'] is None and len(asked) < SHORT:
         warnings.append(f'the commit message is short ({asked!r}); write a fuller request in case.py')
     if len(parents) > 1:
         warnings.append('a merge commit: the case starts from its first parent')
-    named = [t for t in tests if PurePosixPath(t).stem in asked]
-    if named:
+    named = [t for t in tests if PurePosixPath(t).stem in written_by['request']]
+    if named and written_by['by'] is None:
         warnings.append(f'the request names the hidden tests ({", ".join(named)}); reword it in case.py')
+    origin = f'written by {written_by["by"]} from the commit' if written_by['by'] else 'the commit message'
     text = SNAPSHOT_TOML.format(id=toml_string(case_id), skill=toml_string(group),
                                 summary=toml_string(f'Redo {sha[:7]}: {subject}'[:200]))
     tomllib.loads(text)
@@ -133,10 +137,12 @@ def draft(cfg, revision, group, case_id=None, command=None, tests=None):
     (directory / 'case.py').write_text(SNAPSHOT_PY.format(
         short=sha[:7], subject=subject.replace('"""', "'''"), commit=repr(sha),
         tests='[\n' + ''.join(f'    {t!r},\n' for t in tests) + ']', command=repr(command),
-        request=_literal(asked + '\n\nMake this change in the repository. Do not commit.')))
+        origin=origin, names=', '.join(written_by['names']) or 'none found',
+        request=_literal(written_by['request'] + '\n\nMake this change in the repository. Do not commit.')))
     written = [str(directory / 'case.toml'), str(directory / 'case.py')]
     return {'case': case_id, 'skill': group, 'written': written, 'commit': sha, 'parent': parents[0],
-            'tests': tests, 'command': command, 'request': asked, 'warnings': warnings,
+            'tests': tests, 'command': command, 'request': written_by['request'], 'request_by': written_by['by'],
+            'names': written_by['names'], 'warnings': warnings,
             'known_skill': group in setup.skill_names(cfg) or group == setup.SMOKE_GROUP}
 
 

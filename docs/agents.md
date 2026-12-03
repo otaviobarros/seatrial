@@ -274,10 +274,14 @@ seatrial new-case --from-commit REV --json
 seatrial check-case --case CASE_ID --json
 ```
 
-The JSON gives `case`, `commit`, `parent`, `tests`, `command`, `request`, and
-`warnings`. Report each warning. Before a trial, rewrite `REQUEST` in `case.py`
-when it does not name the interface the tests call. On exit 2, the commit has no
-test files, changes only tests, or needs `--test-command`.
+It runs one or two sessions of the first configured host to write the request;
+pass `--draft-host HOST` to choose it, or `--no-model` to use the commit message.
+The JSON gives `case`, `commit`, `parent`, `tests`, `command`, `request`,
+`request_by` (`host/model`, or null when the commit message was used), `names`
+(what the tests rely on), and `warnings`. Report each warning. Before a trial,
+check that `REQUEST` in `case.py` names every entry of `names` and does not
+describe the implementation. On exit 2, the commit has no test files, changes
+only tests, or needs `--test-command`.
 
 `init` refuses to replace an existing `seatrial.toml` without `--force`.
 

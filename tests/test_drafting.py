@@ -3,10 +3,12 @@ import contextlib
 import io
 import json
 import tempfile
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from seatrial import casecheck, cases, checks, cli, drafting
+from seatrial import brief, casecheck, cases, checks, cli, drafting
 from seatrial.checks import git
 from tests.support import ProjectCase
 
@@ -134,12 +136,67 @@ class DraftTests(ProjectCase, unittest.TestCase):
         self.seed()
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = cli.main(['--config', str(self.cfg.file), 'new-case', '--from-commit', 'HEAD', '--json'])
+            code = cli.main(['--config', str(self.cfg.file), 'new-case', '--from-commit', 'HEAD', '--no-model', '--json'])
         self.assertEqual(code, cli.EXIT['ok'])
         data = json.loads(out.getvalue())
         self.assertEqual((data['skill'], data['tests']), ('agent', ['tests/test_calc.py']))
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             cli.main(['--config', str(self.cfg.file), 'new-case', '--skill', 'demo', '--id', 'demo-001', '--tests', 'tests/test_calc.py'])
+
+
+    def test_the_names_are_what_the_tests_use_that_the_change_adds(self):
+        sha = self.seed()
+        parent = git(self.root, 'rev-parse', 'HEAD^')
+        diff = brief.source_diff(self.root, parent, sha, ['calc.py'])
+        self.assertEqual(brief.interface_names(self.root, parent, sha, ['tests/test_calc.py'], diff), ['sub'])
+        drafted = drafting.draft(self.cfg, 'HEAD', 'agent')
+        self.assertEqual(drafted['names'], ['sub'])
+        self.assertTrue(drafted['request'].endswith('The change must provide: sub.'))
+        self.assertIsNone(drafted['request_by'])
+
+    def test_a_request_that_gives_the_answer_away_is_refused(self):
+        diff = '+++ b/calc.py\n+def subtract_numbers(first, second):\n+    return first - second\n'
+        tests = ['tests/test_calc.py']
+        self.assertIsNone(brief.leak('Add subtract_numbers(first, second) to calc.', tests, diff))
+        self.assertIn('quotes', brief.leak('Write def subtract_numbers(first, second): in calc.', tests, diff))
+        self.assertIn('test_calc.py', brief.leak('Make test_calc.py pass.', tests, diff))
+        self.assertIn('empty', brief.leak('  ', tests, diff))
+
+    def test_the_host_gets_one_retry_then_the_draft_falls_back(self):
+        self.seed()
+        replies = iter([('Make tests/test_calc.py pass.', 'm'), ('Add sub(a, b) to calc; it returns a - b.', 'm')])
+        with mock.patch.object(brief, 'ask', side_effect=lambda *a, **k: next(replies)) as ask:
+            drafted = drafting.draft(self.cfg, 'HEAD', 'agent', host='claude')
+        self.assertEqual(drafted['request'], 'Add sub(a, b) to calc; it returns a - b.')
+        self.assertEqual(drafted['request_by'], 'claude/m')
+        self.assertIn('refused: it names the hidden test file', ask.call_args_list[1].args[1])
+        self.assertIn('def sub(a, b)', ask.call_args_list[0].args[1])  # The diff is in the prompt.
+        self.assertIn('written by claude/m', Path(drafted['written'][1]).read_text())
+        with mock.patch.object(brief, 'ask', return_value=('Make test_calc.py pass.', 'm')):
+            drafted = drafting.draft(self.cfg, 'HEAD', 'agent', 'agent-sub-002', host='claude')
+        self.assertIsNone(drafted['request_by'])
+        self.assertIn('gave the answer away', drafted['warnings'][0])
+        self.assertTrue(drafted['request'].startswith('Add sub() to calc'))
+
+    def test_a_host_that_fails_leaves_the_commit_message(self):
+        self.seed()
+        with mock.patch.object(brief, 'ask', side_effect=ValueError('host CLI unavailable: claude')):
+            drafted = drafting.draft(self.cfg, 'HEAD', 'agent', host='claude')
+        self.assertIsNone(drafted['request_by'])
+        self.assertIn('host CLI unavailable', drafted['warnings'][0])
+
+    def test_cli_drafts_the_request_with_a_host(self):
+        self.seed()
+        fake = Path(__file__).resolve().parent / 'fake-host'
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {'PATH': f'{fake}{os.pathsep}{os.environ["PATH"]}'}), \
+                contextlib.redirect_stdout(out):
+            code = cli.main(['--config', str(self.cfg.file), 'new-case', '--from-commit', 'HEAD',
+                             '--draft-host', 'claude', '--json'])
+        self.assertEqual(code, cli.EXIT['ok'])
+        data = json.loads(out.getvalue())
+        self.assertEqual((data['request'], data['request_by'].split('/')[0]), ('A sample project.', 'claude'))
+        self.assertIn('leaves out sub', data['warnings'][0])
 
 
 if __name__ == '__main__':

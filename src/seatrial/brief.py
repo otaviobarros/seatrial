@@ -1,0 +1,181 @@
+"""Write the brief: the request of a case drafted from a commit, from the commit's message, diff, and tests.
+
+A host CLI writes the request, as a developer would ask for the change: what to build and the
+names the hidden tests rely on, without the implementation. Two guards keep the answer out:
+
+  names       the identifiers and flags the hidden tests use that the commit's source change adds and
+              the parent does not have; the model must name them, or a correct change could fail
+  leak check  a request that quotes a line of the change or names a hidden test file is refused; the
+              model gets one retry with the reason, then the draft falls back to the commit message
+              and the names, with a warning
+"""
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import tempfile
+import threading
+
+from seatrial import checks
+from seatrial import hosts as registry
+from seatrial.ports import Trial
+from seatrial.process import launch
+
+TOKEN = re.compile(r'(?<![\w-])--?[A-Za-z][\w-]*|\b[A-Za-z_][A-Za-z0-9_]{2,}\b')
+MAX_NAMES = 25
+MAX_DIFF, MAX_TESTS = 40_000, 20_000
+QUOTE = 30  # A changed line at least this long, found in the request, is a quote of the change.
+MAX_REQUEST = 4000
+TIMEOUT = 300
+
+PROMPT = '''You write a task for a coding agent. The agent works in this repository as it was before the
+change below. It never sees the change or the tests below; the tests grade its work afterwards.
+
+Write the request a developer would send: what to build or fix, and why, in plain prose of at
+most 200 words. Name every function, class, module, command, flag, file, and output format that
+the tests rely on, so that a correct change passes them. Do not explain how to implement it, do
+not quote code from the change, and do not mention the tests, their file names, or that anything
+will be graded. Do not run commands or edit files. Reply with the request only.
+
+Commit message:
+{message}
+
+Names the tests use that the change adds:
+{names}
+
+Files the change adds:
+{added}
+
+The tests:
+{tests}
+
+The change, without tests:
+{diff}
+'''
+
+RETRY = '''
+
+Your previous request was refused: {reason}. Write it again without that.'''
+
+
+def _text(top, sha, rel):
+    try:
+        return checks.git(top, 'show', f'{sha}:{rel}')
+    except subprocess.CalledProcessError:
+        return ''
+
+
+def source_diff(top, parent, sha, paths):
+    """The diff of the source paths, the hidden tests left out."""
+    if not paths:
+        return ''
+    return subprocess.run(['git', '-C', str(top), 'diff', '--no-ext-diff', '--no-textconv', '--no-renames',
+                           parent, sha, '--', *(':(literal)' + p for p in paths)],
+                          check=True, capture_output=True, text=True, errors='replace').stdout
+
+
+def added_lines(diff):
+    return [line[1:] for line in diff.splitlines() if line.startswith('+') and not line.startswith('+++')]
+
+
+def interface_names(top, parent, sha, tests, diff):
+    """Identifiers and flags the tests use that the change adds and the parent lacks, in test order."""
+    test_tokens = list(dict.fromkeys(t for rel in tests for t in TOKEN.findall(_text(top, sha, rel))))
+    added = set(TOKEN.findall('\n'.join(added_lines(diff))))
+    candidates = [t for t in test_tokens if t in added]
+    if not candidates:
+        return []
+    with tempfile.NamedTemporaryFile('w', suffix='.txt') as patterns:
+        patterns.write('\n'.join(candidates) + '\n')
+        patterns.flush()
+        found = subprocess.run(['git', '-C', str(top), 'grep', '--no-color', '-h', '-o', '-w', '-F',
+                                '-f', patterns.name, parent, '--'], capture_output=True, text=True,
+                               errors='replace').stdout
+    present = set(found.split())
+    return [t for t in candidates if t not in present][:MAX_NAMES]
+
+
+def leak(text, tests, diff):
+    """Why the request gives the answer away, or None."""
+    if not text.strip():
+        return 'it was empty'
+    if len(text) > MAX_REQUEST:
+        return f'it was longer than {MAX_REQUEST} characters'
+    lowered = text.lower()
+    for rel in tests:
+        name = PurePosixPath(rel)
+        if name.name.lower() in lowered or (len(name.stem) > 5 and name.stem.lower() in lowered):
+            return f'it names the hidden test file {name.name}'
+    for line in added_lines(diff):
+        line = line.strip()
+        if len(line) >= QUOTE and line in text:
+            return f'it quotes the change: {line[:80]}'
+    return None
+
+
+def fallback(message, names):
+    """The request without a model: the commit message and the names the tests rely on."""
+    if not names:
+        return message
+    return f'{message}\n\nThe change must provide: {", ".join(names)}.'
+
+
+def ask(host_name, prompt, model=None, timeout=TIMEOUT):
+    """The final message of one host session in an empty project, or ValueError."""
+    host = registry.get(host_name)
+    if not host.supports_no_plugin:
+        raise ValueError(f'{host_name} cannot run without a plugin')
+    if host.version() is None:
+        raise ValueError(f'host CLI unavailable: {host_name}')
+    with tempfile.TemporaryDirectory(prefix='seatrial-draft-') as folder:
+        directory = Path(folder) / 'session'
+        project = directory / 'project'
+        directory.mkdir()
+        checks.init_repo(project)
+        checks.git(project, 'commit', '--quiet', '--allow-empty', '-m', 'Empty')
+        trial = Trial(directory, project, None, prompt, model or registry.model(host_name), 'low', timeout)
+        try:
+            host.prepare(trial)
+            process = launch(host.command(trial), project, host.environment(trial, os.environ),
+                             trial.trace, trial.stderr, timeout)
+            evidence = host.collect(trial)
+        finally:
+            host.release(trial, threading.Lock())
+        stderr = trial.stderr.read_text(errors='replace')[-300:] if trial.stderr.exists() else ''
+        status = host.classify(process, evidence, stderr)
+    if status != 'completed':
+        detail = '; '.join(evidence['errors'][-1:]) or stderr.strip() or 'no detail'
+        raise ValueError(f'{host_name} session ended {status}: {detail[:300]}')
+    return (evidence['final_message'] or '').strip(), evidence.get('model') or trial.model
+
+
+def write(top, parent, sha, message, tests, source, host=None, model=None):
+    """{request, names, by, warnings}: the request a host wrote, or the fallback when host is None or fails."""
+    diff = source_diff(top, parent, sha, source)
+    names = interface_names(top, parent, sha, tests, diff)
+    if host is None:
+        return {'request': fallback(message, names), 'names': names, 'by': None, 'warnings': []}
+    added = [p for p in source if not _text(top, parent, p) and _text(top, sha, p)]
+    shown = ''.join(f'--- {rel}\n{_text(top, sha, rel)}\n' for rel in tests)
+    prompt = PROMPT.format(message=message, names=', '.join(names) or '(none found)',
+                           added=', '.join(added) or '(none)', tests=_cut(shown, MAX_TESTS),
+                           diff=_cut(diff, MAX_DIFF))
+    reason = None
+    for attempt in range(2):
+        try:
+            text, used = ask(host, prompt + (RETRY.format(reason=reason) if reason else ''), model)
+        except ValueError as error:
+            return {'request': fallback(message, names), 'names': names, 'by': None,
+                    'warnings': [f'{error}; the request is the commit message']}
+        reason = leak(text, tests, diff)
+        if reason is None:
+            missing = [n for n in names if n not in text]
+            warnings = [f'the request leaves out {", ".join(missing)}, which the tests use'] if missing else []
+            return {'request': text, 'names': names, 'by': f'{host}/{used}', 'warnings': warnings}
+    return {'request': fallback(message, names), 'names': names, 'by': None,
+            'warnings': [f'{host} wrote a request twice that gave the answer away ({reason}); the request is the '
+                         'commit message']}
+
+
+def _cut(text, limit):
+    return text if len(text) <= limit else text[:limit] + f'\n[... {len(text) - limit} more characters]'

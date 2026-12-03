@@ -152,6 +152,8 @@ from seatrial.checks import apply_commit, commit_tests, git_preserved, repo_snap
 COMMIT = {commit}
 TESTS = {tests}
 TEST_COMMAND = {command}
+# The request: {origin}. Names the tests rely on: {names}.
+# Read it before a trial: it must say what to build, but not how.
 REQUEST = {request}
 
 

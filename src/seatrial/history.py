@@ -7,6 +7,7 @@ directory, while it is retained, holds the trials.
 """
 import datetime
 import json
+import math
 from pathlib import Path
 
 from seatrial import arms as named, config, stats
@@ -84,6 +85,31 @@ def append(found):
     with target.open('a', encoding='utf-8') as handle:
         handle.write(''.join(json.dumps(row, sort_keys=True) + '\n' for row in found))
     return target
+
+
+def typical_cost(host, model):
+    """The median host-reported cost of one trial of `model` on `host` in past runs of any project in this
+    state directory, or None without such runs. Each row holds its arm's median; this is their median."""
+    target = path()
+    if not target.is_file():
+        return None
+    found = []
+    for line in target.read_text(encoding='utf-8').splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):  # An edited or damaged line, such as a bare list: skip it, as read() does.
+            continue
+        cost = row.get('cost_usd_median')
+        if (row.get('host') == host and row.get('model') == model and isinstance(cost, (int, float))
+                and not isinstance(cost, bool) and math.isfinite(cost)):
+            found.append(cost)
+    found.sort()
+    if not found:
+        return None
+    middle = len(found) // 2
+    return found[middle] if len(found) % 2 else (found[middle - 1] + found[middle]) / 2
 
 
 def parse_since(value):

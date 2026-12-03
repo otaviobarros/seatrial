@@ -7,6 +7,9 @@ no code change.
 seatrial new-case --skill plan-change --id plan-scope-001
 ```
 
+To draft a case from one of your own commits instead, see
+[draft a case from a real commit](#draft-a-case-from-a-real-commit).
+
 ```text
 <cases>/plan-change/plan-scope-001/
   case.toml     metadata
@@ -333,6 +336,88 @@ does not count as a Git change, but staging does, and so does hiding a change wi
 Code's Bash sandbox on Linux creates them empty in every trial, before the agent
 runs a command.
 
+## Draft a case from a real commit
+
+A fixture is a small, made-up project. To grade a setup on your own code, draft
+a case from a commit that added or changed tests:
+
+```sh
+seatrial new-case --from-commit 3f2c1ab
+seatrial check-case --case agent-add-retry-limit-001
+```
+
+The drafted case works as follows:
+
+1. `build()` makes the project: your repository at the commit's parent, as a new
+   repository with one commit. The agent sees neither the commit nor its history.
+2. A model writes the agent's request from the commit message, the diff, and the
+   tests; see [the request](#the-request). The agent never sees the commit.
+3. `grade()` copies the project, places the commit's test files in the copy as
+   they are at the commit, and runs them. The `tests-pass` assertion passes when
+   the test command exits 0.
+4. `solve()` applies the commit itself, so `check-case` proves that the tests
+   fail on the parent and pass on the real change. It makes no model calls.
+
+The snapshot leaves out what the arms mount: the skills folder, instruction files
+such as `AGENTS.md` at the root, every path an arm lists in `files`, MCP files, and
+`.agents`. Instruction files in subfolders, such as `pkg/AGENTS.md`, stay as they
+are at the parent, the same in every arm, since the project's code and tests may
+read them. To measure them, list them in an arm's `files`; the snapshot then
+leaves them out, and only that arm gets them. It also leaves out the cases, the
+run state, and `seatrial.toml`. A trial then gets its setup only from its arm, so
+`compare` measures the setup and not the copy that the commit's parent carried.
+
+| Flag | Default |
+|---|---|
+| `--skill S` | `agent`, the group for cases that grade the whole setup |
+| `--id NAME-001` | the group and the first words of the commit subject |
+| `--tests PATH` | every test file that the commit added or changed; repeatable |
+| `--draft-host HOST` | the first host in `[cases] hosts`, on its configured model |
+| `--no-model` | off; when set, the request is the commit message and the names, with no model call |
+| `--test-command CMD` | `python3 -m pytest -q FILES` when the repository configures pytest, else `python3 -m unittest FILES`, with `PYTHONPATH=src` for a `src/` layout; `go test` for Go |
+
+The command refuses a commit that changes no test file, a commit that changes
+only tests or setup files, and a root commit. For any other language, pass
+`--test-command`.
+
+### The request
+
+A commit message is written for reviewers, not as a task, and a diff is the
+answer. So `new-case` runs one session of the draft host with the message, the
+diff without the tests, and the tests, and asks for the request a developer
+would send: what to build and why, naming every function, flag, file, and
+output the tests rely on, and not how to implement it. Two guards keep the
+answer out of the request:
+
+- Names. seatrial lists the identifiers and flags that the tests use, that the
+  change adds, and that the parent lacks. The host must name them; a request that
+  leaves one out gets a warning, since a correct change could then fail.
+- Leak check. A request that quotes a changed line of code of 30 or more
+  characters, or names a hidden test file, is refused. Lines of documentation
+  files, such as the README, the changelog, and `docs/`, are not checked: they
+  describe the behavior, which the request should do too. The host gets one retry with the reason.
+  After a second refusal, or when the host fails, the request is the commit
+  message followed by the names, with a warning.
+
+The draft costs one or two host sessions and no trials. `case.py` records who
+wrote the request and the names above `REQUEST`.
+
+Before you run a trial, read the case:
+
+- `REQUEST`: it must say what to build, not how. Edit it freely: the case's
+  identity hashes `case.py`, so an edit starts a new trend series.
+- `TEST_COMMAND`: it runs in a shell on the grading machine, with that machine's
+  `PATH`. Install the project's dependencies first, in CI before `seatrial`, or
+  point the command at the project's interpreter, such as `.venv/bin/python`.
+
+`check-case` shows both problems: `untouched` fails when the tests already pass on
+the parent, and `reference` fails when they cannot pass on the commit, for
+example after an import error.
+
+The case reads the commit from your repository's history in every trial, so
+check out the full history in CI (`fetch-depth: 0` in `actions/checkout`).
+Submodules and Git LFS files are not in the snapshot.
+
 ## Grading helpers
 
 Import from `seatrial.checks`:
@@ -352,6 +437,10 @@ Import from `seatrial.checks`:
 | `report_matches(evidence, pattern)` | Search the final message |
 | `run`, `clone` | Run the project's checks in a copy, so grading never changes the candidate |
 | `line_counts(project, base)` | Lines added and removed since the base commit |
+| `repo_snapshot(project, rev)` | Build the project as this repository at `rev`, in one new commit, without the setup the arms mount |
+| `commit_tests(project, commit, tests, command)` | Run `command` in a copy of the project with `tests` as they are at `commit` |
+| `apply_commit(project, commit)` | Apply a commit's change to a snapshot of its parent, for `solve()` |
+| `git_preserved(evidence)` | No Git or plugin change; any source file may change |
 
 Put project-specific helpers in a folder named in `[cases] python_path`, and list
 the files in `[cases] identity_files`.

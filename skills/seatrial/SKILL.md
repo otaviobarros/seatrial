@@ -35,6 +35,9 @@ Report the `error` text and stop; a retry with the same arguments fails the same
 1. No `seatrial.toml` in the project root: run `seatrial init --yes --json`. Add
    `--skills PATH` and `--host claude|codex` when detection picks the wrong folder
    or host. `init` keeps an existing `seatrial.toml` unless the user asks for `--force`.
+   Report `inventory` (the setup found) and `note`. When `baseline.ready` is true,
+   give the user `baseline.trials` and `baseline.cost_usd` and ask before running
+   `baseline.command`; otherwise relay `baseline.reason`.
 2. Run `seatrial doctor --json`. On exit 3, report each check whose `level` is
    `fail` and stop. Report each `warn` check with the result.
 

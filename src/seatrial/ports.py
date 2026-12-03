@@ -197,6 +197,11 @@ class HostAdapter:
     # without "/" matches the file name in any folder. `doctor` warns when an arm's `files` match none.
     instruction_files = ()
 
+    def project_model(self, root):
+        """The model a project's own settings choose for this CLI, such as a `model` key in a settings
+        file committed under root, or None. `init` reports it; trials run the configured model."""
+        return None
+
     def version(self):
         raise NotImplementedError
 

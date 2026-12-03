@@ -272,27 +272,60 @@ seatrial new-case --skill my-skill --id my-skill-001 --summary "Asks before dele
 seatrial check-case --case my-skill-001 --json
 ```
 
+To grade a setup on the repository's own code, draft a case from a commit that
+added tests, then check it:
+
+```sh
+seatrial new-case --from-commit REV --json
+seatrial check-case --case CASE_ID --json
+```
+
+It runs one or two sessions of the first configured host to write the request;
+pass `--draft-host HOST` to choose it, or `--no-model` to use the commit message.
+The JSON gives `case`, `commit`, `parent`, `tests`, `command`, `request`,
+`request_by` (`host/model`, or null when the commit message was used), `names`
+(what the tests rely on), and `warnings`. Report each warning. Before a trial,
+check that `REQUEST` in `case.py` names every entry of `names` and does not
+describe the implementation. On exit 2, the commit has no test files, changes
+only tests, or needs `--test-command`.
+
 `init` refuses to replace an existing `seatrial.toml` without `--force`.
 
-Read `setup` in the JSON to learn what `init` wrote:
+`init --json` never runs trials. Read the JSON to learn what it wrote:
 
-- `skills`: it found `<name>/SKILL.md`. `skills_found` lists them; `arms` is empty.
-- `instructions`: no skills, but instruction files that a host reads, listed in
-  `files`. `arms` is `["current", "edited"]`: `current` mounts the files from
-  `HEAD`, `edited` from the working tree, and both set `skills = false`. Edit a
-  file, then run `seatrial compare --base current --head edited --json`.
-- `none`: no skills and no instruction files. Both arms set `skills = false` and
-  differ in nothing yet. Add `files`, `mcp`, or `model` to each arm before a compare.
+- `inventory`: the agent setup it found. `skills`, `instructions` (files a
+  registered host reads), `docs` (files the instruction files point to with a
+  Markdown link or an `@path` import), `mcp`, `models` (what trials run), and
+  `project_models` (what the project's own host settings choose, or `null`).
+- `arms` is `["no-setup", "current"]`. `current` mounts the inventory from
+  `HEAD` (`WORKTREE` outside a Git checkout); `no-setup` mounts nothing.
+  `files` and `mcp` repeat what `current` mounts.
+- `setup` names what `current` holds: `skills`, `instructions`, `mcp`, or
+  `none` (both arms are the same; add a setup file and run `init --force`).
+- `baseline`: the compare that grades the setup. When `ready` is true, it lists
+  `cases`, `hosts`, `models`, `looks`, `trials` (the most the sequential compare
+  runs), and `cost_usd` (an estimate from past runs, or `null` when no past run
+  on the model reported a cost; Codex reports none). `command` runs exactly
+  that plan. Ask the user before you run it, and say the trial count and cost.
+  When `ready` is false, relay `reason`: no case of the project's own yet (the
+  example case does not count), equal arms, a host CLI missing, no host that
+  reads the mounted instruction files, or a check the compare would fail before
+  its first trial, such as more trials than `[limits] max_runs` or an MCP
+  variable that is not set. `command`, when set, is the compare to run once
+  fixed; when `cases` is empty, add `--case ID` for each case of the project's
+  own, or the example case runs too.
 
 `note` is a string, or `null`, that says what the user must still add or fix,
-such as a host that reads none of `files`, or instruction files that `HEAD` does
-not have yet (commit them before a compare). Relay it. If the user has skills
-that `init` did not find, run `init --skills PATH --force`. `init --yes` picks
-`instructions` or `none`; only the terminal prompt offers `mcp` (arms
-`current` and `edited` with commented `mcp` lines) and `model` (arms `current`
-and `upgraded`, each with a `model` table). The example case is
-`agent-smoke-001` in the group `agent`; it passes when the agent answers and
-changes no file.
+such as a host that reads none of `files`, instruction files that `HEAD` does
+not have yet (commit them before the baseline), uncommitted changes the baseline
+leaves out, files that `current` leaves out (a case fixture holds them, Git
+ignores them, or seatrial cannot attach the MCP file), or an MCP server that
+reads a variable `[run] pass_env` does not list. Relay it. If the user has skills that
+`init` did not find, run `init --skills PATH --force`. The example case is
+`<skill>-smoke-001`, or `agent-smoke-001` in the group `agent` when the project
+has no skills; it passes when the agent answers and changes no file.
+`init --baseline` grades the baseline in the same command and cannot take `--json`;
+it exits 3 when the baseline cannot run yet, after writing `seatrial.toml`.
 
 To start from an example project instead, run `seatrial init --example NAME --json`
 in an empty folder. `NAME` is `instructions`, `mcp`, `model-upgrade`, or `skill`;

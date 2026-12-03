@@ -21,6 +21,7 @@ import secrets
 import shlex
 import shutil
 import subprocess
+import tomllib
 
 from seatrial import ui
 from seatrial.ports import HostAdapter, doctor_check, mcp_servers, new_evidence, user_files
@@ -42,6 +43,13 @@ class Codex(HostAdapter):
     supports_mcp = True
     instruction_files = ('AGENTS.md', 'AGENTS.override.md')
     pass_env = ('OPENAI_*', 'AZURE_OPENAI_*')
+
+    def project_model(self, root):
+        try:
+            value = tomllib.loads((Path(root) / '.codex/config.toml').read_text()).get('model')
+        except (OSError, ValueError):
+            return None
+        return value if isinstance(value, str) and value else None
 
     def version(self):
         try:

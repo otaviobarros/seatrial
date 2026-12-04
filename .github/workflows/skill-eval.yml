@@ -3,6 +3,10 @@ name: Skill eval
 # Compares skills/seatrial on a pull request with the target branch, on the
 # cheapest model, and only when the skill, its cases, or this setup changed.
 # seatrial's own --changed selection skips the run (exit 5) for anything else.
+#
+# The trials spend money, so each run waits for a reviewer of the skill-eval
+# environment to approve it. A new push cancels the waiting run, so approve the
+# latest one once the pull request is ready.
 
 on:
   pull_request:
@@ -19,10 +23,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  evaluate:
-    name: Evaluate the seatrial skill
+  approve:
+    name: Approve the skill eval
     # Fork pull requests get no secrets, so native trials could not sign in.
     if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    # A job that calls a reusable workflow cannot name an environment, so this job holds the gate.
+    environment: skill-eval
+    permissions: {}
+    steps:
+      - run: echo "Approved; the skill eval starts."
+
+  evaluate:
+    name: Evaluate the seatrial skill
+    needs: approve
     uses: ./.github/workflows/seatrial.yml
     permissions:
       contents: read

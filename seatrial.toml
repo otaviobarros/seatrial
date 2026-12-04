@@ -23,6 +23,10 @@ n = 3
 jobs = 4
 timeout = 300
 
+[limits]
+# The CI guard runs every seatrial case at 5 per side when the skill changes: 11 cases x 2 arms x 5.
+max_runs = 110
+
 [hosts]
 # The cheapest model; the workflow passes the same with --model.
 models = { claude = "claude-haiku-5-5" }

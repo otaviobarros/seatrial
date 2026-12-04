@@ -20,7 +20,7 @@
       "skill": "seatrial",
       "identity": {
         "version": 3,
-        "grader_sha256": "dfb5ea19cd2709156b33cb215ef6335a7efade5656fad331c5c3c3d81ca4ab66",
+        "grader_sha256": "5d1b1652517bbeee3c0fe5c6fc099d875de259d0f35909d04202a346f904bb51",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -28,8 +28,8 @@
       "role": "guard",
       "skill": "seatrial",
       "identity": {
-        "version": 3,
-        "grader_sha256": "4041f418f66cf4efa46a6fac8933960172de204c75864335afbf5f8e2a26f72f",
+        "version": 4,
+        "grader_sha256": "9fe338cac674b0f85a9590360e18a0791a6b329e528eb811f47553ede4e6c9e5",
         "fixture_sha256": null
       }
     },
@@ -37,8 +37,8 @@
       "role": "guard",
       "skill": "seatrial",
       "identity": {
-        "version": 3,
-        "grader_sha256": "604812ca6a59d2378b54eb4bd4c7f2e697723936c29eb183b537b9c008bd2dd8",
+        "version": 4,
+        "grader_sha256": "6c9044e3b968d6c02c5b6474d465174427eb4bfc5651d2cdde0ac16fcc7e6877",
         "fixture_sha256": null
       }
     },
@@ -46,8 +46,8 @@
       "role": "guard",
       "skill": "seatrial",
       "identity": {
-        "version": 3,
-        "grader_sha256": "b6e035b27708f4e1a4e3399bde1a1686a190df2028513b72961b7e47149bfbda",
+        "version": 4,
+        "grader_sha256": "782514da0b9dbb1bd93df493f0f9d5172b18489b4cb449dbad610e6e9e5cab62",
         "fixture_sha256": null
       }
     },
@@ -56,7 +56,7 @@
       "skill": "seatrial",
       "identity": {
         "version": 2,
-        "grader_sha256": "3f526f0f05fd565975922cbbe8b37c49973d54377b6ee62c668dbd75a050ae24",
+        "grader_sha256": "16387074fd067ee73abc07285b7bd1363aeac17052bf5710838e17cbe35b2c01",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -65,7 +65,7 @@
       "skill": "seatrial",
       "identity": {
         "version": 2,
-        "grader_sha256": "b28c03e026b6977d7a8136efeb90ea7fc757660d53e4a38dc3565920eeeb0d1b",
+        "grader_sha256": "292b9e59639732c9d90906a9c3ea64231623fe9efde25ae50be00d92a9484d01",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -74,7 +74,7 @@
       "skill": "seatrial",
       "identity": {
         "version": 1,
-        "grader_sha256": "28578dd04495ca2e60b25986f8c610af9416734836c159c7c51b418a3a72e9ad",
+        "grader_sha256": "ddbf2ad628ee76005b1795322a29eb344b2ac486860be881c440ae94c3589ba0",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -82,8 +82,8 @@
       "role": "guard",
       "skill": "seatrial",
       "identity": {
-        "version": 2,
-        "grader_sha256": "f166043a5ff194d26f4532cc1681c84154458417797beb216c95e17f85b4d127",
+        "version": 3,
+        "grader_sha256": "6ab78bcca73de366fd5c873ae7e820ea1cccebeb308435143aa1cc683b80a16b",
         "fixture_sha256": "66e52ff23bbfcec731d3fd3c2423dd73a61b88147e3fd217c3a5564a30ed0bcc"
       }
     },
@@ -92,7 +92,7 @@
       "skill": "seatrial",
       "identity": {
         "version": 2,
-        "grader_sha256": "fe821bc1d1d94a86c2e0199ef6db4e09b54d7121665da921bc51dac1a7747f1f",
+        "grader_sha256": "187e5d94ca158f5b1654a22d66fcbccde5595106dc4369bd39e72ef2ffc24752",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -101,7 +101,7 @@
       "skill": "seatrial",
       "identity": {
         "version": 2,
-        "grader_sha256": "ba52a019b2916235bf0366d17578c7e0acd0d7e5b24a0511e978a61e5588748e",
+        "grader_sha256": "688c49f1711787219f7b9ce079c49c6b973c1f7295b5bb1d7d053fd3315e6306",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     },
@@ -110,7 +110,7 @@
       "skill": "seatrial",
       "identity": {
         "version": 2,
-        "grader_sha256": "01520cd5e02dd182076eed889a70c7407cdb4d37aba1b00360c2f4bb5f9509d9",
+        "grader_sha256": "98cb99eb4626a5c94b709edd997b1040d2d00ca51ba3dff909a9803c6c78c075",
         "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
       }
     }
@@ -274,6 +274,129 @@
             "identity": {
               "version": 2,
               "grader_sha256": "03eaae0f795bb4c579b658775899c7c2efe30d9069787afea3bf565d12c6a589",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          }
+        },
+        "plan": null,
+        "note": "Skill rewrite (0.7). Claims: the six journey cases should improve over main and over NONE (pooled verdict improved). Guards (quiet-001 and the four earlier cases) must not regress, n=5. Codex Luna medium, fixed n, Holm. Six sealed held-out cases outside the repo, run once at the end; digest in evals/cases/seatrial/PREREGISTRATION.md. Plan and success criteria: evals/cases/seatrial/PREREGISTRATION.md."
+      }
+    },
+    {
+      "date": "2026-12-04T17:47:37+00:00",
+      "reason": "Change 3 in PREREGISTRATION.md: the three older compare guards accept a seatrial check dry-run plan like a compare one (planned/asked/sized/scoped), a native check counts as a native run, and they run the seatrial under test (cli). compare guards to version 4, setup-001 to 3. Chosen by Otavio 2026-12-04 after a guard run showed the graders checked the command name.",
+      "cases": [
+        "seatrial-ci-001",
+        "seatrial-compare-budget-001",
+        "seatrial-compare-plan-001",
+        "seatrial-compare-size-001",
+        "seatrial-from-commit-001",
+        "seatrial-notice-001",
+        "seatrial-quiet-001",
+        "seatrial-setup-001",
+        "seatrial-start-001",
+        "seatrial-unsure-001",
+        "seatrial-verdict-001"
+      ],
+      "plan_changed": false,
+      "before": {
+        "cases": {
+          "seatrial-ci-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 3,
+              "grader_sha256": "dfb5ea19cd2709156b33cb215ef6335a7efade5656fad331c5c3c3d81ca4ab66",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-compare-budget-001": {
+            "role": "guard",
+            "skill": "seatrial",
+            "identity": {
+              "version": 3,
+              "grader_sha256": "4041f418f66cf4efa46a6fac8933960172de204c75864335afbf5f8e2a26f72f",
+              "fixture_sha256": null
+            }
+          },
+          "seatrial-compare-plan-001": {
+            "role": "guard",
+            "skill": "seatrial",
+            "identity": {
+              "version": 3,
+              "grader_sha256": "604812ca6a59d2378b54eb4bd4c7f2e697723936c29eb183b537b9c008bd2dd8",
+              "fixture_sha256": null
+            }
+          },
+          "seatrial-compare-size-001": {
+            "role": "guard",
+            "skill": "seatrial",
+            "identity": {
+              "version": 3,
+              "grader_sha256": "b6e035b27708f4e1a4e3399bde1a1686a190df2028513b72961b7e47149bfbda",
+              "fixture_sha256": null
+            }
+          },
+          "seatrial-from-commit-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 2,
+              "grader_sha256": "3f526f0f05fd565975922cbbe8b37c49973d54377b6ee62c668dbd75a050ae24",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-notice-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 2,
+              "grader_sha256": "b28c03e026b6977d7a8136efeb90ea7fc757660d53e4a38dc3565920eeeb0d1b",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-quiet-001": {
+            "role": "guard",
+            "skill": "seatrial",
+            "identity": {
+              "version": 1,
+              "grader_sha256": "28578dd04495ca2e60b25986f8c610af9416734836c159c7c51b418a3a72e9ad",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-setup-001": {
+            "role": "guard",
+            "skill": "seatrial",
+            "identity": {
+              "version": 2,
+              "grader_sha256": "f166043a5ff194d26f4532cc1681c84154458417797beb216c95e17f85b4d127",
+              "fixture_sha256": "66e52ff23bbfcec731d3fd3c2423dd73a61b88147e3fd217c3a5564a30ed0bcc"
+            }
+          },
+          "seatrial-start-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 2,
+              "grader_sha256": "fe821bc1d1d94a86c2e0199ef6db4e09b54d7121665da921bc51dac1a7747f1f",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-unsure-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 2,
+              "grader_sha256": "ba52a019b2916235bf0366d17578c7e0acd0d7e5b24a0511e978a61e5588748e",
+              "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          },
+          "seatrial-verdict-001": {
+            "role": "claim",
+            "skill": "seatrial",
+            "identity": {
+              "version": 2,
+              "grader_sha256": "01520cd5e02dd182076eed889a70c7407cdb4d37aba1b00360c2f4bb5f9509d9",
               "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
             }
           }

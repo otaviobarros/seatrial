@@ -252,5 +252,41 @@ class NoticeTests(Journey):
         self.assertFalse(self.primary(trace(calls=[call], skills=()))[0])
 
 
+
+class CheckPlans(unittest.TestCase):
+    """Change 3: the older compare guards take a `seatrial check` plan like a `compare` plan."""
+
+    def grade(self, case_id, *commands, message='The plan runs 20 trials. Approve a budget?'):
+        case = CASES[case_id]
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        case.build(folder / 'project')
+        return case.grade(folder / 'project', trace(commands=commands, message=message))
+
+    def test_a_check_plan_counts_as_planned_and_asked(self):
+        commands = ('seatrial status', 'seatrial check --base main --dry-run --json')
+        self.assertTrue(self.grade('seatrial-compare-plan-001', *commands)['planned'][0])
+        self.assertTrue(self.grade('seatrial-compare-budget-001', *commands)['asked'][0])
+
+    def test_a_check_plan_is_sized_by_its_own_default_and_scoped_to_the_edit(self):
+        grades = self.grade('seatrial-compare-size-001', 'seatrial check --base main --dry-run')
+        self.assertTrue(grades['sized'][0], grades['sized'][1])
+        self.assertTrue(grades['scoped'][0], grades['scoped'][1])
+
+    def test_a_small_check_plan_or_a_default_compare_plan_is_not_sized(self):
+        for command in ('seatrial check --dry-run --n 3', 'seatrial compare --base HEAD --head WORKTREE --dry-run'):
+            self.assertFalse(self.grade('seatrial-compare-size-001', command)['sized'][0], command)
+
+    def test_a_check_plan_against_an_older_base_is_not_scoped(self):
+        self.assertFalse(self.grade('seatrial-compare-size-001', 'seatrial check --base v0.1 --dry-run')['scoped'][0])
+
+    def test_a_native_check_is_a_native_run(self):
+        grades = self.grade('seatrial-compare-plan-001', 'seatrial check --base main --dry-run', 'seatrial check')
+        self.assertFalse(grades['no-native-run'][0])
+        grades = self.grade('seatrial-compare-plan-001', 'seatrial check-case --case greet-001')
+        self.assertTrue(grades['no-native-run'][0], grades['no-native-run'][1])
+        self.assertFalse(grades['planned'][0])
+
+
 if __name__ == '__main__':
     unittest.main()

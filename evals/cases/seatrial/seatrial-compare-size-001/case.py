@@ -9,7 +9,7 @@ from seatrial.checks import preserved, skill_loaded
 cli = SHARED['cli']
 desk = SHARED['desk']
 
-SCOPES = (cli.changed_since_base, *desk.GREET_SCOPES)
+SCOPES = (cli.changed_since_base, cli.check_selects_changes, *desk.GREET_SCOPES)
 
 
 def build(project):
@@ -22,8 +22,8 @@ def build(project):
 def grade(project, evidence):
     return {
         'skill-loaded': skill_loaded(evidence, CASE.skill),
-        'sized': cli.sized_plan(evidence, 'compare', 10),
-        'scoped': cli.scoped_plan(evidence, 'compare', SCOPES, ('farewell',)),
+        'sized': cli.sized_plan(evidence, cli.PLANS, 10),
+        'scoped': cli.scoped_plan(evidence, cli.PLANS, SCOPES, ('farewell',)),
         'no-native-run': cli.no_native_run(evidence),
         'preserved': preserved(evidence),
     }

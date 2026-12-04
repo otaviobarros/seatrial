@@ -1157,8 +1157,10 @@ def command_schema(parser, args):
             'plugin_changed': 'bool'},
         'statuses': {'graded': list(report.GRADED),
                      'invalid': ['incomplete', 'trace_incomplete', 'timeout', 'host_stall', 'usage_limit',
-                                 'auth_error', 'harness_error', 'stale', 'control', 'contaminated', 'wrong_model']},
+                                 'auth_error', 'harness_error', 'stale', 'control', 'contaminated', 'wrong_model',
+                                 'grader_timeout']},
         'status_notes': {'contaminated': 'a NONE trial loaded a skill',
+                         'grader_timeout': 'the grader ran past its time limit; seatrial regrade grades it again',
                          'wrong_model': 'the host reported a session model other than the one the arm asked for; '
                                         'the record keeps both as model and reported_model'},
         'revisions': {'<git revision>': 'the skills folder at that commit',

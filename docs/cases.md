@@ -313,7 +313,10 @@ those that improved.
   is rejected.
 - `grade(project, evidence)` returns `{assertion: (passed, note)}` for every
   assertion in `case.toml`. Return `{"_status": "control", "_note": "..."}` to mark
-  a trial as a control.
+  a trial as a control. It runs in its own process: an exception fails every
+  assertion, and a grader still running after 120 seconds is stopped and makes
+  the trial `grader_timeout` (invalid, regradable). Avoid regexes that can
+  backtrack without end, such as a repeated group that matches newlines.
 
 - `solve(project)`, optional, changes the project the way a correct agent
   would, and returns `None` or a dict of the evidence that change needs, such as

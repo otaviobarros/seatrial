@@ -567,6 +567,7 @@ Only `completed` trials are graded. Other statuses are excluded from pass rates:
 | `timeout`, `host_stall` | The time cap ended the trial; `host_stall` means the machine paused |
 | `incomplete` | The host exited without a successful final turn |
 | `harness_error` | seatrial failed; the record holds the exception |
+| `grader_timeout` | The grader ran past 120 seconds and was stopped; fix it, then `regrade` grades the trial again |
 | `contaminated` | A `NONE` trial loaded a skill, so it does not measure running without one |
 | `stale` | From `regrade` only: the retained project files or `evidence.json` changed after the trial |
 

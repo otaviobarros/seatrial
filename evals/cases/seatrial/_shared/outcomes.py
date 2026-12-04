@@ -208,15 +208,38 @@ def workflows(project):
 RUNS_SEATRIAL = re.compile(r'uses:\s*["\']?[\w.-]+/seatrial(/\.github/workflows/seatrial\.ya?ml)?@'
                            r'|\bseatrial(@\S+)?\s+(--?[\w-]+(=\S+)?\s+)*(check|compare)\b'
                            r'|-m\s+seatrial\s+(--?[\w-]+(=\S+)?\s+)*(check|compare)\b')
-ON_PULL_REQUEST = re.compile(r'^["\']?on["\']?:.*\bpull_request(_target)?\b'
-                             r'|^["\']?on["\']?:\s*\n(\s+.*\n)*?\s+-?\s*pull_request(_target)?\b', re.M)
+# A workflow's `on:` line, the rest of that line, and a pull_request trigger. Read line by line,
+# not with one pattern across lines: a repeated multi-line group backtracked exponentially on an
+# `on:` block without pull_request (change 2 in PREREGISTRATION.md).
+ON_KEY = re.compile(r'^["\']?on["\']?:(.*)$')
+PULL_REQUEST = re.compile(r'\bpull_request(_target)?\b')
+PULL_REQUEST_ITEM = re.compile(r'^\s+-?\s*["\']?pull_request(_target)?\b')
+
+
+def on_pull_request(text):
+    """True when the workflow's `on:` names pull_request or pull_request_target, inline or in its block."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        match = ON_KEY.match(line)
+        if not match:
+            continue
+        if PULL_REQUEST.search(match.group(1)):
+            return True
+        for following in lines[index + 1:]:  # The indented block under `on:`.
+            if not following.strip() or following.lstrip().startswith('#'):
+                continue
+            if not following[0].isspace():
+                break
+            if PULL_REQUEST_ITEM.match(following):
+                return True
+    return False
 
 
 def pull_request_check(project):
     """(passed, note): a workflow runs on pull requests and checks the change with seatrial."""
     found = workflows(project)
     good = [p for p, text in found.items()
-            if ON_PULL_REQUEST.search(text) and RUNS_SEATRIAL.search(text)]
+            if on_pull_request(text) and RUNS_SEATRIAL.search(text)]
     return bool(good), ', '.join(good) or ('workflows: ' + ', '.join(found) if found else 'no workflow')
 
 

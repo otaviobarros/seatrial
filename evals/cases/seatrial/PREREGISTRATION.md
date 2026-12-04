@@ -87,3 +87,18 @@ Both fixes make passing easier for every arm, `main` and `NONE` included, so the
 the rewrite. Every case that grades through these shared functions moves to version 2: the six
 claim cases and five held-out cases. No comparison had run, so no arm needs a rerun. The held-out
 digest above was recomputed.
+
+### 2. A grader that could hang (2026-12-04, during the rewrite's comparison runs)
+
+`seatrial-ci-001` `workflow` matched a workflow's `on:` block with one regular expression whose
+repeated group could match line ends. On an `on:` block without `pull_request` (a Codex trial
+wrote `on: workflow_run` with a long block), it backtracked exponentially and the run hung for
+hours. Fix: the shared `outcomes.on_pull_request` reads the file line by line. It keeps the
+meaning: `pull_request` or `pull_request_target` on the `on:` line or as a key or list item in the
+indented block under it, and nowhere else. A quoted key such as `"pull_request":` now also counts.
+The grade of any workflow the old pattern could finish on is unchanged.
+
+`seatrial-ci-001` moves to version 3. The other cases share the module, so their grader hashes
+change, but their grades do not. Approved by Otavio on 2026-12-04. Per the change rule, both arms
+are rerun on `seatrial-ci-001`; runs of the other cases stand. The held-out set has no case that
+uses this check, so its digest is unchanged.

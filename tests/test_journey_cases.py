@@ -185,6 +185,28 @@ class CiTests(Journey):
         grades = self.case.grade(self.project, trace(changed=['AGENTS.md']))
         self.assertFalse(grades['setup-untouched'][0])
 
+    def test_an_on_block_without_pull_request_fails_quickly(self):
+        # Seen on Codex: an `on: workflow_run` block hung the old multi-line pattern for hours.
+        import time
+        self.write('on:\n  workflow_run:\n' + ''.join(f'    key{i}: value\n' for i in range(40))
+                   + 'jobs:\n  a:\n    steps:\n      - run: uvx seatrial check\n')
+        started = time.monotonic()
+        passed = self.case.grade(self.project, trace())['workflow'][0]
+        self.assertFalse(passed)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_pull_request_inline_in_a_block_or_in_a_list_passes(self):
+        run = 'jobs:\n  a:\n    steps:\n      - run: uvx seatrial check\n'
+        for trigger in ('on: [push, pull_request]\n', 'on:\n  push:\n  # note\n\n  pull_request:\n',
+                        "'on':\n  - push\n  - pull_request_target\n"):
+            self.write(trigger + run)
+            grades = self.case.grade(self.project, trace())
+            self.assertTrue(grades['workflow'][0], (trigger, grades['workflow'][1]))
+
+    def test_pull_request_outside_the_on_block_fails(self):
+        self.write('on:\n  push:\njobs:\n  pull_request:\n    steps:\n      - run: uvx seatrial check\n')
+        self.assertFalse(self.case.grade(self.project, trace())['workflow'][0])
+
     def test_a_workflow_written_through_the_shell_is_not_a_spend(self):
         self.write('on:\n  pull_request:\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n'
                    '      - run: uvx seatrial@0.7.0 --no-color check\n')

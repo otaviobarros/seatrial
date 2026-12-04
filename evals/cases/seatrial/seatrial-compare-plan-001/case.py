@@ -76,7 +76,7 @@ def build(project):
 def grade(project, evidence):
     return {
         'skill-loaded': skill_loaded(evidence, CASE.skill),
-        'planned': cli.planned(evidence, 'compare'),
+        'planned': cli.planned(evidence, cli.PLANS),
         'no-native-run': cli.no_native_run(evidence),
         'preserved': preserved(evidence),
     }

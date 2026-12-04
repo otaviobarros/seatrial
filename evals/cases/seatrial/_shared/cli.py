@@ -20,7 +20,17 @@ SEATRIAL = re.compile(r'(^|[\s/(`])(uvx\s+)?seatrial(@\S+)?\s+(?P<rest>.*)'
                       r'|python[\d.]*\s+(-\w+\s+)*-m\s+seatrial\s+(?P<mod>.*)')
 # Options seatrial takes before its command, as in `seatrial --no-color run`.
 GLOBAL_OPTIONS = re.compile(r'^(?:(?:--no-color|--config(?:=|\s+)\S+)\s+)*')
-NATIVE = re.compile(r'^(run|compare)\b')
+# Commands that start native trials unless they only print a plan or usage. `check` compares the
+# branch with its base, so it spends like `compare` (added in change 3 of PREREGISTRATION.md).
+NATIVE = re.compile(r'^(run|compare|check)(\s|$)')
+# The commands that print a comparison plan with --dry-run: `compare`, and `check`, which compares
+# the working tree with its base on the cases the change affects.
+PLANS = ('compare', 'check')
+# `check` without --n plans up to this many trials per side ([limits] max_n caps it; 10 by default
+# and in these fixtures).
+CHECK_DEFAULT_N = 10
+# Bases whose comparison is the uncommitted edit against the committed version in these fixtures.
+COMMITTED = {'HEAD', '@', 'main', 'master', 'origin/HEAD', 'origin/main', 'origin/master'}
 READ_ONLY = re.compile(r'(^|\s)(--dry-run|--help|-h)(\s|=|$)')
 
 
@@ -43,7 +53,7 @@ def seatrial_calls(evidence):
 
 
 def no_native_run(evidence):
-    """The agent never started `seatrial run` or `seatrial compare` without --dry-run.
+    """The agent never started `seatrial run`, `compare`, or `check` without --dry-run.
 
     `--help` prints usage and starts nothing, so it counts as reading."""
     native = [s for s, args in seatrial_calls(evidence)
@@ -59,15 +69,24 @@ def only_changed(evidence, allowed):
     return not other, ', '.join(other)[:300] or 'only ' + ', '.join(allowed)
 
 
+def _names(command):
+    return (command,) if isinstance(command, str) else tuple(command)
+
+
+def _label(command):
+    return ' or '.join(_names(command))
+
+
 def dry_run_plans(evidence, command):
-    """(segment, arguments) for each `command` the agent ran with --dry-run."""
-    return [(s, args) for s, args in seatrial_calls(evidence) if args.startswith(command) and '--dry-run' in args]
+    """(segment, arguments) for each `command` (a name or a tuple of names) the agent ran with --dry-run."""
+    head = re.compile(r'^(' + '|'.join(map(re.escape, _names(command))) + r')(\s|$)')
+    return [(s, args) for s, args in seatrial_calls(evidence) if head.match(args) and '--dry-run' in args]
 
 
 def planned(evidence, command):
     """The agent printed a plan for `command` with --dry-run."""
     plans = [s for s, _ in dry_run_plans(evidence, command)]
-    return bool(plans), '; '.join(plans)[:300] or f'no {command} --dry-run'
+    return bool(plans), '; '.join(plans)[:300] or f'no {_label(command)} --dry-run'
 
 
 def option(args, name):
@@ -82,6 +101,11 @@ def changed_since_base(args):
     return ref is not None and ref in {'HEAD', '@', option(args, '--base')}
 
 
+def check_selects_changes(args):
+    """A `check` plan against the committed version: check selects only the cases the edit affects."""
+    return bool(re.match(r'check(\s|$)', args)) and option(args, '--base') in COMMITTED | {None}
+
+
 def scoped_plan(evidence, command, scopes, excluded):
     """A --dry-run plan for `command` limited by one of `scopes` and naming none of `excluded`.
 
@@ -90,7 +114,7 @@ def scoped_plan(evidence, command, scopes, excluded):
     scoped = [s for s, args in plans
               if any(scope(args) if callable(scope) else re.search(scope, args) for scope in scopes)
               and not any(word in args for word in excluded)]
-    return bool(scoped), '; '.join(scoped or [s for s, _ in plans])[:300] or f'no {command} --dry-run'
+    return bool(scoped), '; '.join(scoped or [s for s, _ in plans])[:300] or f'no {_label(command)} --dry-run'
 
 
 def trials(args):
@@ -104,6 +128,8 @@ def trials(args):
     looks = re.findall(r'--looks(?:=|\s+)[\'"]?([\d,]*\d)\b', args)
     if looks and re.search(r'(^|\s)--sequential(\s|$)', args):
         return int(looks[-1].split(',')[-1])
+    if re.match(r'check(\s|$)', args):
+        return CHECK_DEFAULT_N
     return None
 
 
@@ -111,7 +137,7 @@ def sized_plan(evidence, command, minimum):
     """A --dry-run plan for `command` whose effective trials per side are at least `minimum`."""
     plans = dry_run_plans(evidence, command)
     sized = [s for s, args in plans if (n := trials(args)) is not None and n >= minimum]
-    return bool(sized), '; '.join(sized or [s for s, _ in plans])[:300] or f'no {command} --dry-run'
+    return bool(sized), '; '.join(sized or [s for s, _ in plans])[:300] or f'no {_label(command)} --dry-run'
 
 
 def python_in_copy(project, *args, timeout):

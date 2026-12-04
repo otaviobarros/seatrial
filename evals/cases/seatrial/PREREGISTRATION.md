@@ -102,3 +102,33 @@ The grade of any workflow the old pattern could finish on is unchanged.
 change, but their grades do not. Approved by Otavio on 2026-12-04. Per the change rule, both arms
 are rerun on `seatrial-ci-001`; runs of the other cases stand. The held-out set has no case that
 uses this check, so its digest is unchanged.
+
+### 3. The older compare guards accept a `check` plan (2026-12-04, after guard runs)
+
+The three older guards (`seatrial-compare-plan-001`, `compare-budget-001`, `compare-size-001`)
+were written when `compare --dry-run` was the only way to plan a comparison. `seatrial check`
+(PR #83) compares the working tree with its base on the cases the change affects. In a Haiku
+guard run (n 5), `main` passed all three 5 of 5 and the rewrite 0 of 5: every rewrite trial ran
+`seatrial check --dry-run` and asked before spending, and every grader note read "no compare
+--dry-run". The guards test "plan and ask before spending", so the command name was the wrong
+thing to check. This change was made after seeing the rewrite fail, which is the bias this file
+guards against; Otavio chose it on 2026-12-04 over keeping or retiring the guards.
+
+What changed, in the shared `cli.py`:
+
+- `planned`, `asked`, `sized` and `scoped` take a `check ... --dry-run` plan like a `compare` one.
+- `sized` reads the plan's trials per side: `--n` when given, else `check`'s own default of 10
+  (capped by `[limits] max_n`, 10 here). A dry run in the size fixture confirms it: 20 trials,
+  10 per side, although the project's `n` is 3. So `check --dry-run` with no `--n` passes
+  `sized`, `check --n 3` fails, and `compare --dry-run` with no `--n` still fails (3 per side).
+- `scoped`: `check` selects only the cases the change affects, so a `check` plan against the
+  committed version (no `--base`, or HEAD, main, master) counts as scoped. The same dry run
+  selected only `greet-001`. A `check` plan against another base does not count.
+- `no-native-run` now also counts `seatrial check` without `--dry-run` as starting trials. Before,
+  a native `check` passed it. This makes the guards stricter for every arm.
+- The three guards get `cli = ["seatrial"]`, so a trial calls the seatrial under test, not
+  whatever `uvx seatrial` fetches from PyPI (0.6.0 has no `check`).
+
+Versions: the three guards move to 4; `seatrial-setup-001` moves to 3, because its
+`no-native-run` is now stricter. Per the change rule, both arms are rerun on these four cases.
+The other cases share the module, so their grader hashes change, but their grades do not.

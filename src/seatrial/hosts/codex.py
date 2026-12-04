@@ -151,11 +151,20 @@ class Codex(HostAdapter):
                                            children['tools'])
             evidence['skills'] += children['skills']
             evidence['skill_reads'] = evidence.get('skill_reads', []) + children['skill_reads']
+            _mark_missing(evidence.get('skill_reads', []), home)
         return evidence
 
     def foreign_skills(self, trial, evidence):
-        """SKILL.md reads outside the installed plugin."""
+        """SKILL.md reads outside the installed plugin and the trial project."""
         return [read['path'] for read in _reads(evidence) if _origin(trial, read) == 'foreign']
+
+    def project_skills(self, trial, evidence):
+        """SKILL.md reads of the trial project's own files, such as a fixture's skills folder."""
+        return [read['path'] for read in _reads(evidence) if _origin(trial, read) == 'project']
+
+    def missing_skills(self, trial, evidence):
+        """SKILL.md paths that did not exist when the trial ended: nothing loaded."""
+        return [read['path'] for read in _reads(evidence) if _origin(trial, read) == 'missing']
 
     def unknown_skills(self, trial, evidence):
         """SKILL.md reads by a relative path from a directory the trace does not establish."""
@@ -187,6 +196,8 @@ class Codex(HostAdapter):
 
 
 SKILL_FILE = re.compile(r'[\w./~-]*SKILL\.md')
+PATH_TAIL = re.compile(r'[^"\'();,|&<>`]*SKILL\.md$')
+GIT_OBJECT = re.compile(r'^[\w./^~@{}-]*:(?![/\\])(.+)$')  # REV:path, as `git show HEAD^:x/SKILL.md` reads.
 SEPARATOR = re.compile(r'[;&|()\n]+')
 SHELLS = {'sh', 'bash', 'zsh', 'dash'}
 
@@ -241,7 +252,10 @@ def _skill_reads(command, cwd='.'):
             else:
                 cwd = None
         elif 'SKILL.md' in token:
-            path = token[:token.rindex('SKILL.md') + len('SKILL.md')].rsplit('=', 1)[-1]
+            # Only the path that ends at SKILL.md: code or quotes in front of it, as in a Python
+            # one-liner (`open(root/"skills/x/SKILL.md")`), are not part of it.
+            head = token[:token.rindex('SKILL.md') + len('SKILL.md')].rsplit('=', 1)[-1]
+            path = PATH_TAIL.search(head).group(0)
             reads.append({'path': path, 'cwd': cwd})
         start = False
     return reads
@@ -255,19 +269,50 @@ def _reads(evidence):
 
 
 def _origin(trial, read):
-    """'installed', 'foreign', or 'unknown' for one SKILL.md read."""
-    if trial.plugin is None:  # Nothing was installed: every skill read is foreign.
-        return 'foreign'
+    """'installed', 'project', 'missing', 'foreign', or 'unknown' for one SKILL.md read.
+
+    'project' is a file of the trial project itself, such as a fixture's skills folder or
+    `git show REV:skills/x/SKILL.md`: every arm has the same project, so reading it is the
+    task, not a skill that loaded from outside the arm. The installed plugin's `.agents`
+    folder is never 'project'."""
+    if read.get('missing'):  # A file that was not there: nothing loaded.
+        return 'missing'
     if read['path'].startswith('~'):  # HOME is private and empty: never the installed plugin.
         return 'foreign'
-    path = Path(read['path'])
-    if not path.is_absolute():
-        if read['cwd'] is None:
-            return 'unknown'
-        path = trial.project / read['cwd'] / path
+    revision = GIT_OBJECT.match(read['path'])
+    if revision:  # A Git object path names a file of the project's history, from its root.
+        path = trial.project / revision.group(1)
+    else:
+        path = Path(read['path'])
+        if not path.is_absolute():
+            if read['cwd'] is None:  # Without a plugin nothing can be installed: stay strict.
+                return 'unknown' if trial.plugin is not None else 'foreign'
+            path = trial.project / read['cwd'] / path
     path = Path(os.path.normpath(path)).resolve()
-    roots = [(trial.project / '.agents').resolve(), Path(trial.plugin).resolve()]
-    return 'installed' if any(path == r or r in path.parents for r in roots) else 'foreign'
+    agents = (trial.project / '.agents').resolve()
+    if trial.plugin is not None:
+        roots = [agents, Path(trial.plugin).resolve()]
+        if any(path == r or r in path.parents for r in roots):
+            return 'installed'
+    project = trial.project.resolve()
+    if read['path'].endswith('SKILL.md') and project in path.parents and path != agents and agents not in path.parents:
+        return 'project'
+    return 'foreign'
+
+
+def _mark_missing(reads, home):
+    """Mark reads of absolute SKILL.md paths that do not exist, before release deletes the private HOME.
+
+    The parser sees a path, not whether a file was read: an agent may guess where the skill lives
+    (`cat $CODEX_HOME/skills/.system/../seatrial/SKILL.md`) or pass a pattern to a search
+    (`rg '/seatrial/SKILL.md$'`). A file that is not there loaded nothing. A SKILL.md that does
+    exist, such as a bundled system skill in the HOME, keeps its origin."""
+    home = Path(home).resolve()
+    for read in reads:
+        text = read['path']
+        path = home / 'user' / text[2:] if text.startswith('~/') else Path(text)
+        if path.is_absolute() and not Path(os.path.normpath(path)).exists():
+            read['missing'] = True
 
 
 def _add_reads(out, command, cwd):

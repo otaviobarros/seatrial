@@ -1,15 +1,14 @@
 name: Skill eval
 
 # Compares skills/seatrial on a pull request with the target branch, on the
-# cheapest model, and only when the skill, its cases, or this setup changed.
-# seatrial's own --changed selection skips the run (exit 5) for anything else.
+# cheapest model, and only when the skill or this setup changed. A pull request that
+# changes only cases has the same skill on both sides, so it has nothing to compare.
+# seatrial's own --changed selection skips the run (exit 5) when no case is affected.
 
 on:
   pull_request:
     paths:
       - skills/**
-      - evals/**
-      - seatrial.toml
       - .github/workflows/skill-eval.yml
       - .github/workflows/seatrial.yml
       - action.yml

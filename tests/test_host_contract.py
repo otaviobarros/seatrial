@@ -205,7 +205,9 @@ class HostContractTests(ProjectCase, unittest.TestCase):
             guessed = str(home / 'codex/skills/.system/../seatrial/SKILL.md')
             bundled = str(home / 'codex/skills/.system/bundled/SKILL.md')
             reads = [{'path': guessed, 'cwd': '.'}, {'path': bundled, 'cwd': '.'},
-                     {'path': '~/.codex/skills/x/SKILL.md', 'cwd': '.'}]
+                     {'path': '~/.codex/skills/x/SKILL.md', 'cwd': '.'}, {'path': '/seatrial/SKILL.md', 'cwd': '.'}]
+            self.assertEqual(codex._skill_reads("rg --files /x/.homes 2>/dev/null | rg '/seatrial/SKILL.md$'"),
+                             [{'path': '/seatrial/SKILL.md', 'cwd': '.'}])
             codex._mark_missing(reads, home)
             evidence = {'skills': [r['path'] for r in reads], 'skill_reads': reads, 'commands': []}
             for plugin in (root / 'plugin', None):

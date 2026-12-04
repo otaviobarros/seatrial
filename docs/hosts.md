@@ -75,8 +75,9 @@ trial:
   part of the task: they are neither foreign nor a reason to mark a `NONE` trial
   `contaminated`. The plugin's install folder (`.agents` for Codex) never counts.
   Override `missing_skills(trial, evidence)` to return reads of files that did not
-  exist, such as a guessed path in the trial's private HOME: nothing loaded, so they
-  count neither. Codex checks paths under its private HOME before the HOME is removed.
+  exist, such as a guessed path in the trial's private HOME or a search pattern that
+  ends in `SKILL.md`: nothing loaded, so they count neither. Codex checks absolute
+  paths when it collects the trial, before the private HOME is removed.
 - Claude Code: trials run with no setting sources, so skills in the user's config
   (`~/.claude/skills`) cannot load, with an API key or a subscription login. Skills
   bundled with the Claude CLI stay visible, and so may managed (enterprise) skills,

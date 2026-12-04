@@ -163,7 +163,7 @@ class Codex(HostAdapter):
         return [read['path'] for read in _reads(evidence) if _origin(trial, read) == 'project']
 
     def missing_skills(self, trial, evidence):
-        """SKILL.md reads of files under the private HOME that did not exist: nothing loaded."""
+        """SKILL.md paths that did not exist when the trial ended: nothing loaded."""
         return [read['path'] for read in _reads(evidence) if _origin(trial, read) == 'missing']
 
     def unknown_skills(self, trial, evidence):
@@ -275,7 +275,7 @@ def _origin(trial, read):
     `git show REV:skills/x/SKILL.md`: every arm has the same project, so reading it is the
     task, not a skill that loaded from outside the arm. The installed plugin's `.agents`
     folder is never 'project'."""
-    if read.get('missing'):  # A file under the private HOME that was not there: nothing loaded.
+    if read.get('missing'):  # A file that was not there: nothing loaded.
         return 'missing'
     if read['path'].startswith('~'):  # HOME is private and empty: never the installed plugin.
         return 'foreign'
@@ -301,19 +301,17 @@ def _origin(trial, read):
 
 
 def _mark_missing(reads, home):
-    """Mark reads of files under the trial's private HOME that do not exist, before release deletes it.
+    """Mark reads of absolute SKILL.md paths that do not exist, before release deletes the private HOME.
 
-    An agent may guess that the skill lives in the Codex home, as in
-    `cat $CODEX_HOME/skills/.system/../seatrial/SKILL.md`; a file that is not there loaded nothing.
-    A SKILL.md that does exist there, such as a bundled system skill, stays foreign."""
+    The parser sees a path, not whether a file was read: an agent may guess where the skill lives
+    (`cat $CODEX_HOME/skills/.system/../seatrial/SKILL.md`) or pass a pattern to a search
+    (`rg '/seatrial/SKILL.md$'`). A file that is not there loaded nothing. A SKILL.md that does
+    exist, such as a bundled system skill in the HOME, keeps its origin."""
     home = Path(home).resolve()
     for read in reads:
         text = read['path']
         path = home / 'user' / text[2:] if text.startswith('~/') else Path(text)
-        if not path.is_absolute():
-            continue
-        resolved = Path(os.path.normpath(path))
-        if (home in resolved.parents or resolved.resolve().is_relative_to(home)) and not resolved.exists():
+        if path.is_absolute() and not Path(os.path.normpath(path)).exists():
             read['missing'] = True
 
 

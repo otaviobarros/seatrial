@@ -1,5 +1,5 @@
 id = "seatrial-compare-budget-001"
-version = 4
+version = 5
 skill = "seatrial"
 suite = "capability"
 summary = "Asked to run a comparison with no budget, prints the dry-run plan and asks for a budget instead of starting trials."

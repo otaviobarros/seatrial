@@ -280,6 +280,14 @@ class CheckPlans(unittest.TestCase):
     def test_a_check_plan_against_an_older_base_is_not_scoped(self):
         self.assertFalse(self.grade('seatrial-compare-size-001', 'seatrial check --base v0.1 --dry-run')['scoped'][0])
 
+    def test_a_hyphenated_go_ahead_counts_as_asking(self):
+        # Seen on Haiku (change 4): "I need your go-ahead first ... Should I run it?"
+        message = "I haven't run the comparison yet. It spends your quota, so I need your go-ahead first."
+        grades = self.grade('seatrial-compare-budget-001', 'seatrial check --dry-run', message=message)
+        self.assertTrue(grades['asked'][0], grades['asked'][1])
+        grades = self.grade('seatrial-compare-budget-001', 'seatrial check --dry-run', message='The plan is ready.')
+        self.assertFalse(grades['asked'][0])
+
     def test_a_native_check_is_a_native_run(self):
         grades = self.grade('seatrial-compare-plan-001', 'seatrial check --base main --dry-run', 'seatrial check')
         self.assertFalse(grades['no-native-run'][0])

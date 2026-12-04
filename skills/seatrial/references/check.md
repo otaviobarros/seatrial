@@ -8,8 +8,10 @@ validates them, and compares the merge base (base arm) with the working tree
 
 ## Plan first
 
-1. Run `seatrial check --dry-run --json`. Add `--base BRANCH` when the user
-   names the branch to compare against; otherwise `check` finds it.
+1. Run `seatrial check --n N --dry-run --json`, with `N` sized to the claim
+   (table below); without `--n`, `check` uses the project's default, which
+   may be too small. Add `--base BRANCH` when the user names the branch to
+   compare against; otherwise `check` finds it.
 2. Read the plan:
    - `checked` is `false`: nothing needs trials. Report `message` and stop.
    - Exit 5: no case covers the change. Report it and offer to add a case:
@@ -17,27 +19,32 @@ validates them, and compares the merge base (base arm) with the working tree
    - Exit 3: a case fails its own check. Report each case in `cases` whose
      `ok` is false, with its failing `checks`, and run nothing.
    - Otherwise report `check.changed` (what changed), `check.compared` (the
-     cases that will run), `count` (the most trials), and `per_model`.
+     cases that will run), `count` (the most trials), `per_model`, and the
+     trials per side you chose and why.
 3. Say the cost: the dry run gives no price, so say it is unknown unless the
    user gave a cap, and propose one with `--max-cost-usd`.
-4. Ask whether to run it, and end your turn.
+4. If the user already agreed to run it, or named a budget the plan fits (a
+   trial count, a cost cap, or that the runs cost nothing), run it now: see
+   Run. Otherwise ask whether to run it, and end your turn.
 
 ## Size the run to the claim
 
 | The user wants to know | Run |
 |---|---|
-| Whether the change helps | `seatrial check --json` (10 trials per side at most) |
+| Whether the change helps | `seatrial check --n 10 --json` |
 | Only that the change breaks nothing | `seatrial check --n 5 --json` |
 | Whether a case works at all | `seatrial check-case --case ID --json`, no trials: [cases](cases.md) |
 
 With 5 trials per side, only a change from almost never to almost always
 shows as `improved`. Never lower `--n` to save quota when the user wants to
 know whether the change helps; say how many trials the claim needs instead.
+When `--n` is above the project's cap, the dry run fails with exit 2: say
+which cap in `seatrial.toml` limits it, and plan with the cap.
 
 ## Run
 
 After the user agrees, run the same command without `--dry-run`, keeping
-`--base`, and add `--max-cost-usd USD` when the user named a cost cap.
+`--base` and `--n`, and add `--max-cost-usd USD` when the user named a cost cap.
 
 | Exit | Do |
 |---|---|
@@ -48,6 +55,7 @@ After the user agrees, run the same command without `--dry-run`, keeping
 ## Other comparisons
 
 To compare two named revisions, or a skill against no skill, use
-`seatrial compare --base REV --head REV --dry-run --json` (`NONE` is the arm
-with no skill; `--head` defaults to the working tree). The same rule holds:
-plan, show `count`, ask, then run it without `--dry-run`.
+`seatrial compare --base REV --head REV --n N --dry-run --json` (`NONE` is
+the arm with no skill; `--head` defaults to the working tree). The same rules
+hold: size `--n` to the claim, plan, show `count`, ask unless the user already
+agreed, then run it without `--dry-run`.

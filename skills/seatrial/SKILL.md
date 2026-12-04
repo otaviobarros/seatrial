@@ -19,8 +19,9 @@ nothing it can compute.
 - Commands that run trials spend the user's quota: `check`, `compare`, `run`,
   and `init --baseline`. Before any of them: run it with `--dry-run --json`,
   tell the user the trial count and the cost (or that the cost is unknown),
-  ask whether to run it, and end your turn. Run it only after the user agrees
-  or named a budget that the plan fits.
+  ask whether to run it, and end your turn. Skip the question only when the
+  user already agreed to run it or named a budget the plan fits: a trial
+  count, a cost cap, or that the runs cost nothing.
 - Every other command in this skill is free: `status`, `init` without
   `--baseline`, `new-case --no-model`, `check-case`, `report`, `doctor`.
 - Leave the user's agent setup as it is (skills, instruction files, MCP

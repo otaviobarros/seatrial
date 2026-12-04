@@ -68,6 +68,23 @@ platforms, add `--base origin/main`.
 
 ## README status badge
 
+Add a badge whenever the user asks for the status in the README. Pick the one
+that works now:
+
+- **Workflow badge**: works on GitHub with no remote, no run, and no URL.
+  It shows whether the latest check passed. Use the workflow's file name:
+
+```markdown
+[![Agent setup](../../actions/workflows/seatrial.yml/badge.svg)](../../actions/workflows/seatrial.yml)
+```
+
+- **Verdict badge**: shows seatrial's verdict, but needs a public file and the
+  repository's URL. Add it only when `git remote get-url origin` gives one,
+  with the steps below; otherwise add the workflow badge and say the verdict
+  badge can follow once the repository is public.
+
+### Verdict badge
+
 `seatrial report latest --format badge` prints a shields.io endpoint document
 for the newest run. shields.io fetches it, so it must live at a public URL.
 

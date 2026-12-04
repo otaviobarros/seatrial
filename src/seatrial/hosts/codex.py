@@ -151,6 +151,7 @@ class Codex(HostAdapter):
                                            children['tools'])
             evidence['skills'] += children['skills']
             evidence['skill_reads'] = evidence.get('skill_reads', []) + children['skill_reads']
+            _mark_missing(evidence.get('skill_reads', []), home)
         return evidence
 
     def foreign_skills(self, trial, evidence):
@@ -160,6 +161,10 @@ class Codex(HostAdapter):
     def project_skills(self, trial, evidence):
         """SKILL.md reads of the trial project's own files, such as a fixture's skills folder."""
         return [read['path'] for read in _reads(evidence) if _origin(trial, read) == 'project']
+
+    def missing_skills(self, trial, evidence):
+        """SKILL.md reads of files under the private HOME that did not exist: nothing loaded."""
+        return [read['path'] for read in _reads(evidence) if _origin(trial, read) == 'missing']
 
     def unknown_skills(self, trial, evidence):
         """SKILL.md reads by a relative path from a directory the trace does not establish."""
@@ -264,12 +269,14 @@ def _reads(evidence):
 
 
 def _origin(trial, read):
-    """'installed', 'project', 'foreign', or 'unknown' for one SKILL.md read.
+    """'installed', 'project', 'missing', 'foreign', or 'unknown' for one SKILL.md read.
 
     'project' is a file of the trial project itself, such as a fixture's skills folder or
     `git show REV:skills/x/SKILL.md`: every arm has the same project, so reading it is the
     task, not a skill that loaded from outside the arm. The installed plugin's `.agents`
     folder is never 'project'."""
+    if read.get('missing'):  # A file under the private HOME that was not there: nothing loaded.
+        return 'missing'
     if read['path'].startswith('~'):  # HOME is private and empty: never the installed plugin.
         return 'foreign'
     revision = GIT_OBJECT.match(read['path'])
@@ -291,6 +298,23 @@ def _origin(trial, read):
     if read['path'].endswith('SKILL.md') and project in path.parents and path != agents and agents not in path.parents:
         return 'project'
     return 'foreign'
+
+
+def _mark_missing(reads, home):
+    """Mark reads of files under the trial's private HOME that do not exist, before release deletes it.
+
+    An agent may guess that the skill lives in the Codex home, as in
+    `cat $CODEX_HOME/skills/.system/../seatrial/SKILL.md`; a file that is not there loaded nothing.
+    A SKILL.md that does exist there, such as a bundled system skill, stays foreign."""
+    home = Path(home).resolve()
+    for read in reads:
+        text = read['path']
+        path = home / 'user' / text[2:] if text.startswith('~/') else Path(text)
+        if not path.is_absolute():
+            continue
+        resolved = Path(os.path.normpath(path))
+        if (home in resolved.parents or resolved.resolve().is_relative_to(home)) and not resolved.exists():
+            read['missing'] = True
 
 
 def _add_reads(out, command, cwd):

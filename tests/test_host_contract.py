@@ -194,6 +194,25 @@ class HostContractTests(ProjectCase, unittest.TestCase):
             agents = {'skill_reads': [{'path': '.agents/skills/demo/SKILL.md', 'cwd': '.'}]}
             self.assertEqual(codex.ADAPTER.foreign_skills(t, agents), ['.agents/skills/demo/SKILL.md'])
 
+    def test_a_guessed_skill_path_in_the_private_home_that_does_not_exist_is_not_foreign(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / 'home'
+            (home / 'codex/skills/.system/bundled').mkdir(parents=True)
+            (home / 'codex/skills/.system/bundled/SKILL.md').write_text('x')
+            project = root / 'project'
+            project.mkdir()
+            guessed = str(home / 'codex/skills/.system/../seatrial/SKILL.md')
+            bundled = str(home / 'codex/skills/.system/bundled/SKILL.md')
+            reads = [{'path': guessed, 'cwd': '.'}, {'path': bundled, 'cwd': '.'},
+                     {'path': '~/.codex/skills/x/SKILL.md', 'cwd': '.'}]
+            codex._mark_missing(reads, home)
+            evidence = {'skills': [r['path'] for r in reads], 'skill_reads': reads, 'commands': []}
+            for plugin in (root / 'plugin', None):
+                t = Trial(root / 'trial', project, plugin, 'Check it.', 'model-x', 'low', 60)
+                self.assertEqual(runner.isolation_findings(codex.ADAPTER, t, evidence),
+                                 {'foreign_skills': [bundled]}, plugin)
+
     def test_environment_keeps_temporary_files_in_project_scratch(self):
         for name, adapter in hosts.available().items():
             with self.subTest(host=name), tempfile.TemporaryDirectory() as tmp:

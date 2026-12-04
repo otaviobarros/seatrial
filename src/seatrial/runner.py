@@ -124,7 +124,7 @@ def isolation_findings(host, trial, evidence):
     the cases or graders; a grade from such a trial is not a clean measurement."""
     found = {}
     if trial.plugin is None:  # Nothing was installed: every loaded skill is foreign, except project files.
-        project = set(host.project_skills(trial, evidence))
+        project = set(host.project_skills(trial, evidence)) | set(host.missing_skills(trial, evidence))
         foreign, unknown = [s for s in evidence['skills'] if s and s not in project], []
     else:
         foreign, unknown = host.foreign_skills(trial, evidence), host.unknown_skills(trial, evidence)

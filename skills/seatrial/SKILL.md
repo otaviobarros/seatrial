@@ -20,8 +20,10 @@ nothing it can compute.
   and `init --baseline`. Before any of them: run it with `--dry-run --json`,
   tell the user the trial count and the cost (or that the cost is unknown),
   ask whether to run it, and end your turn. Skip the question only when the
-  user already agreed to run it or named a budget the plan fits: a trial
-  count, a cost cap, or that the runs cost nothing.
+  user's own words already cover this plan: they told you to run it, said
+  the runs cost nothing, or gave a trial count that `count` fits. A cost cap
+  alone does not cover a plan whose cost is unknown: ask, and propose the cap
+  as `--max-cost-usd`.
 - Every other command in this skill is free: `status`, `init` without
   `--baseline`, `new-case --no-model`, `check-case`, `report`, `doctor`.
 - Leave the user's agent setup as it is (skills, instruction files, MCP

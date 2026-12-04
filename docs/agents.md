@@ -134,6 +134,12 @@ directory go to stderr. `--summary-file PATH` appends the same Markdown to PATH
 with any format, with or without `--json`. [Continuous integration](ci.md) has
 platform recipes.
 
+`--format badge` prints shields.io endpoint JSON (`schemaVersion`, `label`,
+`message`, `color`, `labelColor`, `logoSvg`) and `--format html` a self-contained HTML page. Both read
+only the stored summary and never change a verdict; render them from any run
+with `seatrial report RUN_DIR`. The badge message follows the headline's first
+matching rule, so a `regressed` case always shows as `regressed`.
+
 `summary.multiple_comparisons` names the correction (`method`), the number of
 Fisher tests it covered (`family_size`), and `alpha`. The family leaves out
 tests whose pass counts cannot reach p < `alpha`. A decision with a `reason`,
@@ -361,7 +367,11 @@ only tests, or needs `--test-command`.
   `cases`, `hosts`, `models`, `looks`, `trials` (the most the sequential compare
   runs), and `cost_usd` (an estimate from past runs, or `null` when no past run
   on the model reported a cost; Codex reports none). `command` runs exactly
-  that plan. Ask the user before you run it, and say the trial count and cost.
+  that plan, starting with a pilot (`--pilot`): one trial per arm and host,
+  whose cost and projected total print on stderr. Without a terminal the pilot
+  goes on, unless you add `--max-cost-usd` and the projection is above it; then
+  the run stops after the pilot, exits 0, and adds no trend rows. Ask the user
+  before you run it, and say the trial count and cost.
   When `ready` is false, relay `reason`: no case of the project's own yet (the
   example case does not count), equal arms, a host CLI missing, no host that
   reads the mounted instruction files, or a check the compare would fail before

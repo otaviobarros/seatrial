@@ -201,6 +201,10 @@ case family does. `adjusted_p_value` and `verdict_uncorrected` work as they do
 for cases, and reports print the uncorrected verdict beside a changed pooled
 one. `family_size` counts the pooled tests, and the correction note names it.
 
+`--pilot` runs the first trial of each arm and host before the rest of the
+first look, to project the cost. Those trials belong to the first look: the
+looks, their thresholds, and the stop rule are the same as without a pilot.
+
 A sequential run tests the pooled verdict once, after the run, at the per-look
 threshold. The stop rule looks only at single cases, so a stratum that stopped
 early is pooled with its trials so far. This keeps the pooled test as strict as
@@ -613,6 +617,8 @@ A run with one arm reports its pass rate with a Wilson interval and points to
 `compare`; a run across several models names each setup and pools no interval.
 An improvement within the case's noise floor is kept only if a rerun confirms it. An A/A run reports how many cases disagreed with themselves. A
 regression leads even when another case improved, so a gain can never hide it.
+The README badge (`--format badge`) follows the same order, one word per
+outcome; [Badge and shareable page](ci.md#badge-and-shareable-page) lists them.
 
 | `evidence` | Meaning | What to report |
 |---|---|---|

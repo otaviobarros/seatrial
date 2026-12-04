@@ -47,6 +47,15 @@ class CheckTests(FakeProject, unittest.TestCase):
         self.assertIn('Nothing to check', data['message'])
         self.assertFalse(self.cfg.state.exists())
 
+    def test_nothing_changed_still_prints_a_valid_badge_and_page(self):
+        self.edit('README.md', '# Notes\n')
+        ok, out = self.cli('check', '--format', 'badge')
+        self.assertTrue(ok, out)
+        self.assertEqual(json.loads(out)['message'], 'no results')  # A redirected badge file stays valid JSON.
+        ok, out = self.cli('check', '--format', 'html')
+        self.assertTrue(out.startswith('<!doctype html>'), out[:200])
+        self.assertIn('data-status="empty"', out)
+
     def test_a_skill_change_compares_the_merge_base_with_the_working_tree_sequentially(self):
         main = git(self.root, 'rev-parse', 'main').strip()
         git(self.root, 'commit', '--quiet', '--allow-empty', '-m', 'chore: branch work')

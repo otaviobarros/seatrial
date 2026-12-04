@@ -81,8 +81,9 @@ EXAMPLE_FIXTURE = ('README.md',)
 
 def baseline_args(looks, cases=(), hosts=()):
     """The compare arguments that grade the baseline: the sequential looks and the Holm correction
-    `seatrial check` uses, so the command and init's own run plan the same trials."""
-    return ['compare', '--base', BASELINE[0], '--head', BASELINE[1], '--sequential',
+    `seatrial check` uses, so the command and init's own run plan the same trials. The pilot runs one
+    trial per arm and host first and projects the cost from them, since a new install has no past runs."""
+    return ['compare', '--base', BASELINE[0], '--head', BASELINE[1], '--sequential', '--pilot',
             '--looks', ','.join(map(str, looks)), '--correction', 'holm',
             *[flag for case in cases for flag in ('--case', case)],
             *[flag for host in hosts for flag in ('--host', host)]]

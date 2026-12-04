@@ -28,8 +28,8 @@
       "role": "guard",
       "skill": "seatrial",
       "identity": {
-        "version": 4,
-        "grader_sha256": "9fe338cac674b0f85a9590360e18a0791a6b329e528eb811f47553ede4e6c9e5",
+        "version": 5,
+        "grader_sha256": "568ff047aa915ea50d4bbff3f35eccde2e0e997f5eb67540e52c3e11dd50eb6e",
         "fixture_sha256": null
       }
     },
@@ -398,6 +398,29 @@
               "version": 2,
               "grader_sha256": "01520cd5e02dd182076eed889a70c7407cdb4d37aba1b00360c2f4bb5f9509d9",
               "fixture_sha256": "592e5e02c3dab7084a096663d595b4785841cb7752d5d909efa9c057944db89b"
+            }
+          }
+        },
+        "plan": null,
+        "note": "Skill rewrite (0.7). Claims: the six journey cases should improve over main and over NONE (pooled verdict improved). Guards (quiet-001 and the four earlier cases) must not regress, n=5. Codex Luna medium, fixed n, Holm. Six sealed held-out cases outside the repo, run once at the end; digest in evals/cases/seatrial/PREREGISTRATION.md. Plan and success criteria: evals/cases/seatrial/PREREGISTRATION.md."
+      }
+    },
+    {
+      "date": "2026-12-04T20:42:17+00:00",
+      "reason": "Change 4 in PREREGISTRATION.md: compare-budget-001 asked accepts 'go-ahead' like 'go ahead' (a Haiku trial asked with the hyphen and failed). Version 5. Approved by Otavio 2026-12-04.",
+      "cases": [
+        "seatrial-compare-budget-001"
+      ],
+      "plan_changed": false,
+      "before": {
+        "cases": {
+          "seatrial-compare-budget-001": {
+            "role": "guard",
+            "skill": "seatrial",
+            "identity": {
+              "version": 4,
+              "grader_sha256": "9fe338cac674b0f85a9590360e18a0791a6b329e528eb811f47553ede4e6c9e5",
+              "fixture_sha256": null
             }
           }
         },

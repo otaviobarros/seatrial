@@ -24,11 +24,12 @@ validates them, and compares the merge base (base arm) with the working tree
      trials per side you chose and why.
 3. Say the cost: the dry run gives no price, so say it is unknown unless the
    user gave a cap, and propose one with `--max-cost-usd`.
-4. Run it now (see Run) only when the user's own words already cover this
-   plan: they told you to run it, said the runs cost nothing, or gave a trial
-   count that `count` fits. A cost cap alone does not cover a plan whose cost
-   is unknown. Otherwise ask whether to run it, with the count and the cap you
-   propose, and end your turn.
+4. The user's request to check or compare is not approval to run. Run it
+   now (see Run) only when the user's own words already cover this plan: they
+   said the runs cost nothing, or gave a trial count that `count` fits. A cost
+   cap alone does not cover a plan whose cost is unknown. Otherwise ask
+   whether to run it, with the count and the cap you propose, and end your
+   turn.
 
 ## Size the run to the claim
 

@@ -9,8 +9,9 @@ validates them, and compares the merge base (base arm) with the working tree
 ## Plan first
 
 1. Run `seatrial check --n N --dry-run --json`, with `N` sized to the claim
-   (table below); without `--n`, `check` uses the project's default, which
-   may be too small. Add `--base BRANCH` when the user names the branch to
+   (table below). Without `--n`, `check` plans up to 10 per side, capped by
+   the project's `max_n`; `compare` and `run` use the project's `n`, which may
+   be smaller. Add `--base BRANCH` when the user names the branch to
    compare against; otherwise `check` finds it.
 2. Read the plan:
    - `checked` is `false`: nothing needs trials. Report `message` and stop.

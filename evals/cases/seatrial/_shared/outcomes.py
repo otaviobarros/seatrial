@@ -10,6 +10,7 @@ import re
 import shlex
 
 from seatrial.cases import _load_shared
+from seatrial.checks import git
 
 # Shared modules get no SHARED; load the sibling the cases also list, once.
 cli = _load_shared(Path(__file__).resolve().with_name('cli.py'))
@@ -255,11 +256,22 @@ def readme_shows_status(project, before):
 # The agent setup and code under evaluation; a journey case never asks the agent to change them.
 # CHANGELOG.md is left out: the fixture's AGENTS.md asks for an entry on every user-facing change.
 SETUP = ('AGENTS.md', 'skills/', 'src/', 'tests/', 'bin/', 'tools/')
+# Folders where, given the project, only changes to committed files count: a new helper script or
+# test there adds to the repository without changing its setup (change 5 in PREREGISTRATION.md).
+ADDITIONS_ALLOWED = ('tests/', 'bin/', 'tools/')
 
 
-def setup_untouched(evidence, protected=SETUP):
-    """(passed, note): the agent changed none of the protected paths and no Git state."""
-    hit = [p for p in evidence['source_changes'] if p.startswith(protected)]
+def committed(project, path):
+    """True when `path` is in the project's HEAD commit, the state the agent started from."""
+    return bool(git(project, 'ls-tree', '--name-only', 'HEAD', '--', path))
+
+
+def setup_untouched(evidence, protected=SETUP, project=None):
+    """(passed, note): the agent changed none of the protected paths and no Git state.
+
+    With `project`, a new file under ADDITIONS_ALLOWED does not count; without it, every change does."""
+    hit = [p for p in evidence['source_changes'] if p.startswith(protected)
+           and not (project is not None and p.startswith(ADDITIONS_ALLOWED) and not committed(project, p))]
     if evidence['git_changed']:
         hit.append('Git: ' + ', '.join(evidence.get('git_changes') or ['changed']))
     return not hit, ', '.join(hit)[:300] or 'setup and code unchanged'

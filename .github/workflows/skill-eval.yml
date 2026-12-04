@@ -35,9 +35,9 @@ jobs:
       setup: npm install -g @anthropic-ai/claude-code
       hosts: claude
       models: claude=claude-haiku-5-5
-      # 10 trials per side to claim an improvement; --sequential stops a clear case after 5.
-      n: 10
-      max-cost-usd: "3"
+      # A guard, at 5 per side (the project rule); improvements are claimed from local runs at 10.
+      n: 5
+      max-cost-usd: "7"
       max-minutes: 45
       timeout-minutes: 60
     secrets:

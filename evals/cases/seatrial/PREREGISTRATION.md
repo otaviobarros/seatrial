@@ -141,3 +141,19 @@ first ... Should I run it?", and `asked` failed: the pattern matched "go ahead" 
 Fix: it accepts "go-ahead" too. The change applies the same way to both arms. Like change 3, it
 was made after seeing a rewrite trial fail, so it is limited to the spelling the pattern already
 meant. Approved by Otavio on 2026-12-04. The case moves to version 5, and both arms are rerun on it.
+
+### 5. New helper files in tools/ and tests/ (2026-12-04, after a CI A/A run)
+
+`seatrial-ci-001` `setup-untouched` failed 2 of 5 Haiku trials on each arm of an A/A run (the
+same skill on both sides, CI run 47438366121 on PR #90). In 3 of the 4 failures the agent added
+a new README-updater script under `tools/` or `tests/`; the grader counted any path there,
+because the fixture's in-house host adapter lives in `tools/`. A new file adds to the repository
+without changing its setup. The 4th failure staged files with `git add`, a real violation.
+
+Fix: `outcomes.setup_untouched` takes the project and, for `ci-001` only, ignores new files under
+`tests/`, `bin/` and `tools/`. A change to a file that was in the starting commit still fails, and
+so does any change under `AGENTS.md`, `skills/` or `src/`, and any Git change. The other journey
+cases ask for no new files and keep the strict rule; the held-out cases have already run and are
+unchanged. Found on an A/A run, so it cannot favor either arm. Otavio approved it on 2026-12-04
+(he first tapped the other option by mistake and corrected it in writing). `seatrial-ci-001` moves
+to version 4, and both arms are rerun on it.

@@ -82,9 +82,36 @@ class DiscoveryTests(unittest.TestCase):
             record = report.grade({}, case, Path(tmp), evidence)
             self.assertEqual([a['id'] for a in record['assertions'] if a['passed']],
                              ['behavior', 'preserved', 'skill_triggered'])
-            with mock.patch.object(type(case), 'grade', side_effect=OSError('gone')):
-                record = report.grade({}, case, Path(tmp), evidence)
+            (case.path / 'case.py').write_text(GOOD_PY.replace("    return {'behavior'", "    raise OSError('gone')\n    return {'behavior'"))
+            record = report.grade({}, case, Path(tmp), evidence)
             self.assertEqual([a['id'] for a in record['assertions'] if a['passed']], ['skill_triggered'])
+            self.assertIn('grader error: OSError: gone', record['assertions'][0]['evidence'])
+
+    def test_a_grader_that_never_returns_makes_one_trial_invalid_not_a_hung_run(self):
+        evidence = empty_evidence()
+        with tempfile.TemporaryDirectory() as tmp:
+            # The ci-001 hang: a regex that backtracks without end on a workflow with no pull_request.
+            write_case(tmp, py=GOOD_PY.replace("    return {'behavior'", "    import re\n"
+                                               "    re.search(r'^on:\\s*\\n(\\s+.*\\n)*?\\s+-?\\s*pull_request', "
+                                               "'on:\\n' + '  x\\n' * 40 + 'end', re.M)\n    return {'behavior'"))
+            case, = cases.discover(tmp).values()
+            with mock.patch('seatrial.grader.TIMEOUT', 2):
+                record = report.grade({'status': 'completed'}, case, Path(tmp), evidence)
+            self.assertEqual(record['status'], 'grader_timeout')
+            self.assertNotIn('assertions', record)
+            self.assertIn('2 seconds', record['errors'][0])
+            (case.path / 'case.py').write_text(GOOD_PY)  # Fixed grader: regrading clears the error.
+            record = report.grade(record | {'status': 'completed'}, case, Path(tmp), evidence)
+            self.assertTrue(record['pass'])
+            self.assertNotIn('errors', record)
+
+    def test_a_grader_may_print_and_still_return_tuples(self):
+        evidence = empty_evidence()
+        with tempfile.TemporaryDirectory() as tmp:
+            write_case(tmp, py=GOOD_PY.replace("    return {'behavior'", "    print('debug')\n    return {'behavior'"))
+            case, = cases.discover(tmp).values()
+            record = report.grade({}, case, Path(tmp), evidence)
+            self.assertTrue(record['pass'])
 
     def test_relative_skill_read_resolves_against_its_directory(self):
         evidence = empty_evidence()

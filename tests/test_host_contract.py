@@ -162,6 +162,59 @@ class HostContractTests(ProjectCase, unittest.TestCase):
             read = {'skill_reads': [{'path': '/x/.agents/skills/demo/SKILL.md', 'cwd': '.'}]}
             self.assertEqual(codex.ADAPTER.foreign_skills(t, read), ['/x/.agents/skills/demo/SKILL.md'])
 
+    def test_no_skill_trial_may_read_the_projects_own_skill_files(self):
+        """A fixture with a skills folder is the task, the same in every arm: reading it is not contamination."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / 'project'
+            (project / 'skills/changelog').mkdir(parents=True)
+            t = Trial(root / 'trial', project, None, 'Check it.', 'model-x', 'low', 60)
+            codex_reads = {'skills': ['skills/changelog/SKILL.md', 'SKILL.md', 'HEAD^:skills/changelog/SKILL.md',
+                                      '/home/u/.codex/skills/x/SKILL.md', 'other/SKILL.md'],
+                           'skill_reads': [{'path': 'skills/changelog/SKILL.md', 'cwd': '.'},
+                                           {'path': 'SKILL.md', 'cwd': './skills/changelog'},
+                                           {'path': 'HEAD^:skills/changelog/SKILL.md', 'cwd': None},
+                                           {'path': '/home/u/.codex/skills/x/SKILL.md', 'cwd': '.'},
+                                           {'path': 'other/SKILL.md', 'cwd': None}],
+                           'commands': []}
+            self.assertEqual(runner.isolation_findings(codex.ADAPTER, t, codex_reads),
+                             {'foreign_skills': ['/home/u/.codex/skills/x/SKILL.md', 'other/SKILL.md']})
+            inside = str(project / 'skills/changelog/SKILL.md')
+            claude_reads = {'skills': [inside, 'demo-plugin:demo', str(project / '../elsewhere/SKILL.md')],
+                            'commands': []}
+            self.assertEqual(runner.isolation_findings(hosts.get('claude'), t, claude_reads),
+                             {'foreign_skills': sorted(['demo-plugin:demo', str(project / '../elsewhere/SKILL.md')])})
+            installed = Trial(root / 'trial', project, root / 'plugin', 'Check it.', 'model-x', 'low', 60)
+            self.assertEqual(codex.ADAPTER.foreign_skills(installed, codex_reads), ['/home/u/.codex/skills/x/SKILL.md'])
+            self.assertEqual(codex.ADAPTER.unknown_skills(installed, codex_reads), ['other/SKILL.md'])
+            self.assertEqual(codex._skill_reads(['bash', '-lc', 'python3 -c \'print(open(root/"skills/changelog/SKILL.md").read())\'']),
+                             [{'path': 'skills/changelog/SKILL.md', 'cwd': '.'}])
+            self.assertEqual(codex._skill_reads('git show HEAD^:skills/changelog/SKILL.md'),
+                             [{'path': 'HEAD^:skills/changelog/SKILL.md', 'cwd': '.'}])
+            agents = {'skill_reads': [{'path': '.agents/skills/demo/SKILL.md', 'cwd': '.'}]}
+            self.assertEqual(codex.ADAPTER.foreign_skills(t, agents), ['.agents/skills/demo/SKILL.md'])
+
+    def test_a_guessed_skill_path_in_the_private_home_that_does_not_exist_is_not_foreign(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / 'home'
+            (home / 'codex/skills/.system/bundled').mkdir(parents=True)
+            (home / 'codex/skills/.system/bundled/SKILL.md').write_text('x')
+            project = root / 'project'
+            project.mkdir()
+            guessed = str(home / 'codex/skills/.system/../seatrial/SKILL.md')
+            bundled = str(home / 'codex/skills/.system/bundled/SKILL.md')
+            reads = [{'path': guessed, 'cwd': '.'}, {'path': bundled, 'cwd': '.'},
+                     {'path': '~/.codex/skills/x/SKILL.md', 'cwd': '.'}, {'path': '/seatrial/SKILL.md', 'cwd': '.'}]
+            self.assertEqual(codex._skill_reads("rg --files /x/.homes 2>/dev/null | rg '/seatrial/SKILL.md$'"),
+                             [{'path': '/seatrial/SKILL.md', 'cwd': '.'}])
+            codex._mark_missing(reads, home)
+            evidence = {'skills': [r['path'] for r in reads], 'skill_reads': reads, 'commands': []}
+            for plugin in (root / 'plugin', None):
+                t = Trial(root / 'trial', project, plugin, 'Check it.', 'model-x', 'low', 60)
+                self.assertEqual(runner.isolation_findings(codex.ADAPTER, t, evidence),
+                                 {'foreign_skills': [bundled]}, plugin)
+
     def test_environment_keeps_temporary_files_in_project_scratch(self):
         for name, adapter in hosts.available().items():
             with self.subTest(host=name), tempfile.TemporaryDirectory() as tmp:

@@ -572,6 +572,39 @@ class RunnerTests(FakeProject, unittest.TestCase):
         self.assertEqual((record['status'], record['foreign_skills']), ('contaminated', ['demo']))
         self.assertNotIn('pass', record)
 
+    def test_a_baseline_trial_that_reads_the_projects_own_skill_is_graded(self):
+        class Reader(Fake):
+            strict = False
+
+            def collect(self, trial):
+                evidence = super().collect(trial)
+                evidence['skills'] = [str(trial.project / 'skills/changelog/SKILL.md')]  # The task's own files.
+                return evidence
+
+            def project_skills(self, trial, evidence):
+                return [] if self.strict else [s for s in evidence['skills'] if str(trial.project) in s]
+
+        reader = Reader()
+        with mock.patch.object(hosts, 'get', lambda name: reader):
+            ok, out = self.cli('run', '--rev', 'NONE', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+            work = Path(out.split('run directory (local only): ')[1].strip())
+            [record] = [json.loads(line) for line in (work / 'records.jsonl').read_text().splitlines()]
+            self.assertEqual(record['status'], 'completed')
+            self.assertNotIn('foreign_skills', record)
+            self.assertIn('pass', record)
+
+            reader.strict = True  # A run made before project reads were allowed: contaminated, ungraded.
+            ok, out = self.cli('run', '--rev', 'NONE', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+            work = Path(out.split('run directory (local only): ')[1].strip())
+            [record] = [json.loads(line) for line in (work / 'records.jsonl').read_text().splitlines()]
+            self.assertEqual(record['status'], 'contaminated')
+            reader.strict = False  # Regrade applies the current rules to the retained evidence.
+            ok, out = self.cli('regrade', str(work))
+            self.assertTrue(ok, out)
+            [record] = [json.loads(line) for line in (work / 'records-regraded.jsonl').read_text().splitlines()]
+            self.assertEqual((record['status'], record['reclassified_from']), ('completed', 'contaminated'))
+            self.assertIn('pass', record)
+
     def test_none_is_rejected_for_a_host_without_no_plugin_support(self):
         class PluginOnly(Fake):
             supports_no_plugin = False

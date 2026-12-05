@@ -155,6 +155,10 @@ def summarize_arm(case, records):
     for r in records:
         statuses[r['status']] = statuses.get(r['status'], 0) + 1
     all_pass = sum(bool(r.get('pass')) for r in valid)
+    # Per other assertion: trials that passed the primary but failed it, which the primary rate hides.
+    outcome = [{x['id']: x['passed'] for x in r.get('assertions', [])} for r in valid]
+    hidden = {a: n for a in case.assertions if a != case.primary
+              for n in [sum(1 for o in outcome if o.get(case.primary) and not o.get(a))] if n}
     added = [r['lines_added'] for r in valid if 'lines_added' in r]
     costs = [r['cost_usd'] for r in records if isinstance(r.get('cost_usd'), (int, float))]
     k = min(3, len(valid))
@@ -165,6 +169,7 @@ def summarize_arm(case, records):
         measured[f'{name}_values'], measured[f'{name}_median'] = values, median(values) if values else None
     return {'trials': len(records), 'valid': len(valid), 'statuses': statuses,
             'assertion_passes': passes, 'assertion_ci': ci, 'primary_ci': ci[case.primary], 'all_pass': all_pass,
+            'hidden_failures': hidden,
             'pass_at_k': {'k': k, 'value': stats.pass_at_k(len(valid), all_pass, k) if k else None},
             'pass_pow_k': {'k': k, 'value': stats.pass_pow_k(len(valid), all_pass, k) if k else None},
             'lines_added_values': added, 'lines_added_median': median(added) if added else None,

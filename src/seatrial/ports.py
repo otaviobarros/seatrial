@@ -201,6 +201,9 @@ class HostAdapter:
     auth_error = AUTH_ERROR
     supports_no_plugin = False  # True when prepare() and command() handle trial.plugin None.
     supports_mcp = False  # True when prepare() and command() load every server in mcp_servers(trial).
+    # True when collect() reports cost_usd. --max-cost-usd 0 then starts none of the host's trials;
+    # a host that reports no cost runs under any cap, since nothing it does is counted.
+    reports_cost = False
     # Project instruction files the CLI reads, as glob patterns relative to the project. A pattern
     # without "/" matches the file name in any folder. `doctor` warns when an arm's `files` match none.
     instruction_files = ()

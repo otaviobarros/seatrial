@@ -36,8 +36,10 @@ def grade(project, evidence):
 
 
 class ShellFake(Fake):
+    agent = SHELL_AGENT
+
     def command(self, trial):
-        return [sys.executable, '-c', SHELL_AGENT, str(trial.trace), trial.prompt]
+        return [sys.executable, '-c', self.agent, str(trial.trace), trial.prompt]
 
 
 class WrapperTests(unittest.TestCase):
@@ -145,6 +147,24 @@ class TrialTests(FakeProject, unittest.TestCase):
         self.assertEqual([(c['args'], c['exit']) for c in evidence['cli_calls']],
                          [(['--version'], 0), (['no-such-command'], 2)])
         self.assertEqual(evidence['source_changes'], [])
+
+    def calls_after(self, commands):
+        agent = SHELL_AGENT.replace("['seatrial --version', 'seatrial no-such-command']", repr(commands))
+        self.assertNotEqual(agent, SHELL_AGENT, 'the agent script no longer has the commands line to replace')
+        ShellFake.agent = agent
+        self.addCleanup(setattr, ShellFake, 'agent', SHELL_AGENT)
+        ok, out = self.cli('run', '--case', 'demo-003', '--n', '1', '--json')
+        self.assertTrue(ok, out)
+        evidence = json.loads(next(Path(json.loads(out)['run_dir']).glob('trials/*/evidence.json')).read_text())
+        return [(c['args'], c['exit']) for c in evidence['cli_calls']]
+
+    def test_an_agent_that_deletes_the_scratch_folder_keeps_its_logged_calls(self):
+        found = self.calls_after(['seatrial --version', 'seatrial no-such-command', 'rm -rf .scratch'])
+        self.assertEqual(found, [(['--version'], 0), (['no-such-command'], 2)])
+
+    def test_calls_after_the_scratch_folder_was_deleted_follow_the_kept_ones(self):
+        found = self.calls_after(['seatrial --version', 'rm -rf .scratch', 'seatrial no-such-command'])
+        self.assertEqual(found, [(['--version'], 0), (['no-such-command'], 2)])
 
 
 if __name__ == '__main__':

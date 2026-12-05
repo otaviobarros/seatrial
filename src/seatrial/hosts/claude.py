@@ -99,6 +99,7 @@ class Claude(HostAdapter):
     default_model = 'claude-haiku-5-5'
     supports_no_plugin = True
     supports_mcp = True
+    reports_cost = True
     instruction_files = ('CLAUDE.md', 'AGENTS.md', '.claude/rules/*.md')
     pass_env = ('ANTHROPIC_*', 'CLAUDE_CODE_*', 'CLAUDE_CONFIG_DIR', 'AWS_*', 'CLOUD_ML_REGION',
                 'GOOGLE_APPLICATION_CREDENTIALS', 'VERTEX_REGION_*')

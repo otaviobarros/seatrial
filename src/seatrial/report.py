@@ -825,7 +825,9 @@ def _case_block(summary, case_id, host, entry, result):
     gap = max(size - ui.width(title) - ui.width(chip), 2)
     lines = [title + ' ' * gap + chip]
     primary = meaning.get('primary') or {}
-    sides = [(name, primary.get(key)) for name, key in (('before', 'base'), ('after', 'head')) if primary.get(key)]
+    # An arm with no valid trials has no rate or interval to draw.
+    sides = [(name, primary[key]) for name, key in (('before', 'base'), ('after', 'head'))
+             if (primary.get(key) or {}).get('ci')]
     pairs = []
     for index, (name, found) in enumerate(sides):
         low, high = (round(x * 100) for x in found['ci'])
@@ -941,8 +943,8 @@ def terminal(summary, details=False):
     if total is not None:
         facts.append(('total cost', f'{total:.2f} USD'))
     if facts:
-        out += ['', ui.section('Method'), ''] + [ui.style(line, 'dim') if not ui.ANSI.search(line) else line
-                                                  for line in ui.rows(facts)]
+        out += ['', ui.section('Method'), ''] + ui.rows([(label, value if ui.ANSI.search(value) else
+                                                          ui.style(value, 'dim')) for label, value in facts])
     return '\n'.join(out)
 
 

@@ -94,8 +94,11 @@ def _query_background():
         return None
     fd = sys.stdin.fileno()
     try:
+        # A background job that changed the terminal mode would be stopped by SIGTTOU.
+        if os.getpgrp() != os.tcgetpgrp(fd):
+            return None
         saved = termios.tcgetattr(fd)
-    except termios.error:
+    except (termios.error, OSError):
         return None
     answer = ''
     try:
@@ -225,8 +228,12 @@ def wrap(text, size, indent=''):
     lines, line = [], ''
     for word in str(text).split(' '):
         if line and width(line) + 1 + width(word) > size:
-            lines.append(line)
-            line = indent + word
+            # A color open at the break carries on to the next line.
+            codes = ANSI.findall(line)
+            reset = max((i for i, c in enumerate(codes) if c == '\x1b[0m'), default=-1)
+            carry = ''.join(codes[reset + 1:])
+            lines.append(line + ('\x1b[0m' if carry else ''))
+            line = indent + carry + word
         else:
             line = f'{line} {word}' if line else word
     return lines + [line]
@@ -321,8 +328,9 @@ def verdict(text):
     """A verdict cell: the chip of the leading verdict word, then any qualifiers (costlier, noisy) as text."""
     if not color_enabled():
         return str(text)
-    word, _, rest = str(text).partition(',')
-    word, star = word.rstrip('*'), '*' if word.endswith('*') else ''
+    # The word may be followed by *, a sequential stop such as (n=9 significant), or comma-led notes.
+    found = re.match(r'([a-z-]+)(\*?)[,\s]*(.*)$', str(text))
+    word, star, rest = found.groups() if found else ('', '', '')
     if word not in VERDICT_STYLE:
         return style(text, 'dim')
     rest = rest.strip()
@@ -366,6 +374,20 @@ def trial_line(record, finished, scheduled):
 _live = {}
 
 
+def _clip(text, size):
+    """Text that may hold color codes, cut to at most size visible characters with an ellipsis."""
+    if width(text) <= size:
+        return text
+    out, shown = [], 0
+    for piece in re.split(r'(\x1b\[[0-9;]*m)', text):
+        if ANSI.fullmatch(piece):
+            out.append(piece)
+        elif shown < size - 1:
+            out.append(piece[:size - 1 - shown])
+            shown += len(out[-1])
+    return ''.join(out) + '…\x1b[0m'
+
+
 def live(line, stream, keep=False):
     """Show a progress line in place on a color terminal; keep=True leaves it in the scrollback.
 
@@ -373,6 +395,9 @@ def live(line, stream, keep=False):
     if not (color_enabled(stream) and stream.isatty()):
         print(line, file=stream, flush=True)
         return
+    if not keep:
+        # A line that wraps could not be cleared by the next one: clip it to the terminal.
+        line = _clip(line, shutil.get_terminal_size((100, 20)).columns - 1)
     stream.write('\r\x1b[2K' + line + ('\n' if keep else ''))
     stream.flush()
     _live[id(stream)] = not keep

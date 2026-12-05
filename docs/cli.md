@@ -359,7 +359,8 @@ shows how to publish them.
 </p>
 
 The terminal output uses the colors of the HTML report: exact on a terminal
-that sets `COLORTERM=truecolor`, the nearest of 256 colors elsewhere, and its
+that sets `COLORTERM=truecolor`, the nearest of 256 colors on a 256-color
+terminal, the basic ANSI colors elsewhere, and its
 light palette when the terminal reports a light background. On a terminal the
 progress bar updates in place and failed or incomplete trials stay on screen.
 A pipe, `NO_COLOR`, `TERM=dumb`, or `--no-color` prints plain text with one

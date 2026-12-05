@@ -401,11 +401,13 @@ def execute(cases, hosts, revisions, options, on_record=None, setups=None):
     def worker(job):
         if stop.is_set() or time.monotonic() + trial_timeout(job['case'], context) > deadline[0]:
             return
-        # Reaching the cap needs a reported cost: a host that reports none (spent stays 0) runs even under a
-        # cap of 0, since nothing it does is counted.
-        if options['max_cost_usd'] is not None and spent[0] > 0 and spent[0] >= options['max_cost_usd']:
+        # Once reported cost reaches the cap, no trial starts. Before any cost is reported, a cap of 0 skips
+        # only the trials of hosts that report cost: a host that reports none spends nothing that is counted.
+        cap = options['max_cost_usd']
+        if cap is not None and spent[0] >= cap and (spent[0] > 0 or context['adapters'][job['host']].reports_cost):
             capped.set()
-            stop.set()
+            if spent[0] > 0:
+                stop.set()
             return
         try:
             record = run_trial(job, context)

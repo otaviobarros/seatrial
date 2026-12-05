@@ -772,7 +772,7 @@ class RunnerTests(FakeProject, unittest.TestCase):
         records = [json.loads(line) for line in (work / 'records.jsonl').read_text().splitlines()]
         self.assertEqual([r['status'] for r in records], ['completed'])
 
-    def capped_run(self, cost):
+    def capped_run(self, cost, reports_cost=False):
         def trial(job, context):
             return {'case_id': job['case'].id, 'case_version': 1, 'host': job['host'], 'arm': job['arm'],
                     'trial_index': job['index'], 'status': 'completed', 'wall_s': 0.1, 'cost_usd': cost}
@@ -780,9 +780,13 @@ class RunnerTests(FakeProject, unittest.TestCase):
         chosen = [cases.discover()['demo-001']]
         options = {'n': 3, 'jobs': 1, 'models': {'fake': 'fake-model'}, 'effort': None, 'timeout': None,
                    'budget_usd': None, 'max_minutes': 10, 'max_cost_usd': 0.0}
-        with mock.patch.object(runner, 'run_trial', trial):
+        with mock.patch.object(runner, 'run_trial', trial), mock.patch.object(Fake, 'reports_cost', reports_cost):
             meta, records, _ = runner.execute(chosen, ['fake'], {'run': 'WORKTREE'}, options)
         return meta, records
+
+    def test_a_zero_cost_cap_starts_no_trial_on_a_host_that_reports_cost(self):
+        meta, records = self.capped_run(0.25, reports_cost=True)
+        self.assertEqual((len(records), meta['stopped_early'], meta['stopped_by']), (0, True, 'max_cost_usd'))
 
     def test_a_zero_cost_cap_runs_a_host_that_reports_no_cost(self):
         meta, records = self.capped_run(None)
@@ -800,6 +804,8 @@ class RunnerTests(FakeProject, unittest.TestCase):
     def test_a_negative_cost_cap_is_refused(self):
         with self.assertRaises(SystemExit):
             self.cli('run', '--case', 'demo-001', '--host', 'fake', '--n', '1', '--max-cost-usd', '-1')
+        with self.assertRaises(SystemExit):  # NaN compares false with any spend, so it would never stop.
+            self.cli('run', '--case', 'demo-001', '--host', 'fake', '--n', '1', '--max-cost-usd', 'nan')
         ok, out = self.cli('run', '--case', 'demo-001', '--host', 'fake', '--n', '1', '--max-cost-usd', '0')
         self.assertTrue(ok, out)  # The fake host reports no cost, so a $0 cap lets it run.
 

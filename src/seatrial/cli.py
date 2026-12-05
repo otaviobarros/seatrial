@@ -30,6 +30,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -159,7 +160,8 @@ def build_parser():
                                'on your cases; calls the host CLIs and spends quota')
     baseline.add_argument('--no-baseline', action='store_true', help='Do not offer to grade the baseline')
     init.add_argument('--max-cost-usd', type=float, default=None,
-                      help='Stop the baseline once host-reported cost reaches this total')
+                      help='Stop the baseline once host-reported cost reaches this total; trials on a host '
+                           'that reports no cost spend nothing, so even a cap of 0 lets them run')
     add_json(init)
     state = commands.add_parser('status', help='Where this project is: no config, no cases, no baseline, a change '
                                 'to check, a stale baseline, or up to date; and the command to run next. No model calls')
@@ -620,8 +622,8 @@ def resolve_options(parser, args):
     for name, value, cap in checks:
         if not 1 <= value <= cap:
             parser.error(f'--{name} must be between 1 and {cap} (limits in {config.FILENAME})')
-    if getattr(args, 'max_cost_usd', None) is not None and args.max_cost_usd < 0:
-        parser.error('--max-cost-usd must be 0 or more')
+    if getattr(args, 'max_cost_usd', None) is not None and not 0 <= args.max_cost_usd < math.inf:
+        parser.error('--max-cost-usd must be a number, 0 or more')
     return values
 
 

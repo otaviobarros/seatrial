@@ -642,6 +642,26 @@ class HeadlineTests(unittest.TestCase):
         self.assertEqual(self.lines(clean)[0], '1 case ran: the main check passed 6 of 7 trials.')
         self.assertTrue(self.lines(clean)[2].startswith('To see whether'))
 
+    def test_one_arm_names_only_checks_that_failed_where_the_main_check_passed(self):
+        failing = arm(valid=7, behavior=6, preserved=6)  # preserved failed only in the trial that failed behavior
+        failing.update(all_pass=6, hidden_failures={})
+        data = summary(solo={'arms': {'head': failing}})
+        data['cases']['solo']['assertions'] = ASSERTIONS
+        self.assertEqual(self.lines(data)[0], '1 case ran: the main check passed 6 of 7 trials.')
+        two = summary(a={'arms': {'head': {**arm(valid=7, behavior=6, preserved=5), 'hidden_failures': {'preserved': 1}}}},
+                      b={'arms': {'head': arm()}})
+        self.assertIn('failed another check: `preserved` in `a`.', self.lines(two)[0])
+
+    def test_an_arm_counts_other_checks_that_failed_where_the_primary_passed(self):
+        from types import SimpleNamespace
+        case = SimpleNamespace(assertions=ASSERTIONS, primary='behavior')
+
+        def record(behavior, preserved):
+            return {'status': 'completed', 'pass': behavior and preserved, 'wall_s': 1,
+                    'assertions': [{'id': 'behavior', 'passed': behavior}, {'id': 'preserved', 'passed': preserved}]}
+        found = report.summarize_arm(case, [record(True, False), record(False, False), record(True, True)])
+        self.assertEqual(found['hidden_failures'], {'preserved': 1})
+
     def test_a_one_arm_run_of_a_revision_offers_a_runnable_compare(self):
         from seatrial import headline
         data = summary(solo={'arms': {'run': arm(behavior=7)}})

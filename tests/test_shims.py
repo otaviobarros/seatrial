@@ -149,7 +149,9 @@ class TrialTests(FakeProject, unittest.TestCase):
         self.assertEqual(evidence['source_changes'], [])
 
     def calls_after(self, commands):
-        ShellFake.agent = SHELL_AGENT.replace("['seatrial --version', 'seatrial no-such-command']", repr(commands))
+        agent = SHELL_AGENT.replace("['seatrial --version', 'seatrial no-such-command']", repr(commands))
+        self.assertNotEqual(agent, SHELL_AGENT, 'the agent script no longer has the commands line to replace')
+        ShellFake.agent = agent
         self.addCleanup(setattr, ShellFake, 'agent', SHELL_AGENT)
         ok, out = self.cli('run', '--case', 'demo-003', '--n', '1', '--json')
         self.assertTrue(ok, out)

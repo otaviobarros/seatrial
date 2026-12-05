@@ -350,9 +350,13 @@ def _single(summary, results, prefix):
             passes, valid = passes + p, valid + v
             # Trials that passed the main check but failed another; older summaries lack all_pass.
             hidden += max(p - s['all_pass'], 0) if isinstance(s.get('all_pass'), int) else 0
-            for assertion, count in s['assertion_passes'].items():
-                if assertion != entry['primary'] and count < v:
-                    others[assertion] = others.get(assertion) or (entry.get('assertions') or {}).get(assertion) == 'zero'
+            # Name only checks that failed in trials that passed the main one; older summaries lack
+            # hidden_failures, so fall back to every other check that failed.
+            failed = (s['hidden_failures'] if isinstance(s.get('hidden_failures'), dict) else
+                      {a: 1 for a, count in s['assertion_passes'].items() if a != entry['primary'] and count < v})
+            for assertion in failed:
+                key = f'{assertion}` in `{case_id}' if len(results) > 1 else assertion
+                others[key] = others.get(key) or (entry.get('assertions') or {}).get(assertion) == 'zero'
             where = f'{case_id} {report.arm_label(summary, arm)}' if len(setups) > 1 else case_id
             rows.append((p / v if v else 0, f'{where} ({p}/{v})'))
     if not valid:

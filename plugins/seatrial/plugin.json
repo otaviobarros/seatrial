@@ -42,9 +42,9 @@
         "brandColor": "#0A6E9C",
         "brandColorDark": "#4FD1FF",
         "composerIcon": "./assets/icon-light.png",
-        "composerIconDark": "./assets/icon-dark.png",
+        "composerIconDark": "./.claude-plugin/icon.png",
         "logo": "./assets/icon-light.png",
-        "logoDark": "./assets/icon-dark.png"
+        "logoDark": "./.claude-plugin/icon.png"
       },
       "onboardingSkill": "./skills/seatrial/SKILL.md"
     }

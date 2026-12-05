@@ -28,7 +28,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Fail when skills/ and evals/cases/ both change
+      - name: Fail when the skill and evals/cases/ both change
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           changed=$(git diff --name-only --no-renames "$BASE...$HEAD")  # Both paths of a rename.
-          skills=$(printf '%s\n' "$changed" | grep -E '^skills/' || true)
+          skills=$(printf '%s\n' "$changed" | grep -E '^plugins/seatrial/skills/' || true)
           cases=$(printf '%s\n' "$changed" | grep -E '^evals/(cases/|preregistration\.json$)' || true)
           if [ -z "$skills" ] || [ -z "$cases" ]; then
             echo "The skill and the cases change apart."
@@ -47,5 +47,5 @@ jobs:
             echo "::warning::This pull request changes the skill and its cases together; the label skill-and-cases-approved allows it."
             exit 0
           fi
-          echo "::error::This pull request changes skills/ and evals/cases/ together, so the eval could be tuned to the skill or the skill to the eval. Split it, or add the label skill-and-cases-approved with a written reason."
+          echo "::error::This pull request changes plugins/seatrial/skills/ and evals/cases/ together, so the eval could be tuned to the skill or the skill to the eval. Split it, or add the label skill-and-cases-approved with a written reason."
           exit 1

@@ -1,6 +1,6 @@
 """Drift between what the skill and the docs tell an agent to run and what the CLI accepts.
 
-Every `seatrial ...` command in skills/**/*.md, README.md, and docs/*.md must parse with the real
+Every `seatrial ...` command in plugins/seatrial/skills/**/*.md, README.md, and docs/*.md must parse with the real
 argparse parser: no unknown command, no unknown flag, no bad choice. Values that are placeholders,
 such as `--n N` or `--case <id>`, count as valid. No model calls; it runs in CI on every push.
 
@@ -18,7 +18,7 @@ from unittest import mock
 from seatrial import cli
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILLS = ROOT / 'skills'
+SKILLS = ROOT / 'plugins' / 'seatrial' / 'skills'
 DOCS = [ROOT / 'README.md', *sorted((ROOT / 'docs').glob('*.md'))]
 # The commands the skill must teach: set up, see where the project is, write and check cases, check a
 # change, and read a result.

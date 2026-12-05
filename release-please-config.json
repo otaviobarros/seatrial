@@ -12,8 +12,8 @@
         {"type": "generic", "path": "src/seatrial/__init__.py"},
         {"type": "generic", "path": "docs/ci.md"},
         {"type": "generic", "path": "action.yml"},
-        {"type": "json", "path": ".claude-plugin/plugin.json", "jsonpath": "$.version"},
-        {"type": "json", "path": "plugin.json", "jsonpath": "$.version"}
+        {"type": "json", "path": "plugins/seatrial/.claude-plugin/plugin.json", "jsonpath": "$.version"},
+        {"type": "json", "path": "plugins/seatrial/plugin.json", "jsonpath": "$.version"}
       ]
     }
   }

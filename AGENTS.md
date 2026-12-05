@@ -17,11 +17,13 @@ disposable project.
   and breaking-change subjects into `CHANGELOG.md` and the next version. Release by
   merging the release PR; it owns the version in `pyproject.toml`, `__init__.py`, and both
   plugin manifests.
-- The repository root is also the seatrial plugin: `.claude-plugin/` for Claude Code, and the
-  portable [Agent Plugins](https://agent-plugins.org) manifest `plugin.json` for Codex and other
-  clients, with Codex listing data under `extensions["com.openai"]` and its marketplace in
-  `.agents/plugins/`. Both ship `skills/`. Keep the two manifests' shared fields equal:
+- `plugins/seatrial/` is the seatrial plugin and holds the skill, in `skills/seatrial/`. It has
+  `.claude-plugin/plugin.json` for Claude Code and the portable
+  [Agent Plugins](https://agent-plugins.org) manifest `plugin.json` for Codex and other clients,
+  with Codex listing data under `extensions["com.openai"]`. The marketplaces sit at the
+  repository root: `.claude-plugin/` and `.agents/plugins/`. Plugin directories scan only
+  `plugins/seatrial/`, so keep it to Markdown, JSON, and images. Keep the two manifests' shared fields equal:
   `tests/test_plugins.py` checks them, and CI validates and installs the plugin on both hosts.
-- Change `skills/` and `evals/cases/` (or `evals/preregistration.json`) in separate pull
+- Change `plugins/seatrial/skills/` and `evals/cases/` (or `evals/preregistration.json`) in separate pull
   requests, so neither is tuned to the other. The separation workflow fails a pull request
   that touches both, unless a maintainer adds the label `skill-and-cases-approved`.

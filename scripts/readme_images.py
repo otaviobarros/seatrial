@@ -279,24 +279,6 @@ def hero(t):
     return _hero_card(t, 1280, 420, social=False)
 
 
-def how_it_works(t):
-    parts, _ = cards([
-        ('Case', ['A small project', 'and a plain', 'request'], 'build()'),
-        ('Mount', ['Skills, files,', 'and MCP at one', 'revision'], 'main | WORKTREE'),
-        ('Agent', ['The real CLI,', "on the arm's", 'model, isolated'], 'claude · codex'),
-        ('Evidence', ['Commands, edits,', 'skills, and the', 'final message'], 'evidence.json'),
-        ('Grade', ['Your code', 'decides pass', 'or fail'], 'grade()'),
-    ], t)
-    bottom = 44 + CARD_H
-    parts.append(f'<path d="M20,{bottom + 14} v10 H940 v-10" fill="none" stroke="{t["line"]}" stroke-width="2" '
-                 'stroke-linejoin="round"/>')
-    parts.append(f'<path d="M480,{bottom + 24} V{bottom + 46}" stroke="{t["line"]}" stroke-width="2"/>')
-    parts.append(banner(bottom + 46, 'Repeat n times per case, host, and arm, into summary.json', t, 520))
-    parts.append(caption('One trial', t))
-    return svg(960, bottom + 106, '\n'.join(parts),
-               'How a trial runs: case, mount, agent, evidence, grade, repeated into a summary')
-
-
 def workflow(t):
     parts, centres = cards([
         ('Case', ['One behavior,', 'graded in code'], 'new-case'),
@@ -601,7 +583,7 @@ def main():
 
     OUT.mkdir(parents=True, exist_ok=True)
     summary, records, _ = showcase_data()
-    for name, draw in (('hero', hero), ('how-it-works', how_it_works), ('workflow', workflow),
+    for name, draw in (('hero', hero), ('workflow', workflow),
                        ('compare', compare), ('journey', journey), ('logo', logo)):
         for theme, palette in THEMES.items():
             (OUT / f'{name}-{theme}.svg').write_text(draw(palette))

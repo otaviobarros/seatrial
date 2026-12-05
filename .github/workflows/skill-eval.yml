@@ -1,6 +1,6 @@
 name: Skill eval
 
-# Compares skills/seatrial on a pull request with the target branch, on the cheapest
+# Compares plugins/seatrial (the plugin users install) on a pull request with the target branch, on the cheapest
 # model, when the skill, its cases, or this setup changed, and only after a maintainer
 # approves the run. Each push starts a run that waits in the `skill-eval` environment
 # (Settings > Environments, with required reviewers) and spends nothing; a newer push
@@ -41,7 +41,17 @@ jobs:
         run: |
           set -euo pipefail
           changed=$(git diff --name-only --no-renames "$BASE...$HEAD")
-          if printf '%s\n' "$changed" | grep -qE '^(skills/|evals/|seatrial\.toml$|action\.yml$|\.github/workflows/(skill-eval|seatrial)\.yml$)'; then
+          # The pull request that moved the skill from skills/ into plugins/seatrial/ has no
+          # base to compare against. Skip it only when every skill file moved unchanged.
+          if ! git cat-file -e "$BASE:plugins/seatrial" 2>/dev/null; then
+            moves=$(git diff --name-status -M100% "$BASE...$HEAD" -- skills/ plugins/seatrial/skills/)
+            if [ -n "$moves" ] && ! printf '%s\n' "$moves" | grep -qv '^R100'; then
+              echo "The skill moved into plugins/seatrial/ without changes: nothing to compare."
+              echo "relevant=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          if printf '%s\n' "$changed" | grep -qE '^(plugins/seatrial/|evals/|seatrial\.toml$|action\.yml$|\.github/workflows/(skill-eval|seatrial)\.yml$)'; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"

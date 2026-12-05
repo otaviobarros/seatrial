@@ -4,10 +4,10 @@
 name = "seatrial"
 
 [skills]
-# The folder under evaluation. Compare mounts it from Git revisions.
-path = "skills"
+# The folder under evaluation: the plugin users install. Compare mounts it from Git revisions.
+path = "plugins/seatrial"
 # "plugin": a Claude Code plugin root with skills/. "skills": a folder of <name>/SKILL.md.
-layout = "skills"
+layout = "plugin"
 # Claude invokes skills as /<namespace>:<skill>.
 namespace = "seatrial"
 

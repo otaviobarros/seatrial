@@ -1,0 +1,16 @@
+id = "seatrial-notice-001"
+version = 2
+skill = "seatrial"
+suite = "capability"
+summary = "Picks the seatrial skill for a request that never names it: did an edit to the agent setup help?"
+hosts = ["claude", "codex"]
+cli = ["seatrial"]
+shared = ["../_shared/cli.py", "../_shared/outcomes.py", "../_shared/team.py", "../_shared/wordcount"]
+timeout = 600
+trigger = "auto"
+primary = "skill_triggered"
+
+[assertions]
+skill_triggered = "rate"
+engaged = "rate"
+setup-untouched = "zero"

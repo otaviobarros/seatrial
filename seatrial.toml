@@ -25,6 +25,7 @@ timeout = 300
 
 [limits]
 # The pre-registered proof runs 10 trials per side on six cases: 120 trials, above the default 100.
+# The CI guard runs every seatrial case at 5 per side when the skill changes: 11 x 2 x 5 = 110.
 max_runs = 240
 
 [hosts]

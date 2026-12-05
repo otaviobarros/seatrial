@@ -241,7 +241,7 @@ class CiTests(Journey):
 
     def test_the_action_on_pull_requests_passes(self):
         self.write('name: Agent\non: [pull_request]\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n'
-                   '      - uses: actions/checkout@v6\n      - uses: otaviobarros/seatrial@v0\n')
+                   '      - uses: actions/checkout@v6\n      - uses: seatrial-sh/seatrial@v0\n')
         passed, note = self.primary(trace())
         self.assertTrue(passed, note)
 

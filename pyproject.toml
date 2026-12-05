@@ -22,10 +22,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/otaviobarros/seatrial"
-Documentation = "https://github.com/otaviobarros/seatrial/tree/main/docs"
-Issues = "https://github.com/otaviobarros/seatrial/issues"
-Changelog = "https://github.com/otaviobarros/seatrial/releases"
+Homepage = "https://github.com/seatrial-sh/seatrial"
+Documentation = "https://github.com/seatrial-sh/seatrial/tree/main/docs"
+Issues = "https://github.com/seatrial-sh/seatrial/issues"
+Changelog = "https://github.com/seatrial-sh/seatrial/releases"
 
 [project.scripts]
 seatrial = "seatrial.cli:entry"

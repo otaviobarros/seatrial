@@ -289,7 +289,7 @@ reusable workflow calls the action.
 
 ### Action
 
-The action `otaviobarros/seatrial`, listed on the GitHub Marketplace, installs
+The action `seatrial-sh/seatrial`, listed on the GitHub Marketplace, installs
 seatrial in a private virtual environment, runs `seatrial compare`, appends the
 comment Markdown to the job summary, and fails the step on a regression.
 Installing the host CLIs and signing them in stay your own steps before it, so
@@ -318,7 +318,7 @@ jobs:
 
       - name: Evaluate
         id: seatrial
-        uses: otaviobarros/seatrial@v0
+        uses: seatrial-sh/seatrial@v0
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         with:
@@ -419,7 +419,7 @@ on:
 jobs:
   pull-request:
     if: github.event_name == 'pull_request'
-    uses: otaviobarros/seatrial/.github/workflows/seatrial.yml@v0.6.0
+    uses: seatrial-sh/seatrial/.github/workflows/seatrial.yml@v0.6.0
     permissions:
       contents: read
       pull-requests: write
@@ -435,7 +435,7 @@ jobs:
 
   nightly:
     if: github.event_name == 'schedule'
-    uses: otaviobarros/seatrial/.github/workflows/seatrial.yml@v0.6.0
+    uses: seatrial-sh/seatrial/.github/workflows/seatrial.yml@v0.6.0
     permissions:
       contents: read
     with:
@@ -471,7 +471,7 @@ trial at a time can outlast `limits.max_minutes` and `timeout-minutes`. Raise
 | Input | Default | Meaning |
 |---|---|---|
 | `action-ref` | `v<seatrial-version>` from 0.6.0 on, else `v0`, or `main` before `v0` exists | Ref of the action that runs the evaluation |
-| `action-repository` | `otaviobarros/seatrial` | Repository that `action-ref` names, such as a fork's own for its CI |
+| `action-repository` | `seatrial-sh/seatrial` | Repository that `action-ref` names, such as a fork's own for its CI |
 | `seatrial-version` | latest | Version from PyPI; match the workflow's tag |
 | `seatrial-package` | none | pip requirement installed instead, such as a Git URL; a relative path resolves against the checkout |
 | `python-version` | `3.12` | Python for seatrial |

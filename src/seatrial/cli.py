@@ -791,11 +791,13 @@ def command_trials(parser, args, values, setups=None):
         print(ui.banner('seatrial', f'{len(jobs)} trials' + (' at most' if values['looks'] else '') +
                         f' on {", ".join(hosts)}'), file=chatter(args))
     try:
-        meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args), setups=setups)
+        try:
+            meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args),
+                                                 setups=setups)
+        finally:  # Also on Ctrl-C, so the message that follows starts on its own line.
+            ui.end_live(chatter(args))
     except SystemExit as error:
-        ui.end_live(chatter(args))
         return report_error(str(error), 'failed')
-    ui.end_live(chatter(args))
     if meta.get('pilot_only'):
         # A pilot of one trial per arm judges nothing; keep it out of the trend history.
         code = publish(args, meta, records, chosen, work)

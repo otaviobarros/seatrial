@@ -14,6 +14,7 @@ import re
 import select
 import shutil
 import sys
+import time
 
 # Old color names, kept so every caller reads the Sonar tokens: success is mint, failure is coral.
 ALIASES = {'green': 'safe', 'red': 'bad', 'yellow': 'warn', 'cyan': 'accent', 'blue': 'accent',
@@ -103,12 +104,16 @@ def _query_background():
     answer = ''
     try:
         tty.setcbreak(fd)
-        sys.stdout.write('\x1b]11;?\x1b\\')
+        # Follow OSC 11 with a device-attributes query, which every terminal answers after it: reading up to
+        # that answer leaves no late OSC 11 reply in the input for the shell or the next prompt to read.
+        sys.stdout.write('\x1b]11;?\x1b\\\x1b[c')
         sys.stdout.flush()
-        while select.select([fd], [], [], 0.1)[0]:
-            answer += os.read(fd, 64).decode(errors='replace')
-            if answer.endswith(('\x07', '\x1b\\')):
+        deadline = time.monotonic() + 1.0
+        while not re.search(r'\x1b\[\?[0-9;]*c', answer):
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([fd], [], [], left)[0]:
                 break
+            answer += os.read(fd, 64).decode(errors='replace')
     except OSError:
         return None
     finally:
@@ -201,6 +206,8 @@ def chip(text, token='accent', filled=True):
     Without color both read as [word], so the chip stays a separate token in plain text."""
     if not color_enabled():
         return f'[{text}]'
+    if filled and depth() == 4 and BASIC.get(token) in ('39', '90'):
+        filled = False  # Black on the default or gray background of 16 colors would barely show.
     if filled:
         return style(f' {text} ', 'bold', f'on-{token}', 'on-color')
     return style(f'[{text}]', token)
@@ -247,7 +254,8 @@ def panel(lines, token=None, size=None):
         return '\n'.join(lines)
     size = size or term_width()
     inner = size - 4
-    body = [''] + [part for line in lines for part in (wrap(line, inner) if line else [''])] + ['']
+    # A word wider than the card, such as a long path, is cut so the right border stays in place.
+    body = [''] + [_clip(part, inner) for line in lines for part in (wrap(line, inner) if line else [''])] + ['']
     edge = style('│', 'line')
     top = (style('┍' + '━' * (size - 2) + '┑', token) if token else style('┌' + '─' * (size - 2) + '┐', 'line'))
     out = [top] + [f'{edge} {line}{" " * (inner - width(line))} {edge}' for line in body]

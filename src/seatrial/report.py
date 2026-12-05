@@ -820,7 +820,7 @@ def _case_block(summary, case_id, host, entry, result):
     verdict = decision.get('verdict')
     token = ui.VERDICT_STYLE.get(verdict, 'accent')
     title = f"{ui.style(case_id, 'bold')} {ui.style('·', 'line')} {ui.style(host, 'accent')}"
-    chip = ui.verdict(verdict_text(result)) if decision else ui.style(decision.get('reason') or '-', 'dim')
+    chip = ui.verdict(verdict_text(result)) if decision else ui.style('-', 'dim')
     size = ui.term_width()
     gap = max(size - ui.width(title) - ui.width(chip), 2)
     lines = [title + ' ' * gap + chip]
@@ -839,7 +839,9 @@ def _case_block(summary, case_id, host, entry, result):
     if decision.get('effect_primary'):
         evidence = EVIDENCE_TEXT.get(meaning.get('evidence'), '').split(',')[0]
         p = meaning.get('deciding_p_value')
-        extra = [f'Fisher p {_p_text(p)}' if isinstance(p, (int, float)) else None, evidence or None]
+        # The deciding p-value is the adjusted one when a correction ran, as reading() says.
+        name = 'adjusted p' if decision.get('adjusted_p_values') else 'Fisher p'
+        extra = [f'{name} {_p_text(p)}' if isinstance(p, (int, float)) else None, evidence or None]
         pairs.append(('effect', effect_text(result) + ui.style(''.join(f' · {e}' for e in extra if e), 'dim')))
     cost = ((result.get('efficiency') or {}).get('cost_usd') or {})
     if cost.get('base_median') is not None and cost.get('head_median') is not None:
@@ -849,6 +851,8 @@ def _case_block(summary, case_id, host, entry, result):
         if cost.get('p_value') is not None:
             text += ui.style(f" · Mann-Whitney p {_p_text(cost['p_value'])}", 'dim')
         pairs.append(('cost', text))
+    if decision.get('reason'):
+        pairs.append(('not compared', decision['reason']))
     if verdict in ('non-inferior', 'inconclusive') and meaning.get('detectable_change'):
         pairs.append(('can detect', f"changes of {round(meaning['detectable_change'] * 100)} points or more"))
     if meaning.get('recommendation'):
@@ -881,12 +885,15 @@ def terminal(summary, details=False):
                 cost = '-' if None in costs else f'{costs[0]:.4f} → {costs[1]:.4f}'
                 note = decision.get('cost')
                 cost = ui.style(cost, 'warn' if note == 'costlier' else 'safe' if note == 'cheaper' else '')
-            else:  # One arm: its pass count only.
-                s = next(iter(arms.values()))
-                moved, cost = primary_text(s, entry['primary']), median_text(s, 'cost_usd', 4)
-            rows.append([ui.style(case_id, 'bold'), ui.style(host, 'accent'), moved,
-                         effect_text(result) if decision else '-', cost,
-                         ui.verdict(verdict_text(result)) if decision else '-'])
+                rows.append([ui.style(case_id, 'bold'), ui.style(host, 'accent'), moved,
+                             effect_text(result) if decision else '-', cost,
+                             ui.verdict(verdict_text(result)) if decision else '-'])
+            else:  # No pair: each arm's pass count, such as one row per model of a run over several.
+                for arm, s in arms.items():
+                    where = ui.style(host, 'accent') + (f' {arm_label(summary, arm)}' if len(arms) > 1 else '')
+                    rows.append([ui.style(case_id, 'bold'), where, primary_text(s, entry['primary']),
+                                 effect_text(result) if decision else '-', median_text(s, 'cost_usd', 4),
+                                 ui.verdict(verdict_text(result)) if decision else '-'])
             for arm, s in arms.items():
                 label = arm_label(summary, arm)
                 invalid = {k: v for k, v in s['statuses'].items() if k not in GRADED}

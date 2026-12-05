@@ -51,11 +51,23 @@ jobs:
               exit 0
             fi
           fi
-          if printf '%s\n' "$changed" | grep -qE '^(plugins/seatrial/|evals/|seatrial\.toml$|action\.yml$|\.github/workflows/(skill-eval|seatrial)\.yml$)'; then
-            echo "relevant=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "relevant=false" >> "$GITHUB_OUTPUT"
-          fi
+          relevant=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            # A release pull request only bumps version strings, which no trial reads:
+            # the evaluation installs the checkout itself. Skip a file when every changed
+            # line is a version line that release-please writes.
+            other=$(git diff -U0 --no-renames "$BASE...$HEAD" -- "$file" \
+              | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' \
+              | grep -vE '"version": "[^"]*",?$|# x-release-please-version$' || true)
+            if [ -n "$other" ]; then
+              echo "Relevant change: $file"
+              relevant=true
+            else
+              echo "Version bump only, ignored: $file"
+            fi
+          done < <(printf '%s\n' "$changed" | grep -E '^(plugins/seatrial/|evals/|seatrial\.toml$|action\.yml$|\.github/workflows/(skill-eval|seatrial)\.yml$)' || true)
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
 
   approve:
     name: Approve the skill eval

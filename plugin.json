@@ -1,0 +1,52 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "seatrial",
+  "version": "0.6.0",
+  "description": "Prove your coding agent setup helps. Test AGENTS.md, skills, MCP tools, and models on real agent CLIs, graded by Python code and gated in CI.",
+  "author": {
+    "name": "seatrial",
+    "url": "https://github.com/seatrial-sh"
+  },
+  "homepage": "https://github.com/seatrial-sh/seatrial",
+  "repository": "https://github.com/seatrial-sh/seatrial",
+  "license": "MIT",
+  "keywords": [
+    "agents",
+    "skills",
+    "evaluation",
+    "agents-md",
+    "mcp",
+    "ci",
+    "ab-testing",
+    "statistics"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "seatrial",
+        "shortDescription": "Prove your agent setup helps",
+        "longDescription": "CI and A/B testing for your coding agent's setup. Ask your agent \"did this change help?\": seatrial runs the same tasks many times on your before and after setups with the real agent CLI, grades every run with Python code instead of an LLM judge, and gives a statistical verdict you can gate merges on: improved, no regression, inconclusive, or regressed. It turns your past commits into test cases, proves each grader works before any paid run, shows the trial plan and cost, and waits for your approval before spending anything. No Docker, no LLM-judge fees, no cloud account.",
+        "developerName": "seatrial",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Interactive",
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://github.com/seatrial-sh/seatrial",
+        "defaultPrompt": [
+          "Set up seatrial in this repo and tell me whether our agent setup actually helps.",
+          "Did my change help?",
+          "Draft seatrial test cases from 3 recent commits."
+        ],
+        "brandColor": "#0A6E9C",
+        "brandColorDark": "#4FD1FF",
+        "composerIcon": "./assets/icon-light.png",
+        "composerIconDark": "./assets/icon-dark.png",
+        "logo": "./assets/icon-light.png",
+        "logoDark": "./assets/icon-dark.png"
+      },
+      "onboardingSkill": "./skills/seatrial/SKILL.md"
+    }
+  }
+}

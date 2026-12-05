@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "seatrial"
 version = "0.6.0"
-description = "Compare agent setups on real agent CLIs: skills, instruction files, MCP servers, and models, with code-graded cases and a statistical verdict."
+description = "Prove your coding agent setup helps: test AGENTS.md, skills, MCP tools, and models on real agent CLIs, graded by Python code and gated in CI."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

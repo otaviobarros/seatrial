@@ -75,6 +75,71 @@ jobs:
           seatrial trend --json
           python -c 'import pathlib, seatrial.hosts as h; assert any(pathlib.Path(h.__file__).parent.glob("samples/*/*.jsonl"))'
 
+  # The repository root is the seatrial plugin: .claude-plugin/ for Claude Code and the
+  # portable Agent Plugins manifest (plugin.json) for Codex and other clients. Validate both
+  # manifests and install the plugin from this checkout as a user would, with no login and
+  # no model calls. The CLI versions are pinned; raise them on purpose.
+  plugins:
+    name: Validate and install the plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLAUDE_CODE_VERSION: 2.1.337
+      CODEX_VERSION: 0.173.0
+    steps:
+      - name: Check out the commit under test
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Validate plugin.json against the Agent Plugins schema
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet jsonschema
+          curl -fsSL https://agent-plugins.org/schemas/1.0.0/plugin.schema.json -o "$RUNNER_TEMP/plugin.schema.json"
+          python - "$RUNNER_TEMP/plugin.schema.json" plugin.json <<'PY'
+          import json, sys
+          from jsonschema import Draft202012Validator
+          schema, manifest = (json.load(open(path)) for path in sys.argv[1:])
+          errors = [f'{"/".join(map(str, e.path)) or "(root)"}: {e.message}' for e in Draft202012Validator(schema).iter_errors(manifest)]
+          print('\n'.join(errors) or 'plugin.json matches the schema')
+          sys.exit(1 if errors else 0)
+          PY
+
+      - name: Install the host CLIs
+        run: npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" "@openai/codex@$CODEX_VERSION"
+
+      - name: Validate and install the Claude Code plugin
+        run: |
+          set -euo pipefail
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude"
+          claude plugin validate . --strict
+          claude plugin marketplace add "$GITHUB_WORKSPACE"
+          claude plugin install seatrial@seatrial
+          claude plugin details seatrial@seatrial | tee "$RUNNER_TEMP/details.txt"
+          grep -q 'Skills (1)' "$RUNNER_TEMP/details.txt"
+
+      - name: Install the Codex plugin and see its skill
+        run: |
+          set -euo pipefail
+          export CODEX_HOME="$RUNNER_TEMP/codex"
+          mkdir -p "$CODEX_HOME"
+          codex plugin marketplace add "$GITHUB_WORKSPACE" --json
+          codex plugin add seatrial@seatrial --json | tee "$RUNNER_TEMP/install.json"
+          dir=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["installedPath"])' "$RUNNER_TEMP/install.json")
+          test -f "$dir/skills/seatrial/SKILL.md"
+          # The prompt Codex would send lists the skill; rendering it calls no model.
+          cd "$(mktemp -d)" && git init --quiet
+          # Write the prompt to a file first: grep -q exits at the match, and under pipefail the
+          # writer's broken pipe would fail the step once the prompt outgrows the pipe buffer.
+          codex debug prompt-input hello > "$RUNNER_TEMP/prompt.txt"
+          grep -q 'seatrial:seatrial: Measure whether' "$RUNNER_TEMP/prompt.txt"
+
   # Runs the reusable workflow as a caller would, on a sample project, without native calls.
   seatrial-workflow:
     name: Reusable workflow dry run

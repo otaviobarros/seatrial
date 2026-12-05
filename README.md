@@ -105,11 +105,12 @@ command comes next.
 ### Verdicts you can merge on — plus cost impact
 
 <p align="center">
-  <img alt="Terminal output of seatrial check: progress lines, three-line plain-language verdict headline, per-case and per-agent pass rates with 95% confidence intervals, median cost shifts, and statistical verdicts." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/terminal.svg" width="880">
+  <img alt="Terminal output of seatrial check: a progress bar, a headline card with the verdict in three plain sentences, a results table with before and after pass counts, effects with 95% intervals, median cost shifts, and verdict chips, then one block per case with before and after bars." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/terminal.svg" width="880">
 </p>
 
 Every run opens with three plain sentences — **what happened, how sure it is,
-and what to do next** — followed by per-case, per-agent metrics. seatrial also
+and what to do next** — followed by a results table and one block per case
+with its before and after pass rates. seatrial also
 flags statistically significant **cost shifts** (`improved, costlier` or
 `no regression, cheaper`) so you catch runaway token bills before they hit
 production.

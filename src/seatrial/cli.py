@@ -448,7 +448,11 @@ def command_check(parser, args):
         return EXIT['ok']
     stream = sys.stderr if args.json else chatter(args)
     what = sorted({r for c in chosen for r in because[c.id]})
-    print(ui.info(f'Checking against {against}: ' + '; '.join(what)), file=stream)
+    if ui.color_enabled(stream):
+        print(ui.facts([('Checking against', against), ('Changed', '; '.join(what)),
+                        ('Affected', ', '.join(c.id for c in chosen))]), file=stream)
+    else:
+        print(ui.info(f'Checking against {against}: ' + '; '.join(what)), file=stream)
     if not args.dry_run:
         # A broken grader would waste every trial; check-case costs no model calls.
         with tempfile.TemporaryDirectory(prefix='seatrial-layouts-') as work:

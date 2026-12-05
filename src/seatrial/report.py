@@ -904,7 +904,8 @@ def terminal(summary, details=False):
                                 sequential_note(summary)) if note]
     pooled = pooled_lines(summary, code=False)
     before = 'before → after' if pair else 'pass rate'
-    table = ui.table(['Case', 'Host', before, 'Effect (95% CI)', 'USD med', 'Verdict'], rows)
+    # Never cut the verdict column: a cut would drop its chip and qualifiers.
+    table = ui.table(['Case', 'Host', before, 'Effect (95% CI)', 'USD med', 'Verdict'], rows, max_width=10 ** 4)
     total = summary.get('cost_usd_total')
     what, sure, step = headline.lines(summary)
     if not color:  # Plain text for logs and agents: the headline, the table, one reading per line.

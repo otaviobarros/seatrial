@@ -30,7 +30,7 @@ runs. `seatrial COMMAND --help` lists every option, and
 | `run [--rev ARM]` | Run cases against one arm: a named setup or a skill revision; `--model HOST=A,B` reports each model without a verdict |
 | `compare --base ARM [--head ARM]` | Run both arms (named setups or revisions), interleaved, and give a verdict per case and host; the same arm twice measures the noise floor; `--base-model` and `--head-model` compare two models |
 | `runs` | List retained run directories, newest first |
-| `report [RUN_DIR\|latest]` | Print a run summary; `--format markdown` for a Markdown table, `--format comment` for a pull request comment or job summary, `--format badge` for a README badge, `--format html` for a shareable page, `--correction` to re-apply a method, `--noise-floor` to read it against an A/A run |
+| `report [RUN_DIR\|latest]` | Print a run summary; `--format markdown` for a Markdown table, `--format comment` for a pull request comment or job summary, `--format badge` for a README badge, `--format html` for a shareable page, `--details` for every arm in the terminal table, `--correction` to re-apply a method, `--noise-floor` to read it against an A/A run |
 | `regrade [RUN_DIR\|latest]` | Grade retained trials again with the current case code; no host calls; `--correction` to change the run's method |
 | `trend` | Show each case's results across runs, with arm, skill, case, fixture, model, and CLI changes marked, and test the latest run for drift; `--format markdown` for a compact job summary, `--format markdown-tables` for the per-run tables, `--fail-on-drift` to exit 6 on a significant decline |
 | `hosts` | List host adapters, models, and CLI versions |
@@ -303,8 +303,9 @@ Beside each verdict, the report shows:
   interval, such as `−30 pp (−60 to +4)`. An interval that spans 0 fits no
   change; its far end is the largest change the run cannot rule out.
 - **A cost note.** `non-inferior, cheaper` when head cost is lower with
-  Mann-Whitney p < 0.05; `costlier` when it is higher. The report also shows
-  pass^k, wall time, and per-arm medians of cost, turns, and tool errors.
+  Mann-Whitney p < 0.05; `costlier` when it is higher. `--details` prints
+  every arm instead, with pass^k, wall time, and medians of cost, turns, and
+  tool errors.
 - **A reading**: the evidence behind the verdict and, when the result is
   undecided, how many trials per revision would decide it. `summary.json`
   stores it under `interpretation`.
@@ -354,8 +355,15 @@ with its reading in a row you can open, and a guide to reading them. Both work o
 shows how to publish them.
 
 <p align="center">
-  <img alt="Terminal output of seatrial compare: progress lines, then a table of valid trials, pass counts with intervals, pass^k, wall time, median cost, turns, tool errors, effect sizes, and verdicts for two cases on Claude and Codex, the reading of each verdict, and one pooled verdict for the skill" src="images/terminal.svg" width="880">
+  <img alt="Terminal output of seatrial check: a progress bar, a headline card, a results table of before and after pass counts, effects, median costs, and verdict chips for two cases on Claude and Codex, one block per case with before and after bars and its evidence, and the pooled verdict for the skill" src="images/terminal.svg" width="880">
 </p>
+
+The terminal output uses the colors of the HTML report: exact on a terminal
+that sets `COLORTERM=truecolor`, the nearest of 256 colors elsewhere, and its
+light palette when the terminal reports a light background. On a terminal the
+progress bar updates in place and failed or incomplete trials stay on screen.
+A pipe, `NO_COLOR`, `TERM=dumb`, or `--no-color` prints plain text with one
+line per trial and one reading per case, the same words agents and logs read.
 
 ## Results
 

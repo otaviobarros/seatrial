@@ -66,7 +66,8 @@ uv tool install seatrial   # optional: the skill uses uvx seatrial automatically
 ```
 
 Requires Python 3.11+, Git, and at least one signed-in CLI (`claude` or
-`codex`) on macOS, Linux, or WSL.
+`codex`) on macOS, Linux, or WSL. Other ways to install the CLI:
+[Install](https://github.com/seatrial-sh/seatrial/blob/main/docs/install.md).
 
 **2. Open your coding agent in your repository and ask:**
 
@@ -163,7 +164,8 @@ for publishing instructions.
 `seatrial check` runs the same way on your laptop and in CI: it detects which
 setup files changed on the pull request, validates graders, runs only the
 affected tests (stopping clear cases early at 5 trials), posts the PR comment,
-and exits `4` on any regression.
+and exits `4` on any regression. Ask your agent to set it up, or run
+`seatrial ci` to write this workflow for your hosts and list the secrets to add:
 
 ```yaml
 name: Agent setup
@@ -322,6 +324,7 @@ untouched project and passes the real fix before any paid trial runs.
 
 ## Documentation
 
+- [Install](https://github.com/seatrial-sh/seatrial/blob/main/docs/install.md): uv, pipx, or pip, checking the install, and upgrades.
 - [Command reference](https://github.com/seatrial-sh/seatrial/blob/main/docs/cli.md): every command, options and limits, arms, case selection, run files, and trend.
 - [Configuration](https://github.com/seatrial-sh/seatrial/blob/main/docs/configuration.md): `seatrial.toml` keys and defaults.
 - [Writing cases](https://github.com/seatrial-sh/seatrial/blob/main/docs/cases.md): `case.toml`, `case.py`, evidence, grading helpers, and cases from commits.

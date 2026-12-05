@@ -21,8 +21,10 @@ codex plugin marketplace add seatrial-sh/seatrial
 codex plugin add seatrial@seatrial
 ```
 
-The skill runs the seatrial command-line tool. Install it as the
-[seatrial README](https://github.com/seatrial-sh/seatrial#quick-start) describes.
+The skill runs the seatrial command-line tool. With [uv](https://docs.astral.sh/uv/)
+installed, there is nothing else to set up; otherwise see
+[Install the seatrial CLI](https://github.com/seatrial-sh/seatrial/blob/main/docs/install.md).
+Your agent tells you if it's missing and can install it for you.
 
 ## Use it
 

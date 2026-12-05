@@ -207,6 +207,12 @@ class HostAdapter:
     # Project instruction files the CLI reads, as glob patterns relative to the project. A pattern
     # without "/" matches the file name in any folder. `doctor` warns when an arm's `files` match none.
     instruction_files = ()
+    # What `seatrial ci` needs to run this host in a CI job: shell lines that install the CLI,
+    # the secret that signs it in (exposed to the check step under the same name), and shell
+    # lines run once before seatrial with that secret set. None: the host has no CI recipe.
+    ci_install = None
+    ci_secret = None
+    ci_sign_in = ()
 
     def project_model(self, root):
         """The model a project's own settings choose for this CLI, such as a `model` key in a settings

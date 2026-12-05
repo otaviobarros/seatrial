@@ -8,6 +8,7 @@
   seatrial list [selectors]     list cases
   seatrial check                what this branch changed: affected cases, base against working tree, verdict
   seatrial check-case [selectors] check case graders; no model calls
+  seatrial ci                   write a GitHub Actions workflow that checks each pull request; no model calls
   seatrial preregister --claim ID   lock cases, grader hashes, and the trial plan before a change
   seatrial new-case --skill S --id NAME-001
   seatrial new-case --from-commit REV   draft a case from a commit and the tests it added
@@ -36,7 +37,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from seatrial import __version__, arm_mcp, arms, casecheck, check, config, inventory, drift, headline, history, preregistration, report, runner, setup, stats, status, stub_mcp, ui, workspace
+from seatrial import __version__, arm_mcp, arms, casecheck, check, ci, config, inventory, drift, headline, history, preregistration, report, runner, setup, stats, status, stub_mcp, ui, workspace
 from seatrial import cases as case_index
 from seatrial import hosts as registry
 from seatrial.ports import EVIDENCE_KEYS, OPTIONAL_EVIDENCE_KEYS, reads_instructions
@@ -196,6 +197,17 @@ def build_parser():
                                    'project must fail, solve() must pass')
     add_selectors(checking)
     add_json(checking)
+    workflow = commands.add_parser('ci', help='Write a GitHub Actions workflow that runs `seatrial check` on each '
+                                   'pull request and comments the verdict. Runs no trials')
+    workflow.add_argument('--host', action='append', default=[],
+                          help='Host to install and sign in; repeatable; default: [cases] hosts')
+    workflow.add_argument('--max-cost-usd', type=float, default=5.0,
+                          help='Cost cap for each check run, in host-reported US dollars; default 5')
+    workflow.add_argument('--output', type=Path, metavar='PATH',
+                          help=f'Where to write the workflow; default {ci.PATH} in the repository root')
+    workflow.add_argument('--force', action='store_true', help='Replace a workflow file that differs')
+    workflow.add_argument('--dry-run', action='store_true', help='Show the workflow; write nothing')
+    add_json(workflow)
     prereg = commands.add_parser('preregister', help='Lock the cases and the trial plan before the change they '
                                  'will judge: case and grader hashes, claims and guards, n, and correction')
     add_selectors(prereg)
@@ -1469,6 +1481,22 @@ def command_preregister(parser, args):
     return EXIT['ok']
 
 
+def command_ci(parser, args):
+    """Write the pull request workflow; never spends quota."""
+    try:
+        result = ci.write(config.current(), hosts=args.host, max_cost_usd=args.max_cost_usd, output=args.output,
+                          force=args.force, dry_run=args.dry_run)
+    except ci.CiError as error:
+        return report_error(str(error), 'usage')
+    if args.dry_run:
+        text = result['content'].rstrip('\n')
+    else:
+        done = 'is already up to date' if result['unchanged'] else 'written'
+        text = '\n'.join([ui.ok(f"{result['path']} {done}"), '', 'Next:', result['next']])
+    emit(args, result, text)
+    return EXIT['ok']
+
+
 def command_status(parser, args):
     """Report the journey state and the next command; never spends quota."""
     path = args.config or config.find()
@@ -1779,7 +1807,8 @@ def main(argv=None):
     handlers = {'init': command_init, 'doctor': command_doctor, 'list': command_list,
                 'check': command_check, 'check-case': command_check_case, 'new-case': command_new_case, 'runs': command_runs,
                 'report': command_report, 'regrade': command_regrade, 'hosts': command_hosts, 'schema': command_schema,
-                'trend': command_trend, 'status': command_status, 'preregister': command_preregister}
+                'trend': command_trend, 'status': command_status, 'preregister': command_preregister,
+                'ci': command_ci}
     if args.command in handlers:
         return handlers[args.command](parser, args)
     if args.command == 'run':

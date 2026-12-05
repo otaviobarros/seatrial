@@ -13,7 +13,8 @@ nothing it can compute.
 
 ## Rules
 
-- Run `seatrial` when it is on PATH; otherwise `uvx seatrial`.
+- Run `seatrial` when it is on PATH; otherwise `uvx seatrial`. When neither
+  runs, read [install](references/install.md) before anything else.
 - Add `--json` to every command. Read JSON fields and the exit code; never
   parse the text output.
 - Commands that run trials spend the user's quota: `check`, `compare`, `run`,
@@ -26,7 +27,7 @@ nothing it can compute.
   does not cover a plan whose cost is unknown: ask, and propose the cap as
   `--max-cost-usd`.
 - Every other command in this skill is free: `status`, `init` without
-  `--baseline`, `new-case --no-model`, `check-case`, `report`, `doctor`.
+  `--baseline`, `new-case --no-model`, `check-case`, `report`, `doctor`, `ci`.
 - Leave the user's agent setup as it is (skills, instruction files, MCP
   configuration). seatrial measures it; change it only when the user asks.
 - Report what the JSON says, with its numbers. A result that is not

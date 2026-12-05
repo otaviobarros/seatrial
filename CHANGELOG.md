@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/seatrial-sh/seatrial/compare/v0.7.0...v0.7.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* give the plugin listing its documentation, support, privacy, and terms links ([#100](https://github.com/seatrial-sh/seatrial/issues/100)) ([3416d80](https://github.com/seatrial-sh/seatrial/commit/3416d809aad7223aa4342def14d05ea19139303b))
+
 ## [0.7.0](https://github.com/seatrial-sh/seatrial/compare/v0.6.0...v0.7.0) (2026-12-05)
 
 

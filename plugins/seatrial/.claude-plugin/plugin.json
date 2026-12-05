@@ -20,5 +20,5 @@
     "ab-testing",
     "statistics"
   ],
-  "icon": "./assets/icon-dark.png"
+  "icon": "./.claude-plugin/icon.png"
 }

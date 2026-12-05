@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "seatrial",
-      "source": "./",
+      "source": "./plugins/seatrial",
       "description": "Prove your coding agent setup helps. Test AGENTS.md, skills, MCP tools, and models on real agent CLIs, graded by Python code and gated in CI.",
       "category": "development"
     }

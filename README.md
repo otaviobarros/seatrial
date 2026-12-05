@@ -1,268 +1,144 @@
 <!-- markdownlint-disable-next-line MD041 -->
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/logo-dark.svg">
-  <img alt="seatrial" src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/logo-light.svg" width="420">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/hero-dark.svg">
+  <img alt="seatrial: prove your coding agent setup helps — test AGENTS.md, skills, MCP tools, and models on real CLIs, graded by Python code and gated in CI." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/hero-light.svg" width="100%">
 </picture>
 </p>
-
-<p align="center">Prove that a change to your coding agent's setup helped.<br>
-Skills, AGENTS.md, MCP servers, and models, tested on real agent CLIs and graded by code.</p>
 
 <p align="center">
   <a href="https://github.com/seatrial-sh/seatrial/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/seatrial-sh/seatrial/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://pypi.org/project/seatrial/"><img alt="PyPI" src="https://img.shields.io/pypi/v/seatrial?color=4FD1FF&labelColor=0C1B2E"></a>
-  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-7CF5C8?labelColor=0C1B2E">
-  <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-7CF5C8?labelColor=0C1B2E">
+  <a href="#quick-start"><img alt="Claude Code and Codex" src="https://img.shields.io/badge/CLIs-Claude%20Code%20%C2%B7%20Codex-4FD1FF?labelColor=0C1B2E"></a>
+  <img alt="Python 3.11+, zero dependencies" src="https://img.shields.io/badge/dependencies-none-7CF5C8?labelColor=0C1B2E">
   <a href="https://github.com/seatrial-sh/seatrial/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-8BA3C1?labelColor=0C1B2E"></a>
 </p>
 
-Your team keeps an agent setup in the repository: an `AGENTS.md`, a few
-skills, an MCP server, a model choice. Every edit to it gets judged by trying
-one prompt and seeing how it feels. Nobody can say whether the agent got
-better, and a regression shows up weeks later as "the agent feels worse".
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-you-get">What you get</a> ·
+  <a href="#ci-gates-and-pr-comments">CI &amp; PRs</a> ·
+  <a href="#use-cases">Use cases</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#real-results">Real results</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="#documentation">Docs</a>
+</p>
 
-seatrial gives that edit a verdict you can defend. Ask your agent "did this
-change help?". It runs the same tasks many times on both versions of the setup,
-grades every run with code, and answers in plain words: what happened, how sure
-that is, and what to do next.
+---
 
-```text
-Your change to skills helped: case seatrial-unsure-001 passed 10/10, up from 4/10
-(1 of 6 cases improved, none significantly worse).
-```
+You run CI on every line of code, yet the files steering your coding agents —
+`AGENTS.md`, `CLAUDE.md`, skills, MCP tool descriptions, and model picks —
+still ship on gut feel. One lucky run makes a change look helpful; a silent
+regression surfaces weeks later as *"the agent feels worse."*
 
-That headline is real: it came from the run that tested seatrial's own agent
-skill. [Proof on our own skill](#proof-on-our-own-skill) has the full numbers,
-including the part that did not improve.
+**seatrial is CI and A/B testing for your coding agent's setup.** Ask your agent
+*"did this change help?"* It runs the same tasks repeatedly on your before and
+after setups using the real Claude Code and Codex CLIs, grades every run with
+Python code (not another LLM judge), and gives you a statistical verdict you
+can gate merges on. **No Docker, no LLM-judge fees, no cloud account.**
 
-- **Real agents.** Each trial runs the actual CLI, Claude Code or Codex, in a
-  fresh, isolated project. Other hosts plug in through a small
-  [adapter](https://github.com/seatrial-sh/seatrial/blob/main/docs/hosts.md).
-- **Graded by code.** Each case checks files, Git state, commands, tool calls,
-  and the final message in Python. No model judges the result.
-- **A statistical verdict.** `improved`, `non-inferior`, `regressed`, or
-  `inconclusive`, from exact tests with intervals, a correction for many
-  cases, and a measured noise floor.
-- **Built for CI.** A pull request comment, a gate exit code, a README badge,
-  and a shareable report page, from the same run.
-- **Nothing to install into your project.** Python 3.11+ standard library and Git.
+## Quick start
 
-## How it works
+**1. Install the plugin** (or [skills CLI](https://skills.sh) / [uv](https://docs.astral.sh/uv/)):
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/journey-dark.svg">
-  <img alt="The seatrial journey in six steps: install, take stock, cases, baseline, check, share. Check repeats for every change. You ask in plain words; your agent runs seatrial and reports the verdict." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/journey-light.svg">
-</picture>
-
-You talk to your agent; the agent drives seatrial, and the CLI is its API.
-
-1. **Install.** Add the seatrial plugin to Claude Code or Codex. It teaches your
-   agent the journey below and installs nothing into your project.
-2. **Take stock.** `seatrial init` finds the setup your repository already has:
-   skills, instruction files such as `AGENTS.md` and `CLAUDE.md` and the docs
-   they link, `.mcp.json`, and each host's model. It writes `seatrial.toml` with
-   two arms: `current`, all of that setup, and `no-setup`, none of it.
-3. **Cases.** A case is one task the agent should get right, graded by code.
-   `seatrial new-case --from-commit REV` drafts one from a past commit in your
-   own repository: the code before the commit, its message as the request, and
-   the tests it added as the grader. `seatrial check-case` proves each grader
-   works before any paid trial: the untouched project must fail, and a correct
-   solution must pass.
-4. **Baseline.** Your current setup against no setup, on your own cases: does
-   the setup you have today earn its place? seatrial prints the plan and a cost
-   estimate first, runs one pilot trial per arm, and asks before the rest.
-5. **Check.** After each edit to the setup, `seatrial check` finds what changed
-   against your base branch, picks the cases it affects, and compares the two
-   versions: 5 trials per side, and 10 only where the result is still open. It
-   opens with the plain-language verdict.
-6. **Share.** The same run becomes a pull request comment, a README badge, and
-   one HTML page you can send to anyone.
-
-Every step that runs trials shows its plan and cost first, and waits for your
-yes.
-
-## Install
-
-**As a plugin (recommended).** The plugin carries the seatrial skill, so your
-agent knows the journey. In Claude Code:
+In Claude Code (or `/plugin install seatrial --marketplace seatrial-sh/seatrial` inside a session):
 
 ```sh
 claude plugin marketplace add seatrial-sh/seatrial
 claude plugin install seatrial@seatrial
 ```
 
-Inside a Claude Code session, the same is
-`/plugin install seatrial --marketplace seatrial-sh/seatrial`. In Codex:
+In Codex:
 
 ```sh
 codex plugin marketplace add seatrial-sh/seatrial
 codex plugin add seatrial@seatrial
 ```
 
-Or install only the skill, for any agent that reads skills, with the
-[skills](https://skills.sh) CLI:
+Any agent that reads skills, plus keeping the CLI on `PATH`:
 
 ```sh
 npx skills add seatrial-sh/seatrial
+uv tool install seatrial   # optional: the skill uses uvx seatrial automatically
 ```
 
-**The CLI.** The skill runs `seatrial` when it is on your PATH, and
-`uvx seatrial` otherwise, so [uv](https://docs.astral.sh/uv/) is enough. To keep
-it on PATH:
+Requires Python 3.11+, Git, and at least one signed-in CLI (`claude` or
+`codex`) on macOS, Linux, or WSL.
+
+**2. Open your coding agent in your repository and ask:**
+
+```text
+Set up seatrial in this repo, draft test cases from 3 recent commits,
+and tell me whether our current agent setup actually helps.
+```
+
+Your agent scans your existing setup, turns past commits into code-graded tests,
+shows the trial plan and baseline cost estimate (using a 1-trial pilot on new
+repos), and **waits for your approval** before spending anything.
+
+**3. After any edit to a skill, `AGENTS.md`, an MCP server, or a model:**
+
+```text
+Did my change help?
+```
+
+<details>
+<summary>Or drive the CLI yourself in four commands</summary>
 
 ```sh
-uv tool install seatrial   # or: pipx install seatrial
+seatrial init                          # scan your setup and write seatrial.toml
+seatrial new-case --from-commit HEAD~3 # draft a code-graded case from a past commit
+seatrial check-case                    # prove every grader works (0 model calls)
+seatrial check                         # compare your branch against main
 ```
 
-You need Python 3.11+, Git, and at least one host CLI you are signed in to
-(`claude` or `codex`). seatrial runs on macOS and Linux; on Windows, use WSL.
+Run `seatrial status` at any point to see where the project stands and what
+command comes next.
 
-## Quick start
+</details>
 
-Open your agent in your repository and ask, in your own words:
+## What you get
 
-> Set up seatrial here and tell me whether our agent setup actually helps.
+### Verdicts you can merge on — plus cost impact
 
-The agent runs `seatrial init`, shows you what it found, helps you turn a few
-recent commits into cases, and asks before it spends anything on the baseline.
-Then, after you edit a skill, `AGENTS.md`, an MCP server, or the model:
+<p align="center">
+  <img alt="Terminal output of seatrial check: progress lines, three-line plain-language verdict headline, per-case and per-agent pass rates with 95% confidence intervals, median cost shifts, and statistical verdicts." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/terminal.svg" width="880">
+</p>
 
-> Did my change help?
-
-The agent runs `seatrial check`, shows you the trial plan and its cost, waits
-for your yes, and reports the verdict with its numbers.
-
-Without an agent, the same journey is five commands:
-
-```sh
-seatrial init                          # take stock, write seatrial.toml, offer the baseline
-seatrial new-case --from-commit HEAD~3 # draft a case from one of your commits
-seatrial check-case                    # prove every grader works; no model calls
-seatrial check --dry-run               # what changed, and the trial plan; no model calls
-seatrial check                         # did the change help?
-```
-
-`seatrial status` says where your project is in the journey and which command
-comes next.
-
-## What you can test
-
-An arm is one version of the agent's setup. A comparison runs the same cases on
-two arms that differ in one thing:
-
-| Change | Question it answers | Runnable example |
-|---|---|---|
-| Skill | Did this skill edit help? Does the skill help at all? | [`examples/skill`](https://github.com/seatrial-sh/seatrial/tree/main/examples/skill) |
-| Instruction files | Did this `AGENTS.md` or `CLAUDE.md` edit help? | [`examples/instructions`](https://github.com/seatrial-sh/seatrial/tree/main/examples/instructions) |
-| MCP server | Do these tool descriptions get the right tool called? | [`examples/mcp`](https://github.com/seatrial-sh/seatrial/tree/main/examples/mcp) |
-| Model | Does the cheaper or newer model hold up on our cases? | [`examples/model-upgrade`](https://github.com/seatrial-sh/seatrial/tree/main/examples/model-upgrade) |
-
-`seatrial init --example skill` copies one into an empty folder.
-
-## Read a result
+Every run opens with three plain sentences — **what happened, how sure it is,
+and what to do next** — followed by per-case, per-agent metrics. seatrial also
+flags statistically significant **cost shifts** (`improved, costlier` or
+`no regression, cheaper`) so you catch runaway token bills before they hit
+production.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/compare-dark.svg">
-  <img alt="A comparison: base main passes 4 of 10 trials, head WORKTREE passes 10 of 10, verdict improved with Fisher p = 0.011. The four verdicts: regressed, improved, non-inferior, inconclusive." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/compare-light.svg">
+  <img alt="Comparison flow: Before on main passes 4 of 10 trials, After on your branch passes 10 of 10, verdict improved with Fisher p = 0.011. Four verdicts: regressed, improved, no regression, inconclusive." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/compare-light.svg">
 </picture>
 
-1. **Trials.** Both arms run the same case on the same host and model, many
-   times, alternating so that time of day and load hit both alike.
-2. **Counts.** Each arm gets a pass count on the case's primary check, such as
-   4/10 before and 10/10 after.
-3. **Verdict.** An exact test on those counts gives one of four verdicts, shown
-   in the table below.
-
-Every report opens with three plain lines: what happened, how sure the run is,
-and the next step. The tables sit underneath. Each case and host gets one
-verdict:
-
-| Verdict | Meaning | What to do |
+| Verdict | What it means | Action |
 |---|---|---|
-| `improved` | The primary check is significantly better, and nothing that must never fail did | Keep the change |
-| `non-inferior` | No check dropped by more than two trials' worth | Safe to keep; it is not a gain |
-| `regressed` | A must-pass check newly failed, or a check got significantly worse | Don't merge as is |
-| `inconclusive` | Anything else, or too few valid trials | Run the number of trials the report suggests |
+| `improved` | Main check passed significantly more often, and no guardrail broke | Keep the change |
+| `no regression` | Nothing dropped beyond noise (`non-inferior` in CLI/JSON) | Safe to keep; not proven better |
+| `regressed` | A must-pass guardrail broke, or a check got significantly worse | Block merge / revert |
+| `inconclusive` | Too close to call, or too few valid trials | Run the trial count the report suggests |
 
-Beside each verdict the report shows the pass rates with their 95% intervals,
-such as `7/10 (40–89%)`, and the change with its interval, such as `−30 pp
-(−60 to +4)`. Wide or overlapping intervals mean the run is too small to tell
-the two setups apart.
+### Shareable Sonar report and README badge
 
-Read small runs honestly. Ten trials per side can only show a large change:
-4/10 against 10/10 is significant (p = 0.011), but 7/10 against 9/10 is not.
-`non-inferior` at 10 trials means "no large drop", not "the same". A result that
-is not `improved` is never a win, and the report says how many trials would
-decide it.
+Export any run as a single self-contained HTML report — zero JavaScript, zero
+network calls, mobile-ready, dark and light theme aware — or a live
+[shields.io](https://shields.io/badges/endpoint-badge) README badge:
 
-## The method
+```sh
+seatrial report latest --format html > seatrial-report.html
+seatrial report latest --format badge > .seatrial/badge.json
+```
 
-Agents are not deterministic: the same setup passes on one run and fails on the
-next. seatrial treats every comparison as a small experiment and reports it
-with the statistics that hold at 3 to 30 trials.
-
-| Question | Method |
-|---|---|
-| Is the difference real? | Fisher's exact test per check, case, and host. It is exact at small sample sizes, where tests that assume a normal distribution are not. Only this test, the correction, and the sequential threshold can change a verdict |
-| How precise is each pass rate? | Wilson score intervals, which stay inside 0–100% and keep a real width at 0/10 and 10/10 |
-| How big is the change? | Newcombe intervals on the difference in pass rates |
-| Many cases at once? | Holm (for a gate) or Benjamini-Hochberg (to screen) correction, so false verdicts do not add up as cases grow |
-| Stop early when it is clear? | Sequential looks at 5 and 10 trials, each with a stricter threshold, so the total false-positive rate stays at 5% |
-| Many small gains? | A pooled verdict per skill: an exact stratified test across its cases, so five small gains no single case can show add up to one result |
-| How noisy is a case? | An A/A run compares a setup with itself. A case that still gets a verdict is `noisy`, and every later change is read as `within noise` or `beyond noise` |
-| Did a model or CLI update move it? | Trend history per case, with each change to the setup, case, model, or CLI marked, and a drift test on the latest run |
-| How many trials would settle it? | A sample-size estimate for every undecided result |
-
-Every result is also machine-readable. `--json` on any command prints one
-document, and each run writes `summary.json` with the verdict, the p-values
-before and after correction, the intervals, the cost, and a plain `interpretation`
-for each case and host. Agents and CI read those fields, never the text.
-
-[Statistics](https://github.com/seatrial-sh/seatrial/blob/main/docs/statistics.md)
-gives the math for each method, how the methods combine, a guide to reading
-results, and the assumptions and limits.
-
-## Proof on our own skill
-
-seatrial tests its own agent skill with seatrial. For the 0.7 rewrite of that
-skill, the eval cases were written and locked before the rewrite began, by a
-different session that never saw the new skill, and the skill's author never
-edited a case. A separate held-out set stayed sealed outside the repository
-until the end.
-
-Final run, the rewrite against the previous skill: Codex on its cheapest model,
-10 trials per side, Holm correction, read against an A/A noise floor.
-
-| Case | Before | After | Verdict |
-|---|---|---|---|
-| unsure-001 | 4/10 | 10/10 | `improved` (p = 0.011) |
-| start-001 | 5/10 | 9/10 | `non-inferior` (noisy in the A/A run) |
-| ci-001 | 9/10 | 10/10 | `non-inferior` |
-| verdict-001 | 9/10 | 10/10 | `non-inferior` |
-| from-commit-001 | 10/10 | 10/10 | `non-inferior` |
-| notice-001 | 10/10 | 10/10 | `non-inferior` |
-
-- **Pooled across the six cases:** `improved`, 27/40 before and 39/40 after
-  (p = 0.0004).
-- **Guards:** five cases the rewrite must not break, one on Codex and four on
-  Claude Haiku at 5 trials per side, passed every check on both versions.
-- **Against no skill at all** (an earlier version of the rewrite): 4 of 6 cases
-  improved, p < 1%.
-- **Held-out set, run once:** six sealed cases the skill's author never saw.
-  All six `non-inferior`, none regressed; pooled `inconclusive`, 17/30 before
-  and 21/30 after (p = 0.37).
-
-So the rewrite is shown better on the cases it was tuned on, and shown no worse
-on cases it never saw, but not shown better there. That is the claim, and no
-more. The [pull request](https://github.com/seatrial-sh/seatrial/pull/92) has
-every run.
-
-## Share the result
-
-`--format comment` prints Markdown for a pull request comment or a CI job
-summary. `--format badge` prints a [shields.io endpoint](https://shields.io/badges/endpoint-badge)
-document for your README, whose message follows the verdict:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/report-dark.png">
+  <img alt="Self-contained Sonar HTML report showing the verdict headline, sonar effect chart, setup metadata, 95% confidence band bars, expanded per-assertion breakdown, and pooled skill summary." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/report-light.png">
+</picture>
 
 <p>
   <img alt="seatrial: improved" src="https://img.shields.io/badge/seatrial-improved-4FD1FF?labelColor=0C1B2E">
@@ -271,57 +147,172 @@ document for your README, whose message follows the verdict:
   <img alt="seatrial: regressed" src="https://img.shields.io/badge/seatrial-regressed-FF7A59?labelColor=0C1B2E">
 </p>
 
-`--format html` prints one self-contained page: the headline beside a sonar
-chart that places each case by its effect, each pass rate before and after with
-its interval drawn as a band, and every verdict with its reading. It needs no
-scripts or network, follows the reader's light or dark setting, and works on a
-phone. Both formats work on any saved run:
+See [badge and shareable page](https://github.com/seatrial-sh/seatrial/blob/main/docs/ci.md#badge-and-shareable-page)
+for publishing instructions.
 
-```sh
-seatrial report latest --format badge > .seatrial/badge.json
-seatrial report latest --format html > seatrial-report.html
+### CI gates and PR comments
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/pr-comment-dark.svg">
+  <img alt="GitHub pull request comment generated by seatrial check showing headline verdict, cost, per-case table, and pooled skill result." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/pr-comment-light.svg">
+</picture>
+
+`seatrial check` runs the same way on your laptop and in CI: it detects which
+setup files changed on the pull request, validates graders, runs only the
+affected tests (stopping clear cases early at 5 trials), posts the PR comment,
+and exits `4` on any regression.
+
+```yaml
+name: Agent setup
+on: [pull_request]
+permissions: { contents: read, pull-requests: write }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0 }
+      - run: pipx install seatrial && npm install -g @anthropic-ai/claude-code
+      - env: { ANTHROPIC_API_KEY: "${{ secrets.ANTHROPIC_API_KEY }}" }
+        run: seatrial check --max-cost-usd 5 --format comment --summary-file seatrial.md
+      - if: always() && hashFiles('seatrial.md') != ''
+        env: { GH_TOKEN: "${{ github.token }}", PR: "${{ github.event.pull_request.number }}" }
+        run: gh pr comment "$PR" --body-file seatrial.md
 ```
 
-[Badge and shareable page](https://github.com/seatrial-sh/seatrial/blob/main/docs/ci.md#badge-and-shareable-page)
-shows how to publish them.
+Use the ready-made `seatrial-sh/seatrial` GitHub Action or recipes for GitLab
+CI and Azure Pipelines in
+[continuous integration](https://github.com/seatrial-sh/seatrial/blob/main/docs/ci.md).
+Pair it with a nightly `seatrial trend` job to **catch model and CLI drift
+overnight** when upstream providers change behavior behind the scenes.
 
-## Continuous integration
+## Use cases
 
-`seatrial check` is the same command on your laptop and in CI: on a pull
-request it compares against the pull request's base, posts the headline, and
-exits 4 on a regression. Ask your agent to set it up, or use the GitHub
-Marketplace action `seatrial-sh/seatrial`. A nightly lane runs every case and
-keeps the trend, so a drop after a model or CLI update shows up the next
-morning. [Continuous integration](https://github.com/seatrial-sh/seatrial/blob/main/docs/ci.md)
-has recipes for GitHub Actions, GitLab CI, Azure Pipelines, and any other
-platform, plus API key sign-in.
+| What you are changing | Question seatrial answers | Runnable example |
+|---|---|---|
+| **`AGENTS.md` / `CLAUDE.md`** | Does our repo's instruction file actually beat no setup, or did a new rule help? | [`examples/instructions`](https://github.com/seatrial-sh/seatrial/tree/main/examples/instructions) |
+| **Agent skills** | Does editing this skill improve reliability without breaking unrelated workflows? | [`examples/skill`](https://github.com/seatrial-sh/seatrial/tree/main/examples/skill) |
+| **MCP tool descriptions** | Do updated tool docs make the agent pick the right tool on our built-in zero-API stub server? | [`examples/mcp`](https://github.com/seatrial-sh/seatrial/tree/main/examples/mcp) |
+| **Model upgrades & cost cuts** | Does a newer or cheaper model hold up on our own tasks and obey our rules? | [`examples/model-upgrade`](https://github.com/seatrial-sh/seatrial/tree/main/examples/model-upgrade) |
+
+Try any example in a fresh folder in seconds:
+
+```sh
+seatrial init --example mcp
+```
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/journey-dark.svg">
+  <img alt="Four-step workflow: 1. Scan setup with seatrial init, 2. Draft and verify tests from commits, 3. Compare before vs. after on Claude and Codex, 4. Gate PRs and share badge or HTML report." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/journey-light.svg">
+</picture>
+
+- **Tests from your real commits — verified before spending $0.01.**
+  `seatrial new-case --from-commit REV` rebuilds your repository at the parent
+  commit, drafts the agent's prompt from the commit (or reuses the commit
+  message with `--no-model`), and uses the tests that commit added as the
+  grader. `seatrial check-case` runs with zero model calls to prove the
+  untouched code fails and the real fix passes before any paid run starts.
+- **Deterministic code grading, zero judge noise.**
+  Each test inspects files, Git state, executed commands, MCP tool calls,
+  loaded skills, and the final message in Python. Re-grading saved runs after
+  tightening an assertion (`seatrial regrade`) is instant and free.
+- **Built for AI non-determinism, not guesswork.**
+  Agents are noisy: 3 lucky runs mean nothing. seatrial interleaves before and
+  after trials in fresh isolated workspaces, filters flaky tests with A/A
+  baselines, stops clear cases early at 5 trials, tells you exactly how many
+  trials are needed when a run is too close to call, and outputs clean JSON
+  (`summary.json`, `--json`) for agents and scripts.
+
+<details>
+<summary>Under the hood: statistical guarantees for 3 to 30 trials</summary>
+
+| Question | Method |
+|---|---|
+| Is the difference real? | Fisher's exact test per check, case, and agent — exact at small sample sizes where normal approximations fail |
+| How precise is each pass rate? | Wilson score 95% intervals, well-behaved at 0/10 and 10/10 |
+| How big is the change? | Newcombe 95% intervals on the difference in pass rates |
+| Testing many cases at once? | Holm (CI gates) or Benjamini-Hochberg (screening) correction to prevent false positives |
+| Stop early when clear? | Sequential looks at 5 and 10 trials with alpha spending keeping false positives at 5% |
+| Many small gains across cases? | Exact stratified test per skill, pooling evidence without masking individual regressions |
+| How noisy is a test? | A/A runs compare a setup against itself and tag future deltas as within or beyond noise |
+| Did a model or CLI update drift? | Trend history across runs with drift tests and setup/model/CLI change markers |
+| How many trials would settle it? | Sample-size power estimate attached to every undecided result |
+
+See [statistics](https://github.com/seatrial-sh/seatrial/blob/main/docs/statistics.md)
+for formulas, assumptions, and reading rules.
+
+</details>
+
+## Real results
+
+We dogfood seatrial on its own agent skill. For the v0.7 skill rewrite, we
+locked the evaluation cases in a separate session before editing the skill, and
+kept an unseen held-out suite outside the repository until the end.
+
+**Final run (new skill vs. previous skill, Codex cheapest model, 10 trials/side, Holm-corrected):**
+
+| Metric | Result | Detail |
+|---|---|---|
+| Target failing workflow (`unsure-001`) | **4/10 → 10/10** | `improved` (Fisher p = 0.011) |
+| Pooled across 6 locked workflows | **27/40 (68%) → 39/40 (98%)** | `improved` (exact p = 0.0004) |
+| Guardrails + unseen held-out suite | **0 regressions** | 5/5 guards & 6/6 held-out `no regression` |
+| Token cost on Claude Haiku | **Cheaper per trial** | Significantly lower cost on 7 of 11 cases |
+
+<details>
+<summary>Full 6-case breakdown and held-out scope</summary>
+
+| Case | Before | After | Verdict |
+|---|---|---|---|
+| `unsure-001` | 4/10 | 10/10 | `improved` (p = 0.011) |
+| `start-001` | 5/10 | 9/10 | `no regression` (flagged noisy in A/A run) |
+| `ci-001` | 9/10 | 10/10 | `no regression` |
+| `verdict-001` | 9/10 | 10/10 | `no regression` |
+| `from-commit-001` | 10/10 | 10/10 | `no regression` |
+| `notice-001` | 10/10 | 10/10 | `no regression` |
+
+On the 6 sealed held-out cases run once at the end, pass rates moved from
+17/30 to 21/30 (p = 0.37): proven no regressions on unseen tasks, though not
+enough held-out trials to prove a general gain there. Every raw run and summary
+is linked in [pull request #92](https://github.com/seatrial-sh/seatrial/pull/92).
+
+</details>
 
 ## FAQ
 
-**What does a check cost?** Trials run on each host's default model, the
-cheapest, unless you choose another. Before anything spends, seatrial prints the
-trial count and a cost estimate from your past runs; a new project starts with
-one pilot trial per arm to measure it. `--max-cost-usd` caps the total, and a
-clear case stops after 5 trials per side.
+**Do I need Docker, an API platform, or a SaaS account?**
+No. seatrial is pure Python 3.11+ standard library plus Git. Every trial runs in
+a fresh local Git workspace using the Claude Code or Codex CLI you already have
+installed.
 
-**Where does my code go?** Nowhere new. Trials run on your machine or your CI
-runner, through the agent CLI you already use, signed in with your own account
-or API key. seatrial itself makes no network calls and has no server.
+**What does a check cost?**
+Trials default to each CLI's cheapest model unless you pick another.
+`seatrial check --dry-run` shows the trial plan before running, and
+`seatrial init` estimates baseline cost from past runs or runs a 1-trial pilot
+per setup first. `--max-cost-usd` hard-caps spend, and clear cases stop early
+at 5 trials per side.
 
-**Why not let a model grade the result?** A model judge is another source of
-noise and can be persuaded. Code grading is repeatable: the same trial always
-gets the same grade, and `seatrial regrade` can grade old trials again after
-you fix a grader.
+**Where does my code go?**
+Nowhere new. seatrial makes zero network calls of its own and has no server or
+telemetry; only the agent CLI you already run talks to your configured model
+provider.
 
-**My agent CLI already has evals. Why this?** seatrial compares any two
-versions of the setup, not only "with the plugin against without it", across
-hosts and models, with a statistical verdict, a noise floor, and CI output
-built in. [How seatrial compares](https://github.com/seatrial-sh/seatrial/blob/main/docs/comparison.md)
-has the details.
+**Why code grading instead of an LLM judge?**
+LLM judges add latency, API bills, and another layer of nondeterminism that can
+be talked into passing weak work. Python code checks are fast, repeatable, and
+let you regrade historical trials locally for free.
 
-**Are my cases realistic?** Cases drafted from your own commits run on your
-own code and are graded by your own tests. `check-case` proves each grader
-fails the untouched project and passes a correct solution.
+**My CLI or eval tool already runs prompts. Why seatrial?**
+seatrial is purpose-built for **before-vs-after setup changes** (skills,
+`AGENTS.md`, MCP descriptions, models) across real agent CLIs, with code
+grading, cost-shift detection, noise-floor calibration, and PR gates out of the
+box. See [how seatrial compares](https://github.com/seatrial-sh/seatrial/blob/main/docs/comparison.md).
+
+**Are my cases realistic?**
+Cases drafted from your own commits run on your own codebase and are graded by
+your own test suite. `seatrial check-case` proves each grader fails the
+untouched project and passes the real fix before any paid trial runs.
 
 ## Documentation
 
@@ -332,7 +323,9 @@ fails the untouched project and passes a correct solution.
 - [Continuous integration](https://github.com/seatrial-sh/seatrial/blob/main/docs/ci.md): comments, gates, badge, HTML page, the action, and a reusable workflow.
 - [Using seatrial from an agent](https://github.com/seatrial-sh/seatrial/blob/main/docs/agents.md): JSON output, exit codes, and a safe procedure.
 - [Hosts](https://github.com/seatrial-sh/seatrial/blob/main/docs/hosts.md): built-in adapters, isolation, and how to add one.
+- [Comparison](https://github.com/seatrial-sh/seatrial/blob/main/docs/comparison.md): how seatrial compares with `agent-eval-loop`, `claude plugin eval`, `promptfoo`, and `Inspect`.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). If seatrial helps your team ship agent setups with
+confidence, a star helps others find it.

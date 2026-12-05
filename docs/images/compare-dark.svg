@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="compare: base passes 4 of 10, head passes 10 of 10, verdict improved">
-<text x="20" y="30" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" font-weight="700" fill="#E6F1FF" text-anchor="start">seatrial compare --base main</text>
-<text x="20" y="54" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">Both revisions run the same case on the same host, in alternating order, so time of day and load hit both alike.</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="compare: before on main passes 4 of 10, after on your branch passes 10 of 10, verdict improved">
+<text x="20" y="30" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" font-weight="700" fill="#E6F1FF" text-anchor="start">seatrial check</text>
+<text x="20" y="54" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">Both versions run the same test on the same agent, alternating so time and load hit both alike.</text>
 <rect x="20" y="80" width="630" height="60" rx="14" fill="#0C1B2E" stroke="#1C3350"/>
-<text x="40" y="107" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#E6F1FF" text-anchor="start">base</text>
+<text x="40" y="107" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#E6F1FF" text-anchor="start">Before</text>
 <text x="40" y="126" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#4FD1FF" text-anchor="start">main</text>
 <circle cx="190" cy="110" r="11" fill="#7CF5C8"/><path d="M185,110 l4,4 l7,-8" fill="none" stroke="#07111F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="236" cy="110" r="11" fill="#7CF5C8"/><path d="M231,110 l4,4 l7,-8" fill="none" stroke="#07111F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -16,8 +16,8 @@
 <circle cx="604" cy="110" r="11" fill="#FF7A59"/><path d="M600,106 l8,8 M608,106 l-8,8" stroke="#07111F" stroke-width="2.4" stroke-linecap="round"/>
 <text x="668" y="116" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#E6F1FF" text-anchor="start">4/10 pass</text>
 <rect x="20" y="160" width="630" height="60" rx="14" fill="#0C1B2E" stroke="#1C3350"/>
-<text x="40" y="187" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#E6F1FF" text-anchor="start">head</text>
-<text x="40" y="206" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#4FD1FF" text-anchor="start">WORKTREE</text>
+<text x="40" y="187" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#E6F1FF" text-anchor="start">After</text>
+<text x="40" y="206" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#4FD1FF" text-anchor="start">your branch</text>
 <circle cx="190" cy="190" r="11" fill="#7CF5C8"/><path d="M185,190 l4,4 l7,-8" fill="none" stroke="#07111F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="236" cy="190" r="11" fill="#7CF5C8"/><path d="M231,190 l4,4 l7,-8" fill="none" stroke="#07111F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="282" cy="190" r="11" fill="#7CF5C8"/><path d="M277,190 l4,4 l7,-8" fill="none" stroke="#07111F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -33,16 +33,16 @@
 <rect x="806" y="104" width="138" height="92" rx="14" fill="#4FD1FF"/>
 <text x="875" y="140" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#07111F" text-anchor="middle">improved</text>
 <text x="875" y="166" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#07111F" text-anchor="middle">Fisher p = 0.011</text>
-<rect x="20" y="244" width="112" height="28" rx="14" fill="#FF7A59"/>
-<text x="76" y="263" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#07111F" text-anchor="middle">regressed</text>
-<text x="144" y="263" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">a must-pass check newly fails, or a check got worse</text>
-<rect x="490" y="244" width="112" height="28" rx="14" fill="#4FD1FF"/>
-<text x="546" y="263" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#07111F" text-anchor="middle">improved</text>
-<text x="614" y="263" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">the primary check is significantly better</text>
-<rect x="20" y="288" width="112" height="28" rx="14" fill="none" stroke="#B6C7DD" stroke-width="1.5"/>
-<text x="76" y="307" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#B6C7DD" text-anchor="middle">non-inferior</text>
-<text x="144" y="307" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">no check drops by more than two trials</text>
-<rect x="490" y="288" width="112" height="28" rx="14" fill="none" stroke="#FFD166" stroke-width="1.5"/>
-<text x="546" y="307" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFD166" text-anchor="middle">inconclusive</text>
-<text x="614" y="307" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">anything else, or too few valid trials</text>
+<rect x="20" y="244" width="128" height="28" rx="14" fill="#FF7A59"/>
+<text x="84" y="263" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#07111F" text-anchor="middle">regressed</text>
+<text x="160" y="263" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">a guardrail broke, or pass rate dropped</text>
+<rect x="496" y="244" width="128" height="28" rx="14" fill="#4FD1FF"/>
+<text x="560" y="263" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#07111F" text-anchor="middle">improved</text>
+<text x="636" y="263" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">main check improved beyond chance</text>
+<rect x="20" y="288" width="128" height="28" rx="14" fill="none" stroke="#B6C7DD" stroke-width="1.5"/>
+<text x="84" y="307" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#B6C7DD" text-anchor="middle">no regression</text>
+<text x="160" y="307" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">safe to merge (non-inferior in CLI)</text>
+<rect x="496" y="288" width="128" height="28" rx="14" fill="none" stroke="#FFD166" stroke-width="1.5"/>
+<text x="560" y="307" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFD166" text-anchor="middle">inconclusive</text>
+<text x="636" y="307" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#8BA3C1" text-anchor="start">too close to call; report gives trial count</text>
 </svg>

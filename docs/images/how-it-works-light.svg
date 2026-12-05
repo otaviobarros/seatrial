@@ -17,7 +17,7 @@
 <text x="290.4" y="178" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">revision</text>
 <rect x="221.6" y="190" width="137.6" height="26" rx="6" fill="#EAF3FA"/>
 <text x="290.4" y="207.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#0A6E9C" text-anchor="middle">main | WORKTREE</text>
-<path d="M188.6,136.0 H200.6" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M195.6,131.0 L202.6,136.0 L195.6,141.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M187.6,136.0 H201.6" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M196.6,131.0 L203.6,136.0 L196.6,141.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="399.2" y="44" width="161.6" height="184" rx="14" fill="#FFFFFF" stroke="#CBD6E3"/>
 <circle cx="480.0" cy="74" r="14" fill="#0A6E9C"/>
 <text x="480.0" y="79" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
@@ -27,7 +27,7 @@
 <text x="480.0" y="178" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">model, isolated</text>
 <rect x="411.2" y="190" width="137.6" height="26" rx="6" fill="#EAF3FA"/>
 <text x="480.0" y="207.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#0A6E9C" text-anchor="middle">claude · codex</text>
-<path d="M378.2,136.0 H390.2" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M385.2,131.0 L392.2,136.0 L385.2,141.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M377.2,136.0 H391.2" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M386.2,131.0 L393.2,136.0 L386.2,141.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="588.8" y="44" width="161.6" height="184" rx="14" fill="#FFFFFF" stroke="#CBD6E3"/>
 <circle cx="669.5999999999999" cy="74" r="14" fill="#0A6E9C"/>
 <text x="669.5999999999999" y="79" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
@@ -37,7 +37,7 @@
 <text x="669.5999999999999" y="178" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">final message</text>
 <rect x="600.8" y="190" width="137.6" height="26" rx="6" fill="#EAF3FA"/>
 <text x="669.5999999999999" y="207.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#0A6E9C" text-anchor="middle">evidence.json</text>
-<path d="M567.8,136.0 H579.8" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M574.8,131.0 L581.8,136.0 L574.8,141.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M566.8,136.0 H580.8" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M575.8,131.0 L582.8,136.0 L575.8,141.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="778.4" y="44" width="161.6" height="184" rx="14" fill="#FFFFFF" stroke="#CBD6E3"/>
 <circle cx="859.1999999999999" cy="74" r="14" fill="#0A6E9C"/>
 <text x="859.1999999999999" y="79" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
@@ -47,7 +47,7 @@
 <text x="859.1999999999999" y="178" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">or fail</text>
 <rect x="790.4" y="190" width="137.6" height="26" rx="6" fill="#EAF3FA"/>
 <text x="859.1999999999999" y="207.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#0A6E9C" text-anchor="middle">grade()</text>
-<path d="M757.4,136.0 H769.4" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M764.4,131.0 L771.4,136.0 L764.4,141.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M756.4,136.0 H770.4" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M765.4,131.0 L772.4,136.0 L765.4,141.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M20,242 v10 H940 v-10" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linejoin="round"/>
 <path d="M480,252 V274" stroke="#8FA3B8" stroke-width="2"/>
 <rect x="220.0" y="274" width="520" height="44" rx="22" fill="#0A6E9C"/><text x="480" y="301" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">Repeat n times per case, host, and arm, into summary.json</text>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="seatrial: prove your coding agent setup helps — code-graded, zero dependencies, gated in CI">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#07111F"/><stop offset="1" stop-color="#0C1B2E"/></linearGradient>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" fill="none" stroke="#0D1F35" stroke-width="1"/></pattern>
+<radialGradient id="glow"><stop offset="0" stop-color="#4FD1FF" stop-opacity="0.18"/><stop offset="1" stop-color="#4FD1FF" stop-opacity="0"/></radialGradient>
+<clipPath id="card"><rect width="1280" height="420" rx="24"/></clipPath>
+</defs>
+<g clip-path="url(#card)">
+<rect width="1280" height="420" fill="url(#bg)"/>
+<rect width="1280" height="420" fill="url(#grid)" opacity="0.85"/>
+<circle cx="1015" cy="190.0" r="250" fill="url(#glow)"/>
+</g>
+<rect x="0.75" y="0.75" width="1278.5" height="418.5" rx="23.25" fill="none" stroke="#1C3350" stroke-width="1.5"/>
+<g transform="translate(68,54) scale(2.15)"><g fill="none" stroke="#4FD1FF" stroke-width="2.4"><circle cx="14" cy="14" r="12"/><circle cx="14" cy="14" r="6.5" opacity=".6"/></g><circle cx="14" cy="14" r="2.6" fill="#4FD1FF"/></g>
+<text x="146" y="102" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="56" font-weight="700" fill="#E6F1FF" text-anchor="start" letter-spacing="-1.5">seatrial</text>
+<text x="68" y="178" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="31" font-weight="700" fill="#E6F1FF" text-anchor="start" letter-spacing="-0.5">Prove your coding agent setup helps.</text>
+<text x="68" y="224" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="400" fill="#8BA3C1" text-anchor="start">Test AGENTS.md, skills, MCP tools, and models on real CLIs —</text>
+<text x="68" y="252" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="400" fill="#8BA3C1" text-anchor="start">graded by Python code, gated in CI.</text>
+<rect x="68" y="304" width="206" height="34" rx="17" fill="#0C1B2E" stroke="#1C3350" stroke-width="1.2"/>
+<circle cx="86" cy="321" r="4.5" fill="#4FD1FF"/>
+<text x="100" y="326" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#E6F1FF" text-anchor="start">Claude Code &amp; Codex</text>
+<rect x="286" y="304" width="146" height="34" rx="17" fill="#0C1B2E" stroke="#1C3350" stroke-width="1.2"/>
+<circle cx="304" cy="321" r="4.5" fill="#7CF5C8"/>
+<text x="318" y="326" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#E6F1FF" text-anchor="start">Code-graded</text>
+<rect x="444" y="304" width="192" height="34" rx="17" fill="#0C1B2E" stroke="#1C3350" stroke-width="1.2"/>
+<circle cx="462" cy="321" r="4.5" fill="#4FD1FF"/>
+<text x="476" y="326" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#E6F1FF" text-anchor="start">Zero dependencies</text>
+<circle cx="1016" cy="172" r="126" fill="#0C1B2E" fill-opacity="0.55" stroke="#1C3350" stroke-width="1.5"/>
+<circle cx="1016" cy="172" r="88" fill="none" stroke="#1C3350" stroke-width="1.2"/>
+<circle cx="1016" cy="172" r="50" fill="#FF7A59" fill-opacity="0.09" stroke="#FF7A59" stroke-width="1.3" stroke-dasharray="4 4"/>
+<line x1="1016" y1="172" x2="1142.0" y2="172.0" stroke="#1C3350" stroke-width="1"/>
+<line x1="1016" y1="172" x2="1079.0" y2="281.1" stroke="#1C3350" stroke-width="1"/>
+<line x1="1016" y1="172" x2="953.0" y2="281.1" stroke="#1C3350" stroke-width="1"/>
+<line x1="1016" y1="172" x2="890.0" y2="172.0" stroke="#1C3350" stroke-width="1"/>
+<line x1="1016" y1="172" x2="953.0" y2="62.9" stroke="#1C3350" stroke-width="1"/>
+<line x1="1016" y1="172" x2="1079.0" y2="62.9" stroke="#1C3350" stroke-width="1"/>
+<text x="1010" y="62" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="500" fill="#8BA3C1" text-anchor="end">+100</text>
+<text x="1010" y="100" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="500" fill="#8BA3C1" text-anchor="end">+50</text>
+<text x="1010" y="138" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="500" fill="#8BA3C1" text-anchor="end">0</text>
+<circle cx="1096.4" cy="109.2" r="14" fill="#4FD1FF" fill-opacity="0.22"/>
+<circle cx="1096.4" cy="109.2" r="6.5" fill="#4FD1FF"/>
+<rect x="1110.4" y="97.2" width="64" height="22" rx="6" fill="#0F2138" stroke="#4FD1FF" stroke-width="1"/>
+<text x="1142.4" y="112.2" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="700" fill="#4FD1FF" text-anchor="middle">+70 pp</text>
+<circle cx="1095.3" cy="229.6" r="14" fill="#4FD1FF" fill-opacity="0.22"/>
+<circle cx="1095.3" cy="229.6" r="6.5" fill="#4FD1FF"/>
+<circle cx="976.2" cy="205.4" r="6.5" fill="#0C1B2E" stroke="#7CF5C8" stroke-width="2.5"/>
+<circle cx="955.4" cy="129.6" r="6.5" fill="#0C1B2E" stroke="#FFD166" stroke-width="2.5"/>
+<rect x="804" y="316" width="424" height="52" rx="12" fill="#0C1B2E" stroke="#1C3350"/>
+<text x="824" y="347" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" font-weight="700" fill="#E6F1FF" text-anchor="start">3/10 -&gt; 10/10</text>
+<rect x="966" y="328" width="102" height="28" rx="14" fill="#4FD1FF"/>
+<text x="1017" y="346.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="700" fill="#07111F" text-anchor="middle">IMPROVED</text>
+<rect x="1078" y="328" width="132" height="28" rx="14" fill="none" stroke="#7CF5C8" stroke-width="1.5"/>
+<text x="1144" y="346.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" fill="#7CF5C8" text-anchor="middle">NO REGRESSION</text>
+</svg>

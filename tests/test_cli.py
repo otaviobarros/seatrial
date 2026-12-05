@@ -609,6 +609,40 @@ class InitBaselineTests(unittest.TestCase):
                          ('agent-smoke-001', False, []))
         self.assertIn('no cases to grade it on yet', result['baseline']['reason'])
 
+    def test_nested_instruction_files_join_arm_current(self):
+        root = git_project(self.tmp / 'nested', {'AGENTS.md': '# Rules\n'})
+        for name in ('pkg/AGENTS.md', 'pkg/api/CLAUDE.md', 'pkg/notes.md', 'node_modules/x/AGENTS.md',
+                     '.hidden/AGENTS.md', '.claude/CLAUDE.md', 'evals/cases/demo/AGENTS.md'):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text('# x\n')
+        (root / 'pkg/AGENTS.md').write_text('See [notes](notes.md).\n')
+        subprocess.run(['git', '-C', str(root), 'add', '-A'], check=True)
+        subprocess.run(['git', '-C', str(root), '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm',
+                        'nested'], check=True)
+        result = self.init(root, '--yes', '--host', 'claude')
+        # Case fixtures under evals/ hold their own; generated and hidden folders are not the setup.
+        self.assertEqual(result['inventory']['instructions'],
+                         ['AGENTS.md', '.claude/CLAUDE.md', 'pkg/AGENTS.md', 'pkg/api/CLAUDE.md'])
+        self.assertEqual(result['inventory']['docs'], ['pkg/notes.md'])
+        self.assertEqual(config.load(root / config.FILENAME).arms['current']['files'],
+                         ['AGENTS.md', '.claude/CLAUDE.md', 'pkg/AGENTS.md', 'pkg/api/CLAUDE.md', 'pkg/notes.md'])
+        self.assertIsNone(result['note'])
+        self.assertNotIn('arm files', self.doctor(root))
+
+    def test_more_nested_instruction_files_than_the_search_lists_get_a_note(self):
+        root = git_project(self.tmp / 'many', {'AGENTS.md': '# Rules\n'})
+        for folder in 'abc':
+            (root / folder).mkdir()
+            (root / folder / 'AGENTS.md').write_text(f'# {folder}\n')
+        subprocess.run(['git', '-C', str(root), 'add', '-A'], check=True)
+        subprocess.run(['git', '-C', str(root), '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm',
+                        'nested'], check=True)
+        from seatrial import inventory
+        with mock.patch.object(inventory, 'MAX_NESTED', 2):
+            result = self.init(root, '--yes', '--host', 'claude')
+        self.assertEqual(result['inventory']['instructions'], ['AGENTS.md', 'a/AGENTS.md', 'b/AGENTS.md'])
+        self.assertIn('2 instruction files or more lie in subfolders', result['note'])
+
     def test_the_mcp_file_and_project_models_join_the_inventory(self):
         root = git_project(self.tmp / 'mcp', {
             '.mcp.json': json.dumps({'mcpServers': {'search': {'command': 'search-server',

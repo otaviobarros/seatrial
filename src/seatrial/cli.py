@@ -30,6 +30,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -96,7 +97,8 @@ def add_run_options(parser):
     parser.add_argument('--max-runs', type=int, default=None, help='Refuse plans with more trials')
     parser.add_argument('--max-minutes', type=int, default=None, help='Stop scheduling after this')
     parser.add_argument('--max-cost-usd', type=float, default=None,
-                        help='Stop scheduling once host-reported cost reaches this total')
+                        help='Stop scheduling once host-reported cost reaches this total; trials on a host '
+                             'that reports no cost spend nothing, so even a cap of 0 lets them run')
     parser.add_argument('--budget-usd', type=float, default=None,
                         help='Per-trial spend cap, for hosts that support one (Claude)')
     parser.add_argument('--dry-run', action='store_true', help='Print the trial plan; make no native calls')
@@ -158,7 +160,8 @@ def build_parser():
                                'on your cases; calls the host CLIs and spends quota')
     baseline.add_argument('--no-baseline', action='store_true', help='Do not offer to grade the baseline')
     init.add_argument('--max-cost-usd', type=float, default=None,
-                      help='Stop the baseline once host-reported cost reaches this total')
+                      help='Stop the baseline once host-reported cost reaches this total; trials on a host '
+                           'that reports no cost spend nothing, so even a cap of 0 lets them run')
     add_json(init)
     state = commands.add_parser('status', help='Where this project is: no config, no cases, no baseline, a change '
                                 'to check, a stale baseline, or up to date; and the command to run next. No model calls')
@@ -180,7 +183,8 @@ def build_parser():
                               f'(default {check.LOOKS[-1]}, capped at max_n)')
     verdict.add_argument('--max-runs', type=int, default=None, help='Refuse plans with more trials')
     verdict.add_argument('--max-cost-usd', type=float, default=None,
-                         help='Stop scheduling once host-reported cost reaches this total')
+                         help='Stop scheduling once host-reported cost reaches this total; trials on a host '
+                             'that reports no cost spend nothing, so even a cap of 0 lets them run')
     verdict.add_argument('--dry-run', action='store_true', help='Print what changed and the trial plan; make no '
                                                                 'native calls')
     add_format(verdict)
@@ -618,6 +622,8 @@ def resolve_options(parser, args):
     for name, value, cap in checks:
         if not 1 <= value <= cap:
             parser.error(f'--{name} must be between 1 and {cap} (limits in {config.FILENAME})')
+    if getattr(args, 'max_cost_usd', None) is not None and not 0 <= args.max_cost_usd < math.inf:
+        parser.error('--max-cost-usd must be a number, 0 or more')
     return values
 
 
@@ -1135,8 +1141,9 @@ def command_schema(parser, args):
                   'detects': {'skills': 'a skill folder changed: that skill\'s cases',
                               'instruction files': 'a file a host reads (' + ', '.join(sorted(
                                   {p for a in registry.available().values() for p in a.instruction_files}))
-                                  + ') at the project root: every case on a host that reads it; another '
-                                    'file under an arm\'s files path: every case; both arms mount them, each '
+                                  + ') at the project root, or in a subfolder when an arm lists it: every '
+                                    'case on a host that reads it; another file under an arm\'s files path: '
+                                    'every case; both arms mount them, each '
                                     'from its revision',
                               'mcp': f'{", ".join(inventory.MCP_FILES)} or an arm\'s mcp file: every case',
                               'model': '[hosts.models] changed in seatrial.toml: every case on that host, and trials '

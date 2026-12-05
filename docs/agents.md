@@ -307,7 +307,10 @@ A file that cannot be read also exits 3, with `{ok: false, error}`.
    plan with exit 2 and names the case.
 5. Run with an explicit budget: `--n`, `--max-runs`, `--max-minutes`, and
    `--max-cost-usd`. Native calls spend the user's quota; run them only within
-   the user's authorization.
+   the user's authorization. A host that reports no cost counts as spending
+   nothing, so `--max-cost-usd 0` runs it, and starts no trial on a host that
+   reports cost, such as Claude: keep the cap the user asked for.
+   When the cap stops a run, `summary.stopped_by` is `max_cost_usd`.
 6. Read `summary.cases.<id>.hosts.<host>` for each case. Quote verdicts with
    their pass counts and intervals from `interpretation`, and report invalid
    statuses separately from failures. When `underpowered` is true, report the
@@ -355,7 +358,7 @@ only tests, or needs `--test-command`.
 `init --json` never runs trials. Read the JSON to learn what it wrote:
 
 - `inventory`: the agent setup it found. `skills`, `instructions` (files a
-  registered host reads), `docs` (files the instruction files point to with a
+  registered host reads, at the root and in subfolders, such as `pkg/AGENTS.md`), `docs` (files the instruction files point to with a
   Markdown link or an `@path` import), `mcp`, `models` (what trials run), and
   `project_models` (what the project's own host settings choose, or `null`).
 - `arms` is `["no-setup", "current"]`. `current` mounts the inventory from

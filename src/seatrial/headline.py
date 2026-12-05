@@ -223,6 +223,9 @@ def _plan(summary):
     results = _results(summary)
     alpha = report.gate_alpha(summary)
     prefix = 'Partial results (the run stopped early). ' if summary.get('stopped_early') else ''
+    if summary.get('stopped_early') and summary.get('stopped_by') == 'max_cost_usd':
+        prefix = (f"Partial results (the run stopped when the reported cost reached --max-cost-usd "
+                  f"{summary.get('max_cost_usd'):g}). ")
     if not results:
         return [prefix + 'No results: no case ran.', 'There is nothing to measure yet.',
                 'Check the selection with `seatrial list`, then run again.'], 'seatrial list'
@@ -338,13 +341,22 @@ def _plan(summary):
 
 def _single(summary, results, prefix):
     """One arm: pass rates, the weakest case, and how to get a before-and-after verdict."""
-    passes = valid = 0
-    rows = []
+    passes = valid = hidden = 0
+    rows, others = [], {}
     setups = {arm for *_, result in results for arm in result['arms']}
     for case_id, host, entry, result in results:
         for arm, s in result['arms'].items():
             p, v = s['assertion_passes'][entry['primary']], s['valid']
             passes, valid = passes + p, valid + v
+            # Trials that passed the main check but failed another; older summaries lack all_pass.
+            hidden += max(p - s['all_pass'], 0) if isinstance(s.get('all_pass'), int) else 0
+            # Name only checks that failed in trials that passed the main one; older summaries lack
+            # hidden_failures, so fall back to every other check that failed.
+            failed = (s['hidden_failures'] if isinstance(s.get('hidden_failures'), dict) else
+                      {a: 1 for a, count in s['assertion_passes'].items() if a != entry['primary'] and count < v})
+            for assertion in failed:
+                key = f'{assertion}` in `{case_id}' if len(results) > 1 else assertion
+                others[key] = others.get(key) or (entry.get('assertions') or {}).get(assertion) == 'zero'
             where = f'{case_id} {report.arm_label(summary, arm)}' if len(setups) > 1 else case_id
             rows.append((p / v if v else 0, f'{where} ({p}/{v})'))
     if not valid:
@@ -353,14 +365,19 @@ def _single(summary, results, prefix):
                 'Fix the causes of the invalid trials (see the table below), then run again.'], rerun(summary)
     low, ci = min(rows), stats.wilson(passes, valid)
     weakest = f' Weakest: {low[1]}.' if len(rows) > 1 and low[0] < 1 else ''
+    named = [f'`{a}`' + (' (zero-tolerance)' if zero else '') for a, zero in others.items()]
+    also = (f', but {hidden} of those failed another check: {_join(named)}' if hidden and named else '')
+    zero = [f'`{a}`' for a, z in others.items() if z]
     sure = (f'{len(setups)} setups ran side by side without a base, so these are pass rates (see each setup in '
             'the table below), not a before-and-after verdict.' if len(setups) > 1 else
             f'One setup only, so this is a pass rate ({ci[0] * 100:.0f}–{ci[1] * 100:.0f}% with 95% confidence), '
             'not a before-and-after verdict.')
     command = _baseline_command(summary)
-    return [prefix + f'{_plural(len(results), "case")} ran: the main check passed {passes} of {valid} trials.'
-            + weakest, sure,
-            f'To see whether a change helps, compare it with this baseline: `{command}`.'], command
+    first = (f"Read the trials that failed {_join(zero)} first: a zero-tolerance rule must never fail. "
+             if zero else '')
+    return [prefix + f'{_plural(len(results), "case")} ran: the main check passed {passes} of {valid} trials'
+            + also + '.' + weakest, sure,
+            first + f'To see whether a change helps, compare it with this baseline: `{command}`.'], command
 
 
 def _same(summary, results, prefix):

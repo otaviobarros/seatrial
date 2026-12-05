@@ -21,7 +21,7 @@ in SKILL.md fails too, for example because uv is missing.
 Example message:
 
 > seatrial isn't installed on this machine yet. It's a one-time setup: install
-> uv (one command, see https://docs.astral.sh/uv/getting-started/installation/)
+> uv (one command, see <https://docs.astral.sh/uv/getting-started/installation/>)
 > and I'll take it from there. pipx and pip work too:
-> https://github.com/seatrial-sh/seatrial/blob/main/docs/install.md.
+> <https://github.com/seatrial-sh/seatrial/blob/main/docs/install.md>.
 > Want me to install it for you?

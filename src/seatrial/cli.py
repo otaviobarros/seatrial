@@ -308,7 +308,9 @@ def progress(args):
             print(json.dumps({'event': 'trial', 'finished': finished, 'scheduled': scheduled,
                               **{k: record.get(k) for k in keys}}), file=sys.stderr, flush=True)
         else:
-            print(ui.trial_line(record, finished, scheduled), file=stream, flush=True)
+            # Trials that fail or do not complete stay on screen; the rest update one line.
+            keep = record.get('pass') is False or record.get('status') != 'completed' or finished == scheduled
+            ui.live(ui.trial_line(record, finished, scheduled), stream, keep)
     return show
 
 
@@ -784,7 +786,9 @@ def command_trials(parser, args, values, setups=None):
     try:
         meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args), setups=setups)
     except SystemExit as error:
+        ui.end_live(chatter(args))
         return report_error(str(error), 'failed')
+    ui.end_live(chatter(args))
     if meta.get('pilot_only'):
         # A pilot of one trial per arm judges nothing; keep it out of the trend history.
         code = publish(args, meta, records, chosen, work)

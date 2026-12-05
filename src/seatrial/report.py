@@ -805,8 +805,69 @@ def render(summary, fmt):
             'html': share.html}.get(fmt, terminal)(summary)
 
 
-def terminal(summary):
-    """The summary as an aligned, colored table for a terminal."""
+def terminal(summary, details=False):
+    """The summary for a terminal: the headline card, one row per case and host, then the readings.
+
+    With details, the full per-arm table instead of the compact one."""
+    if details:
+        return terminal_details(summary)
+    from seatrial import headline, share, ui
+    pair = arms_pair(summary)
+    rows, notes = [], []
+    for case_id, entry in case_order(summary):
+        for host, result in entry['hosts'].items():
+            decision = result.get('decision') or {}
+            arms = result['arms']
+            side = [arms.get(arm) for arm in pair] if pair and all(arm in arms for arm in pair) else None
+            if side:
+                counts = [f"{s['assertion_passes'][entry['primary']]}/{s['valid']}" for s in side]
+                moved = f"{counts[0]} → {ui.style(counts[1], 'bold')}"
+                costs = [s.get('cost_usd_median') for s in side]
+                cost = '-' if None in costs else f'{costs[0]:.4f} → {costs[1]:.4f}'
+                note = decision.get('cost')
+                cost = ui.style(cost, 'warn' if note == 'costlier' else 'safe' if note == 'cheaper' else '')
+            else:  # One arm: its pass count only.
+                s = next(iter(arms.values()))
+                moved, cost = primary_text(s, entry['primary']), median_text(s, 'cost_usd', 4)
+            rows.append([ui.style(case_id, 'bold'), ui.style(host, 'accent'), moved,
+                         effect_text(result) if decision else '-', cost,
+                         ui.verdict(verdict_text(result)) if decision else '-'])
+            for arm, s in arms.items():
+                label = arm_label(summary, arm)
+                invalid = {k: v for k, v in s['statuses'].items() if k not in GRADED}
+                if invalid:
+                    notes.append(ui.warn(f'{case_id} {host} {label}: invalid trials {invalid}'))
+                if s.get('isolation_warnings'):
+                    notes.append(ui.warn(f"{case_id} {host} {label}: {s['isolation_warnings']} trials used skills "
+                                         'from outside the plugin or of unknown source, or named the project path'))
+            text = reading(result, gate_alpha(summary)) or decision.get('reason')  # Older summaries lack a reading.
+            if text:
+                notes.append(ui.info(f"{ui.style(f'{case_id} {host}:', 'bold')} {ui.style(text, 'soft')}"))
+    for note in (model_note(summary), noise_note(summary), correction_note(summary), sequential_note(summary)):
+        if note:
+            notes.append(ui.info(note))
+    notes += [ui.info(f'pooled by skill (reported, not gated): {line}') for line in pooled_lines(summary, code=False)]
+    before = 'before → after' if pair else 'pass rate'
+    text = ui.table(['Case', 'Host', before, 'Effect (95% CI)', 'USD med', 'Verdict'], rows)
+    total = summary.get('cost_usd_total')
+    footer = [ui.style(f'total cost USD {total:.2f}', 'dim')] if total is not None else []
+    what, sure, step = headline.lines(summary)
+    found = headline.status(summary)
+    label, token = share.STATUSES[found][2:]
+    tally = [ui.verdict_chip(v) + f' {n}' for v in share.TALLY
+             for n in [sum(1 for _, e in case_order(summary) for r in e['hosts'].values()
+                           if (r.get('decision') or {}).get('verdict') == v)] if n]
+    card = ui.panel([ui.chip(label.lower(), token), ui.style(what, 'bold'), ui.style(sure, 'soft'),
+                     ui.style(f'Next: {step}', 'warn'), *(['  '.join(tally)] if tally else [])], token)
+    if not ui.color_enabled():  # Plain text keeps the three headline lines and nothing more.
+        card = '\n'.join([what, sure, f'Next: {step}'])
+    width = ui.term_width(140)
+    notes = [part for note in notes for part in ui.wrap(note, width, '  ')]
+    return '\n'.join([card, '', text, ''] + notes + footer)
+
+
+def terminal_details(summary):
+    """The summary as the full per-arm table: valid trials, pass^k, wall time, turns, tool errors."""
     from seatrial import ui
     rows, notes = [], []
     head = (arms_pair(summary) or (None, None))[1]
@@ -821,7 +882,7 @@ def terminal(summary):
                              f"{pow_k['value']:.2f}" if pow_k['value'] is not None else '-',
                              s['wall_s_mean'] or '-', median_text(s, 'cost_usd', 4), median_text(s, 'num_turns'),
                              median_text(s, 'tool_errors'), effect_text(result) if decision and arm == head else '',
-                             ui.style(verdict_text(result), ui.VERDICT_STYLE.get(decision['verdict'], 'gray'))
+                             ui.verdict(verdict_text(result))
                              if decision and arm == head else ''])
                 invalid = {k: v for k, v in s['statuses'].items() if k not in GRADED}
                 if invalid:

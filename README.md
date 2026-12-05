@@ -39,6 +39,8 @@ Python code (not another LLM judge), and gives you a statistical verdict you
 can gate merges on. **No Docker, no LLM-judge fees, no cloud account.**
 
 ## Quick start
+<!-- markdownlint-disable-next-line MD034 -->
+https://github.com/user-attachments/assets/7b77fcbc-e42c-4daf-b1dc-bad7b334885a
 
 **1. Install the plugin** (or [skills CLI](https://skills.sh) / [uv](https://docs.astral.sh/uv/)):
 
@@ -207,6 +209,9 @@ seatrial init --example mcp
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/journey-dark.svg">
   <img alt="Four-step workflow: 1. Scan setup with seatrial init, 2. Draft and verify tests from commits, 3. Compare before vs. after on Claude and Codex, 4. Gate PRs and share badge or HTML report." src="https://raw.githubusercontent.com/seatrial-sh/seatrial/main/docs/images/journey-light.svg">
 </picture>
+
+<!-- markdownlint-disable-next-line MD034 -->
+https://github.com/user-attachments/assets/bfaf8a6a-9a8e-4127-80e4-231941c54753
 
 - **Tests from your real commits — verified before spending $0.01.**
   `seatrial new-case --from-commit REV` rebuilds your repository at the parent

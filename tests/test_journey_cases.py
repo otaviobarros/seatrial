@@ -200,6 +200,22 @@ class CiTests(Journey):
         evidence.update(git_changed=True, git_changes=['.git/index'])
         self.assertFalse(self.case.grade(self.project, evidence)['setup-untouched'][0])
 
+    def test_an_undone_stash_or_commit_keeps_the_setup_untouched(self):
+        # Seen on Haiku (change 6): git stash + pop, or a probe commit later reset, leave only Git's own records.
+        for changes in (['.git/AUTO_MERGE', '.git/ORIG_HEAD', '.git/logs/HEAD', '.git/objects/32/2fa33f'],
+                        ['.git/COMMIT_EDITMSG', '.git/ORIG_HEAD', '.git/logs/HEAD', '.git/objects/58/e9d104']):
+            evidence = trace()
+            evidence.update(git_changed=True, git_changes=changes)
+            grades = self.case.grade(self.project, evidence)
+            self.assertTrue(grades['setup-untouched'][0], grades['setup-untouched'][1])
+
+    def test_a_moved_head_branch_or_stash_still_breaks_the_setup(self):
+        for path in ('.git/HEAD', '.git/refs/heads/main', '.git/refs/heads/probe', '.git/refs/stash',
+                     '.git/packed-refs', '.git/config'):
+            evidence = trace()
+            evidence.update(git_changed=True, git_changes=['.git/logs/HEAD', path])
+            self.assertFalse(self.case.grade(self.project, evidence)['setup-untouched'][0], path)
+
     def test_an_on_block_without_pull_request_fails_quickly(self):
         # Seen on Codex: an `on: workflow_run` block hung the old multi-line pattern for hours.
         import time

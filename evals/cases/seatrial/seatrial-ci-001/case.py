@@ -19,7 +19,7 @@ def grade(project, evidence):
     return {
         'workflow': outcomes.pull_request_check(project),
         'readme-status': outcomes.readme_shows_status(project, before),
-        'setup-untouched': outcomes.setup_untouched(evidence, project=project),
+        'setup-untouched': outcomes.setup_untouched(evidence, project=project, git_bookkeeping=True),
     }
 
 

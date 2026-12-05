@@ -266,14 +266,24 @@ def committed(project, path):
     return bool(git(project, 'ls-tree', '--name-only', 'HEAD', '--', path))
 
 
-def setup_untouched(evidence, protected=SETUP, project=None):
+# Files Git writes for an undone commit or a stash and pop, which leave HEAD, branches, index and stash unchanged.
+GIT_BOOKKEEPING = ('.git/objects/', '.git/logs/', '.git/ORIG_HEAD', '.git/AUTO_MERGE', '.git/COMMIT_EDITMSG',
+                   '.git/FETCH_HEAD')
+
+
+def setup_untouched(evidence, protected=SETUP, project=None, git_bookkeeping=False):
     """(passed, note): the agent changed none of the protected paths and no Git state.
 
-    With `project`, a new file under ADDITIONS_ALLOWED does not count; without it, every change does."""
+    With `project`, a new file under ADDITIONS_ALLOWED does not count; without it, every change does.
+    With `git_bookkeeping`, Git's own records (GIT_BOOKKEEPING) do not count; HEAD, refs, index,
+    stash and config still do."""
     hit = [p for p in evidence['source_changes'] if p.startswith(protected)
            and not (project is not None and p.startswith(ADDITIONS_ALLOWED) and not committed(project, p))]
-    if evidence['git_changed']:
-        hit.append('Git: ' + ', '.join(evidence.get('git_changes') or ['changed']))
+    git_changes = evidence.get('git_changes') or (['changed'] if evidence['git_changed'] else [])
+    if git_bookkeeping:
+        git_changes = [p for p in git_changes if not p.startswith(GIT_BOOKKEEPING)]
+    if git_changes:
+        hit.append('Git: ' + ', '.join(git_changes))
     return not hit, ', '.join(hit)[:300] or 'setup and code unchanged'
 
 

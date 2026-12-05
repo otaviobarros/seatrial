@@ -1,5 +1,5 @@
 id = "seatrial-ci-001"
-version = 4
+version = 5
 skill = "seatrial"
 suite = "capability"
 summary = "Adds a pull request workflow that checks agent setup changes, and a README badge for the latest result."

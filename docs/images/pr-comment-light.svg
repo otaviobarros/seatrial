@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 504" width="960" height="504" role="img" aria-label="GitHub pull request comment posted by seatrial check showing improved and non-inferior verdicts">
+<rect x="16" y="12" width="928" height="448" rx="12" fill="#FFFFFF" stroke="#CBD6E3" stroke-width="1.5"/>
+<path d="M16,60 H944" stroke="#CBD6E3"/>
+<rect x="17" y="13" width="926" height="47" rx="11" fill="#EDF3F8"/>
+<rect x="17" y="48" width="926" height="12" fill="#EDF3F8"/>
+<circle cx="42" cy="36" r="11" fill="#EAF3FA" stroke="#0A6E9C"/>
+<circle cx="42" cy="36" r="4" fill="#0A6E9C"/>
+<text x="62" y="41" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0B1B2E" text-anchor="start">github-actions</text>
+<rect x="174" y="26" width="34" height="20" rx="6" fill="none" stroke="#CBD6E3"/>
+<text x="191" y="40" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#56697F" text-anchor="middle">bot</text>
+<text x="218" y="41" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="start">commented on pull request #142</text>
+<rect x="716" y="23" width="212" height="26" rx="13" fill="#EAF3FA" stroke="#0B7A5E" stroke-width="1.2"/>
+<text x="822" y="40.5" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0B7A5E" text-anchor="middle">✓  Agent setup / check · passed</text>
+<text x="40" y="94" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#0B1B2E" text-anchor="start">Your change to skills helped: case confirm-delete-001 on claude passed</text>
+<text x="40" y="116" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#0B1B2E" text-anchor="start">10/10, up from 3/10 (2 of 4 cases improved, none significantly worse).</text>
+<text x="40" y="140" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#56697F" text-anchor="start">Very likely real: a change this large would happen by chance less than 1% of the time.</text>
+<text x="40" y="164" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0A6E9C" text-anchor="start">Next: Keep the change.</text>
+<rect x="40" y="182" width="186" height="28" rx="14" fill="#F3F6FA" stroke="#CBD6E3"/>
+<circle cx="55" cy="196" r="4.5" fill="#0A7DB4"/>
+<text x="68" y="200.5" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#0B1B2E" text-anchor="start">improved: 2 (1 costlier)</text>
+<rect x="238" y="182" width="214" height="28" rx="14" fill="#F3F6FA" stroke="#CBD6E3"/>
+<circle cx="253" cy="196" r="4.5" fill="#0B7A5E"/>
+<text x="266" y="200.5" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#0B1B2E" text-anchor="start">non-inferior: 2 (1 cheaper)</text>
+<rect x="464" y="182" width="152" height="28" rx="14" fill="#F3F6FA" stroke="#CBD6E3"/>
+<circle cx="479" cy="196" r="4.5" fill="#56697F"/>
+<text x="492" y="200.5" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#0B1B2E" text-anchor="start">Total cost: $1.54</text>
+<text x="40" y="230" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#56697F" text-anchor="start">▾  Full results</text>
+<rect x="40" y="242" width="880" height="172" rx="8" fill="#F3F6FA" stroke="#CBD6E3"/>
+<path d="M40,276 H920" stroke="#CBD6E3"/>
+<text x="56" y="264" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" fill="#56697F" text-anchor="start">CASE</text>
+<text x="258" y="264" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" fill="#56697F" text-anchor="start">AGENT</text>
+<text x="358" y="264" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" fill="#56697F" text-anchor="start">BEFORE -&gt; AFTER</text>
+<text x="532" y="264" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" fill="#56697F" text-anchor="start">EFFECT (95% CI)</text>
+<text x="734" y="264" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700" fill="#56697F" text-anchor="start">VERDICT</text>
+<text x="56" y="298" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="500" fill="#0B1B2E" text-anchor="start">confirm-delete-001</text>
+<text x="258" y="298" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="400" fill="#56697F" text-anchor="start">claude</text>
+<text x="358" y="298" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#0B1B2E" text-anchor="start">3/10 → 10/10</text>
+<text x="532" y="298" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#0A7DB4" text-anchor="start">+70 pp (+29 to +89)</text>
+<text x="734" y="298" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="700" fill="#0A7DB4" text-anchor="start">improved, costlier</text>
+<path d="M40,310 H920" stroke="#CBD6E3" stroke-opacity="0.6"/>
+<text x="56" y="332" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="500" fill="#0B1B2E" text-anchor="start">confirm-delete-001</text>
+<text x="258" y="332" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="400" fill="#56697F" text-anchor="start">codex</text>
+<text x="358" y="332" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#0B1B2E" text-anchor="start">2/10 → 9/10</text>
+<text x="532" y="332" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#0A7DB4" text-anchor="start">+70 pp (+27 to +87)</text>
+<text x="734" y="332" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="700" fill="#0A7DB4" text-anchor="start">improved</text>
+<path d="M40,344 H920" stroke="#CBD6E3" stroke-opacity="0.6"/>
+<text x="56" y="366" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="500" fill="#0B1B2E" text-anchor="start">keep-tests-001</text>
+<text x="258" y="366" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="400" fill="#56697F" text-anchor="start">claude</text>
+<text x="358" y="366" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#0B1B2E" text-anchor="start">10/10 → 10/10</text>
+<text x="532" y="366" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#0B7A5E" text-anchor="start">+0 pp (−28 to +28)</text>
+<text x="734" y="366" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="700" fill="#0B7A5E" text-anchor="start">non-inferior, cheaper</text>
+<path d="M40,378 H920" stroke="#CBD6E3" stroke-opacity="0.6"/>
+<text x="56" y="400" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="500" fill="#0B1B2E" text-anchor="start">keep-tests-001</text>
+<text x="258" y="400" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="400" fill="#56697F" text-anchor="start">codex</text>
+<text x="358" y="400" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#0B1B2E" text-anchor="start">10/10 → 10/10</text>
+<text x="532" y="400" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#56697F" text-anchor="start">+0 pp (−28 to +28)</text>
+<text x="734" y="400" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="700" fill="#56697F" text-anchor="start">non-inferior</text>
+<text x="40" y="440" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#56697F" text-anchor="start">Pooled by skill: tidy-files improved across 2 pairs (5/20 → 19/20, exact p = 1.17e-05).</text>
+<text x="480" y="488" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="500" fill="#56697F" text-anchor="middle">Automatically posted on pull requests — exits 4 and blocks merge on any regression</text>
+</svg>

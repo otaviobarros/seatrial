@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 336" width="960" height="336" role="img" aria-label="Four steps: scan setup, draft and verify tests, compare before and after, gate PRs and share">
+<rect x="20.0" y="44" width="212.0" height="166" rx="14" fill="#FFFFFF" stroke="#CBD6E3"/>
+<circle cx="126.0" cy="74" r="14" fill="#0A6E9C"/>
+<text x="126.0" y="79" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="126.0" y="116" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0B1B2E" text-anchor="middle">Scan setup</text>
+<text x="126.0" y="142" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">Finds AGENTS.md, skills,</text>
+<text x="126.0" y="160" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">MCP servers, and models</text>
+<rect x="32.0" y="172" width="188.0" height="26" rx="6" fill="#EAF3FA"/>
+<text x="126.0" y="189.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#0A6E9C" text-anchor="middle">seatrial init</text>
+<rect x="256.0" y="44" width="212.0" height="166" rx="14" fill="#FFFFFF" stroke="#CBD6E3"/>
+<circle cx="362.0" cy="74" r="14" fill="#0A6E9C"/>
+<text x="362.0" y="79" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="362.0" y="116" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0B1B2E" text-anchor="middle">Draft &amp; verify</text>
+<text x="362.0" y="142" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">Turns past commits into</text>
+<text x="362.0" y="160" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">code-graded tests, free</text>
+<rect x="268.0" y="172" width="188.0" height="26" rx="6" fill="#EAF3FA"/>
+<text x="362.0" y="189.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#0A6E9C" text-anchor="middle">--from-commit</text>
+<path d="M238.0,127.0 H248.0" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M243.0,122.0 L250.0,127.0 L243.0,132.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="492.0" y="44" width="212.0" height="166" rx="14" fill="#FFFFFF" stroke="#CBD6E3"/>
+<circle cx="598.0" cy="74" r="14" fill="#0A6E9C"/>
+<text x="598.0" y="79" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="598.0" y="116" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0B1B2E" text-anchor="middle">Compare</text>
+<text x="598.0" y="142" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">Runs before vs. after on</text>
+<text x="598.0" y="160" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">Claude &amp; Codex CLIs</text>
+<rect x="504.0" y="172" width="188.0" height="26" rx="6" fill="#EAF3FA"/>
+<text x="598.0" y="189.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#0A6E9C" text-anchor="middle">seatrial check</text>
+<path d="M474.0,127.0 H484.0" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M479.0,122.0 L486.0,127.0 L479.0,132.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="728.0" y="44" width="212.0" height="166" rx="14" fill="#FFFFFF" stroke="#CBD6E3"/>
+<circle cx="834.0" cy="74" r="14" fill="#0A6E9C"/>
+<text x="834.0" y="79" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="834.0" y="116" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0B1B2E" text-anchor="middle">Gate &amp; share</text>
+<text x="834.0" y="142" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">PR comment, CI check,</text>
+<text x="834.0" y="160" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#56697F" text-anchor="middle">badge, and Sonar report</text>
+<rect x="740.0" y="172" width="188.0" height="26" rx="6" fill="#EAF3FA"/>
+<text x="834.0" y="189.5" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#0A6E9C" text-anchor="middle">comment · html</text>
+<path d="M710.0,127.0 H720.0" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round"/><path d="M715.0,122.0 L722.0,127.0 L715.0,132.0" fill="none" stroke="#8FA3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M598.0,212 V226" stroke="#0A6E9C" stroke-width="2"/>
+<rect x="504.0" y="226" width="188" height="28" rx="14" fill="none" stroke="#0A6E9C" stroke-width="1.5"/>
+<text x="598.0" y="244.5" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#0A6E9C" text-anchor="middle">repeats on every change</text>
+<rect x="130.0" y="276" width="700" height="44" rx="22" fill="#0A6E9C"/><text x="480" y="303" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">Ask your agent in plain English — seatrial plans the cost and waits for your yes</text>
+<text x="20" y="26" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#56697F" text-anchor="start" letter-spacing="1.4">HOW SEATRIAL FITS YOUR WORKFLOW</text>
+</svg>

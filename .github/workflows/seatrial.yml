@@ -18,7 +18,7 @@ on:
       action-repository:
         description: Repository whose action runs the evaluation; a fork's own CI passes its repository with action-ref
         type: string
-        default: otaviobarros/seatrial
+        default: seatrial-sh/seatrial
       seatrial-package:
         description: pip requirement installed instead of the PyPI version, such as . or a Git URL
         type: string

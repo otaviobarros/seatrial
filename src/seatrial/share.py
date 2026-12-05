@@ -9,7 +9,7 @@ import re
 
 from seatrial import __version__, headline, report
 
-REPO = 'https://github.com/otaviobarros/seatrial'
+REPO = 'https://github.com/seatrial-sh/seatrial'
 GUIDE = f'{REPO}/blob/main/docs/statistics.md#how-to-read-a-result'
 LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><g fill="none" stroke="#4FD1FF" '
         'stroke-width="2.4"><circle cx="14" cy="14" r="12"/><circle cx="14" cy="14" r="6.5" opacity=".6"/></g>'

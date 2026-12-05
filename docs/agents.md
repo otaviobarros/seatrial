@@ -358,7 +358,7 @@ only tests, or needs `--test-command`.
 `init --json` never runs trials. Read the JSON to learn what it wrote:
 
 - `inventory`: the agent setup it found. `skills`, `instructions` (files a
-  registered host reads), `docs` (files the instruction files point to with a
+  registered host reads, at the root and in subfolders, such as `pkg/AGENTS.md`), `docs` (files the instruction files point to with a
   Markdown link or an `@path` import), `mcp`, `models` (what trials run), and
   `project_models` (what the project's own host settings choose, or `null`).
 - `arms` is `["no-setup", "current"]`. `current` mounts the inventory from

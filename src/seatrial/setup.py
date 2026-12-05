@@ -254,6 +254,11 @@ def current_arm(cfg, found, blocked=()):
             missing = arm_mcp.unlisted(servers, arm_mcp.pass_patterns())
             notes += [f'MCP server {server} in {mcp} reads {", ".join(names)}; list them under [run] '
                       'pass_env before the baseline' for server, names in missing.items()]
+    nested = set(found['instructions']) - set(inventory.instruction_files(cfg, every_host=True))
+    if len(nested) >= inventory.MAX_NESTED:  # The search stops at MAX_NESTED; the rest stay in every snapshot.
+        notes.append(f'{inventory.MAX_NESTED} instruction files or more lie in subfolders; arm current mounts the '
+                     f'first {inventory.MAX_NESTED} found, and trials of every arm get the others from the '
+                     'repository; list them under arms.current.files')
     if len(found['docs']) >= inventory.MAX_DOCS:  # linked_docs stops at MAX_DOCS, so it cannot tell 50 from more.
         notes.append(f'the instruction files point to {inventory.MAX_DOCS} docs or more; arm current mounts '
                      f'the first {inventory.MAX_DOCS} found')

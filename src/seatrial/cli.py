@@ -1141,8 +1141,9 @@ def command_schema(parser, args):
                   'detects': {'skills': 'a skill folder changed: that skill\'s cases',
                               'instruction files': 'a file a host reads (' + ', '.join(sorted(
                                   {p for a in registry.available().values() for p in a.instruction_files}))
-                                  + ') at the project root: every case on a host that reads it; another '
-                                    'file under an arm\'s files path: every case; both arms mount them, each '
+                                  + ') at the project root, or in a subfolder when an arm lists it: every '
+                                    'case on a host that reads it; another file under an arm\'s files path: '
+                                    'every case; both arms mount them, each '
                                     'from its revision',
                               'mcp': f'{", ".join(inventory.MCP_FILES)} or an arm\'s mcp file: every case',
                               'model': '[hosts.models] changed in seatrial.toml: every case on that host, and trials '

@@ -136,8 +136,8 @@ seatrial                 # interactive mode on a terminal
   plugin root with `skills/` and `.claude-plugin/plugin.json`) or a plain
   `skills` folder that seatrial mounts as a generated plugin;
 - instruction files a host reads, such as `AGENTS.md`, `CLAUDE.md`, and
-  `.claude/rules/*.md`, and the docs they point to with a Markdown link or an
-  `@path` import;
+  `.claude/rules/*.md`, at the root and in subfolders (`pkg/AGENTS.md`), and
+  the docs they point to with a Markdown link or an `@path` import;
 - the MCP configuration file `.mcp.json`;
 - each host's model, including one the project's own host settings choose.
 

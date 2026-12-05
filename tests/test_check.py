@@ -151,6 +151,8 @@ class CheckTests(FakeProject, unittest.TestCase):
         found['models'] = {}
         self.fake.instruction_files = ('AGENTS.md',)
         self.assertEqual(check.trial_hosts([], {}, found), ['claude'])
+        found['instructions_changed'] = ['pkg/CLAUDE.md']  # A nested file an arm lists reaches its readers only.
+        self.assertEqual(check.trial_hosts([], {}, found), ['claude'])
         found['mcp_changed'] = True
         self.assertIsNone(check.trial_hosts([], {}, found))
 

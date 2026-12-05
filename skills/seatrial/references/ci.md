@@ -10,51 +10,51 @@ pull request that changes the setup runs it.
 2. Read `[cases] hosts` in `seatrial.toml` for the host to install.
 3. Write `.github/workflows/seatrial.yml`:
 
-```yaml
-name: Agent setup
+   ```yaml
+   name: Agent setup
 
-on:
-  pull_request:
+   on:
+     pull_request:
 
-permissions:
-  contents: read
-  pull-requests: write
+   permissions:
+     contents: read
+     pull-requests: write
 
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0  # check reads the merge base
-      - name: Install seatrial and the host CLI
-        run: |
-          pipx install seatrial
-          npm install -g @anthropic-ai/claude-code
-      - name: Check the setup change
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: seatrial check --max-cost-usd 5 --format comment --summary-file seatrial.md
-      - name: Comment on the pull request
-        if: always() && hashFiles('seatrial.md') != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: gh pr comment "$PR" --body-file seatrial.md
-```
+   jobs:
+     check:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v6
+           with:
+             fetch-depth: 0  # check reads the merge base
+         - name: Install seatrial and the host CLI
+           run: |
+             pipx install seatrial
+             npm install -g @anthropic-ai/claude-code
+         - name: Check the setup change
+           env:
+             ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+           run: seatrial check --max-cost-usd 5 --format comment --summary-file seatrial.md
+         - name: Comment on the pull request
+           if: always() && hashFiles('seatrial.md') != ''
+           env:
+             GH_TOKEN: ${{ github.token }}
+             PR: ${{ github.event.pull_request.number }}
+           run: gh pr comment "$PR" --body-file seatrial.md
+   ```
 
    For Codex, install `@openai/codex` instead, and sign in before the check
    step with the `OPENAI_API_KEY` secret. Keep `CODEX_HOME` set for the check:
 
-```yaml
-      - name: Sign in to Codex
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          echo "CODEX_HOME=$RUNNER_TEMP/codex-home" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/codex-home"
-          printenv OPENAI_API_KEY | CODEX_HOME="$RUNNER_TEMP/codex-home" codex login -c 'cli_auth_credentials_store="file"' --with-api-key
-```
+   ```yaml
+         - name: Sign in to Codex
+           env:
+             OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+           run: |
+             echo "CODEX_HOME=$RUNNER_TEMP/codex-home" >> "$GITHUB_ENV"
+             mkdir -p "$RUNNER_TEMP/codex-home"
+             printenv OPENAI_API_KEY | CODEX_HOME="$RUNNER_TEMP/codex-home" codex login -c 'cli_auth_credentials_store="file"' --with-api-key
+   ```
 
 4. Tell the user to add the API key as a repository secret, with its name.
    Never write a key into a file.
@@ -91,20 +91,20 @@ for the newest run. shields.io fetches it, so it must live at a public URL.
 1. In the pull request job, after the check step, write the badge file and
    keep it as an artifact, or publish it from a job on the default branch:
 
-```yaml
-      - name: Write the badge
-        if: always()
-        run: mkdir -p .seatrial && seatrial report latest --format badge > .seatrial/badge.json
-```
+   ```yaml
+         - name: Write the badge
+           if: always()
+           run: mkdir -p .seatrial && seatrial report latest --format badge > .seatrial/badge.json
+   ```
 
    Commit `.seatrial/badge.json` to the default branch, or publish it to GitHub
    Pages or a gist.
 2. Add the badge to `README.md`, with `OWNER/REPO` from
    `git remote get-url origin`:
 
-```markdown
-![seatrial](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/main/.seatrial/badge.json)
-```
+   ```markdown
+   ![seatrial](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/main/.seatrial/badge.json)
+   ```
 
 3. Tell the user the badge shows the newest run's verdict, and that the URL
    works only once the file is public.

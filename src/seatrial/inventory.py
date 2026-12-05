@@ -98,10 +98,11 @@ def nested_instruction_files(cfg=None, every_host=False):
         if not rel.parts:
             continue  # instruction_files() lists the root's own.
         found += [(rel / name).as_posix() for name in sorted(files)
-                  if any(fnmatchcase(name, p) for p in names) and (here / name).is_file()]
+                  if any(fnmatchcase(name, p) for p in names) and (here / name).is_file()
+                  and not is_evaluation_input((rel / name).as_posix())]
         if len(found) >= MAX_NESTED:
             break
-    return sorted(r for r in found[:MAX_NESTED] if not is_evaluation_input(r))
+    return sorted(found[:MAX_NESTED])
 
 
 def mcp_candidates(cfg=None):

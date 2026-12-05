@@ -10,13 +10,13 @@ Cases are picked by what they depend on: a skill change selects that skill's cas
 to instruction files, the MCP file, or a model selects every case. Changes to cases alone
 leave the setup the same on both sides, so they are checked without model calls.
 """
-from fnmatch import fnmatchcase
 import os
 from pathlib import Path, PurePosixPath
 import subprocess
 
 from seatrial import arms, config, inventory, workspace
 from seatrial import cases as case_index
+from seatrial.ports import reads_instructions
 from seatrial.workspace import WORKTREE
 
 # Trials per arm at each look: stop at 5 when the verdict is clear, else go on to 10.
@@ -173,7 +173,8 @@ def setup_hosts(found, cfg=None):
     if found['instructions_changed']:
         hosts = set()
         for rel in found['instructions_changed']:
-            readers = {a.name for a in adapters if any(fnmatchcase(rel, p) for p in a.instruction_files)}
+            # By name in a subfolder, as for pkg/CLAUDE.md that an arm lists: a host reads its own nested files.
+            readers = {a.name for a in adapters if reads_instructions(a, rel)}
             hosts |= readers or everyone  # Any host may read a mounted file that is not an instruction file.
         wide.append(('instruction files ' + ', '.join(found['instructions_changed']), hosts))
     if found['mcp_changed']:

@@ -17,16 +17,16 @@ sys.path.insert(0, str(ROOT / 'src'))
 
 from seatrial import report, stats, ui  # noqa: E402
 
-SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
-MONO = "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
+SANS = "'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+MONO = "'IBM Plex Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
 
 # The sonar palette of the HTML report and badge (src/seatrial/share.py), for light and dark pages.
 THEMES = {
     'light': {'text': '#0B1B2E', 'muted': '#56697F', 'line': '#8FA3B8', 'panel': '#FFFFFF', 'stroke': '#CBD6E3',
-              'accent': '#0A6E9C', 'accent_soft': '#EAF3FA', 'pass': '#0B7A5E', 'good': '#0A7DB4',
+              'accent': '#0A6E9C', 'accent_soft': '#EAF3FA', 'pass': '#0B7A5E', 'good': '#0A7DB4', 'hold': '#56697F',
               'fail': '#C2410C', 'warn': '#9A6700', 'chip_text': '#FFFFFF'},
     'dark': {'text': '#E6F1FF', 'muted': '#8BA3C1', 'line': '#3A5878', 'panel': '#0C1B2E', 'stroke': '#1C3350',
-             'accent': '#4FD1FF', 'accent_soft': '#0F2138', 'pass': '#7CF5C8', 'good': '#4FD1FF',
+             'accent': '#4FD1FF', 'accent_soft': '#0F2138', 'pass': '#7CF5C8', 'good': '#4FD1FF', 'hold': '#B6C7DD',
              'fail': '#FF7A59', 'warn': '#FFD166', 'chip_text': '#07111F'},
 }
 
@@ -194,13 +194,16 @@ def compare(t):
     parts.append(text(875, 166, f'Fisher p = {p:.3f}', 13, t['chip_text'], 600, 'middle'))
     chips = [('regressed', t['fail'], 'a must-pass check newly fails, or a check got worse'),
              ('improved', t['good'], 'the primary check is significantly better'),
-             ('non-inferior', t['muted'], 'no check drops by more than two trials'),
+             ('non-inferior', t['hold'], 'no check drops by more than two trials'),
              ('inconclusive', t['warn'], 'anything else, or too few valid trials')]
     for i, (name, color, meaning) in enumerate(chips):
         col, row = i % 2, i // 2
         x, y = 20 + col * 470, 262 + row * 44
-        parts.append(f'<rect x="{x}" y="{y - 18}" width="112" height="28" rx="14" fill="{color}"/>')
-        parts.append(text(x + 56, y + 1, name, 13, t['chip_text'], 700, 'middle'))
+        # Filled for the two verdicts that decide something, outlined for the others, as in the report.
+        filled = name in ('improved', 'regressed')
+        parts.append(f'<rect x="{x}" y="{y - 18}" width="112" height="28" rx="14" '
+                     + (f'fill="{color}"/>' if filled else f'fill="none" stroke="{color}" stroke-width="1.5"/>'))
+        parts.append(text(x + 56, y + 1, name, 13, t['chip_text'] if filled else color, 700, 'middle'))
         parts.append(text(x + 124, y + 1, meaning, 13, t['muted']))
     return svg(w, h, '\n'.join(parts), f'compare: base passes {base} of {n}, head passes {head} of {n}, '
                'verdict improved')

@@ -1,0 +1,16 @@
+{
+  "name": "seatrial",
+  "description": "The seatrial plugin: CI and A/B testing for your coding agent's setup.",
+  "owner": {
+    "name": "seatrial",
+    "url": "https://github.com/seatrial-sh"
+  },
+  "plugins": [
+    {
+      "name": "seatrial",
+      "source": "./",
+      "description": "Prove your coding agent setup helps. Test AGENTS.md, skills, MCP tools, and models on real agent CLIs, graded by Python code and gated in CI.",
+      "category": "development"
+    }
+  ]
+}

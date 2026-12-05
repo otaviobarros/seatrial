@@ -2,7 +2,7 @@
 from statistics import median
 import subprocess
 
-from seatrial import checks, stats
+from seatrial import checks, grader, stats
 from seatrial.arms import pair as arms_pair
 from seatrial.workspace import NONE
 
@@ -11,19 +11,25 @@ GRADED = ('completed',)
 
 
 def grade(record, case, project, evidence):
-    """Grade one trial. A grader exception fails every assertion instead of stopping the run."""
+    """Grade one trial. A grader exception fails every assertion; a grader past its time limit makes the trial
+    `grader_timeout`. Neither stops the run."""
     record['grader_sha256'] = case.identity()['grader_sha256']
     record['final_words'] = len((evidence.get('final_message') or '').split())
-    for key in ('lines_added', 'lines_removed', 'line_counts_error', 'note', 'assertions', 'pass'):
+    for key in ('lines_added', 'lines_removed', 'line_counts_error', 'note', 'assertions', 'pass', 'errors'):
         record.pop(key, None)
     try:
         record.update(checks.line_counts(project, evidence.get('project_base') or 'HEAD'))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         record['line_counts_error'] = f'{type(error).__name__}: {error}'[:300]
     try:
-        graded = case.grade(project, evidence)
+        graded = grader.run(case, project, evidence)
+    except TimeoutError as error:  # The grader, not the agent, failed: the trial is invalid, not failed.
+        record['status'] = 'grader_timeout'
+        record['errors'] = [str(error)]
+        return record
     except Exception as error:  # The agent can delete or rewrite any file a grader reads.
-        graded = {a: (False, f'grader error: {type(error).__name__}: {error}'[:300])
+        detail = str(error) if isinstance(error, grader.GraderError) else f'{type(error).__name__}: {error}'
+        graded = {a: (False, f'grader error: {detail}'[:300])
                   for a in case.assertions if a != 'skill_triggered'}  # The trace still grades it.
     if 'skill_triggered' in case.assertions and 'skill_triggered' not in graded:
         graded['skill_triggered'] = checks.skill_triggered(evidence, case.skill)
@@ -711,7 +717,7 @@ def markdown(summary, notes=True):
                      + (['', '**How to read the verdicts**', ''] + readings if readings else []))
 
 
-FORMATS = ('table', 'markdown', 'comment')
+FORMATS = ('table', 'markdown', 'comment', 'badge', 'html')
 # Verdicts in the order the comment report counts and lists them; `none` is a single-revision run.
 VERDICT_ORDER = ('regressed', 'inconclusive', 'non-inferior', 'improved', 'none')
 ATTENTION = ('regressed', 'inconclusive')
@@ -788,8 +794,10 @@ def comment(summary):
 
 
 def render(summary, fmt):
-    """The summary in one text format: table, markdown, or comment."""
-    return {'markdown': markdown, 'comment': comment}.get(fmt, terminal)(summary)
+    """The summary in one text format: table, markdown, comment, badge (shields.io endpoint JSON), or html."""
+    from seatrial import share
+    return {'markdown': markdown, 'comment': comment, 'badge': share.badge_json,
+            'html': share.html}.get(fmt, terminal)(summary)
 
 
 def terminal(summary):

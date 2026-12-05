@@ -47,6 +47,15 @@ class CheckTests(FakeProject, unittest.TestCase):
         self.assertIn('Nothing to check', data['message'])
         self.assertFalse(self.cfg.state.exists())
 
+    def test_nothing_changed_still_prints_a_valid_badge_and_page(self):
+        self.edit('README.md', '# Notes\n')
+        ok, out = self.cli('check', '--format', 'badge')
+        self.assertTrue(ok, out)
+        self.assertEqual(json.loads(out)['message'], 'no results')  # A redirected badge file stays valid JSON.
+        ok, out = self.cli('check', '--format', 'html')
+        self.assertTrue(out.startswith('<!doctype html>'), out[:200])
+        self.assertIn('data-status="empty"', out)
+
     def test_a_skill_change_compares_the_merge_base_with_the_working_tree_sequentially(self):
         main = git(self.root, 'rev-parse', 'main').strip()
         git(self.root, 'commit', '--quiet', '--allow-empty', '-m', 'chore: branch work')
@@ -57,6 +66,12 @@ class CheckTests(FakeProject, unittest.TestCase):
         self.assertEqual(data['check']['base'], main)
         self.assertEqual({k: s['revision'] for k, s in data['setups'].items()}, {'base': main[:12], 'head': 'WORKTREE'})
         self.assertEqual(data['count'], 2 * 2 * 10)  # Two cases, two arms, at most ten trials each.
+        ok, data = self.check('--dry-run', '--n', '6')
+        self.assertTrue(ok, data)
+        self.assertEqual(data['count'], 2 * 2 * 6)
+        with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stdout(io.StringIO()):
+            self.check('--dry-run', '--n', '99')
+        self.assertEqual(stopped.exception.code, cli.EXIT['usage'])
 
     def test_a_full_check_runs_and_prints_a_verdict_with_what_it_detected(self):
         self.edit('plugin/skills/demo/SKILL.md', '---\nname: demo\ndescription: Edited.\n---\n')
@@ -68,6 +83,8 @@ class CheckTests(FakeProject, unittest.TestCase):
         self.assertEqual(summary['sequential']['looks'], [5, 10])
         self.assertEqual(summary['multiple_comparisons']['method'], 'holm')
         self.assertIn('result', data['headline'])
+        self.assertIn('next_command', data['headline'])
+        self.assertEqual(summary['invocation'], {'command': 'check', 'base_ref': 'main', 'hosts': []})
         ok, text = self.cli('check')
         self.assertTrue(ok, text)
         self.assertIn('Checking against main', text)

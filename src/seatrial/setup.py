@@ -81,8 +81,9 @@ EXAMPLE_FIXTURE = ('README.md',)
 
 def baseline_args(looks, cases=(), hosts=()):
     """The compare arguments that grade the baseline: the sequential looks and the Holm correction
-    `seatrial check` uses, so the command and init's own run plan the same trials."""
-    return ['compare', '--base', BASELINE[0], '--head', BASELINE[1], '--sequential',
+    `seatrial check` uses, so the command and init's own run plan the same trials. The pilot runs one
+    trial per arm and host first and projects the cost from them, since a new install has no past runs."""
+    return ['compare', '--base', BASELINE[0], '--head', BASELINE[1], '--sequential', '--pilot',
             '--looks', ','.join(map(str, looks)), '--correction', 'holm',
             *[flag for case in cases for flag in ('--case', case)],
             *[flag for host in hosts for flag in ('--host', host)]]
@@ -459,6 +460,7 @@ def doctor(cfg=None, probe_hosts=True, path=None):
         add('cases', 'ok' if found else 'warn',
             f'{ui.count(len(found), "case")} in {relative(cfg.cases, cfg.root)}' if found else
             'no cases yet; run `seatrial new-case`')
+        unknown = [s for s in unknown if s != SMOKE_GROUP]  # Setup-wide cases, such as drafted ones.
         if unknown and not skill_free:
             add('case skills', 'warn', 'cases name skills that are not in the skills folder: ' + ', '.join(unknown))
         tuned = [c for c in found.values() if not c.holdout]  # Held-out cases stay unread, as in check-case.

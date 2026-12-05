@@ -391,7 +391,7 @@ class CommandTests(ProjectCase, unittest.TestCase):
         self.assertIn('mcp', schema['case_toml']['optional'])
         self.assertEqual(set(schema['case_toml']['mcp']), {'name', 'responses'})
         self.assertIn('responses', schema['mcp_responses']['<tool name>'])
-        self.assertEqual(schema['report_formats'], ['table', 'markdown', 'comment'])
+        self.assertEqual(schema['report_formats'], ['table', 'markdown', 'comment', 'badge', 'html'])
         self.assertIn('not_significant', schema['evidence_levels'])
         self.assertIn('trials_needed', schema['interpretation_fields'])
 
@@ -501,7 +501,7 @@ class InitBaselineTests(unittest.TestCase):
         self.assertIsNone(result['note'])  # Claude Code and Codex both read AGENTS.md.
         # The smoke case passes with or without the setup, so it grades nothing; init offers no baseline yet.
         self.assertEqual((result['example_case'], result['baseline']['ready'], result['baseline']['command']),
-                         ('agent-smoke-001', False, 'seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm'))
+                         ('agent-smoke-001', False, 'seatrial compare --base no-setup --head current --sequential --pilot --looks 5,10 --correction holm'))
         checks = self.doctor(root)
         self.assertEqual(checks['skills']['level'], 'ok')
         case = (root / 'evals/cases/agent/agent-smoke-001/case.py').read_text()
@@ -665,7 +665,7 @@ class InitBaselineTests(unittest.TestCase):
         plan = result['baseline']
         self.assertEqual((plan['ready'], plan['cases'], plan['hosts'], plan['trials'], plan['cost_usd']),
                          (True, ['agent-real-001'], ['claude'], 20, None))
-        self.assertEqual(plan['command'], 'seatrial compare --base no-setup --head current --sequential --looks 5,10 --correction holm '
+        self.assertEqual(plan['command'], 'seatrial compare --base no-setup --head current --sequential --pilot --looks 5,10 --correction holm '
                                           '--case agent-real-001 --host claude')
         # The command plans the same trials as init's own run, not run.n = 3 in one look.
         with fake:
@@ -680,7 +680,8 @@ class InitBaselineTests(unittest.TestCase):
                                   '--host', 'claude', '--baseline')
         self.assertEqual(code, 0, out + err)
         self.assertIn('Baseline: does your setup beat no setup at all?', out)
-        self.assertIn('cost: unknown, since no past run on these models reported a cost', out)
+        self.assertIn('cost: no past run on these models reported a cost', out)
+        self.assertIn('Pilot:\n› claude: 2 trials cost 0.0000 USD', out)
         self.assertIn('No sign that your agent setup hurt', out)
         code, out, _ = call('--config', str(root / config.FILENAME), 'trend', '--json')
         self.assertEqual({row['arm'] for row in json.loads(out)}, {'no-setup', 'current'})
@@ -818,22 +819,72 @@ class InitBaselineTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(interactive.main(), cli.EXIT['ok'])
 
-    def test_on_a_terminal_init_asks_before_the_baseline(self):
+    def test_on_a_terminal_init_asks_before_the_baseline_and_after_the_pilot(self):
         root = git_project(self.tmp / 'asked', {'AGENTS.md': '# Rules\n'})
         self.init(root, '--yes', '--host', 'claude')
         self.real_case(root)
-        for answer in (False, True):
-            with self.subTest(answer=answer), \
+        # Answers after "create an example case?": grade the baseline?, then run the rest after the pilot?
+        for answers, graded, piloted in (([False], False, False), ([True, True], True, True),
+                                         ([True, False], False, True)):
+            with self.subTest(answers=answers), \
                     mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'}), \
                     mock.patch.object(cli.ui, 'interactive', return_value=True), \
                     mock.patch.object(setup.ui, 'ask', side_effect=lambda question, default: default), \
                     mock.patch.object(setup.ui, 'choose_many', return_value=['claude']), \
-                    mock.patch.object(setup.ui, 'confirm', side_effect=[False, answer]) as confirm:
+                    mock.patch.object(setup.ui, 'confirm', side_effect=[False, *answers]) as confirm:
                 code, out, err = call('--config', str(root / config.FILENAME), 'init', '--force')
             self.assertEqual(code, 0, out + err)
-            self.assertIn('Grade the baseline now?', confirm.call_args_list[-1].args[0])
-            self.assertEqual('seatrial compare --base no-setup --head current' in out, not answer)
-            self.assertEqual('No sign that your agent setup hurt' in out, answer)
+            self.assertIn('Grade the baseline now?', confirm.call_args_list[1].args[0])
+            self.assertEqual('seatrial compare --base no-setup --head current' in out, not answers[0])
+            self.assertEqual('Pilot:' in out, piloted)
+            self.assertEqual('No sign that your agent setup hurt' in out, graded)
+            if piloted and not graded:
+                self.assertIn('Stopped after the pilot.', out)
+                records = (Path(json.loads(call('--config', str(root / config.FILENAME), 'runs', '--json')[1])[0]
+                                ['path']) / 'records.jsonl').read_text().splitlines()
+                self.assertEqual(len(records), 2)
+
+    def test_init_baseline_on_a_terminal_does_not_ask_after_the_pilot(self):
+        root = git_project(self.tmp / 'unasked', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        with mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'}), \
+                mock.patch.object(cli.ui, 'interactive', return_value=True), \
+                mock.patch.object(cli.ui, 'confirm') as confirm:
+            code, out, err = call('--config', str(root / config.FILENAME), 'init', '--yes', '--force', '--no-example',
+                                  '--host', 'claude', '--baseline')
+        self.assertEqual(code, 0, out + err)
+        confirm.assert_not_called()
+        self.assertIn('Pilot:', out)
+        self.assertIn('No sign that your agent setup hurt', out)
+
+    def test_the_pilot_stops_when_its_projection_exceeds_the_cap(self):
+        root = git_project(self.tmp / 'capped', {'AGENTS.md': '# Rules\n'})
+        self.init(root, '--yes', '--host', 'claude')
+        self.real_case(root)
+        argv = ('--config', str(root / config.FILENAME), 'compare', '--base', 'no-setup', '--head', 'current',
+                '--sequential', '--pilot', '--host', 'claude', '--json')
+        code, out, err = call('--config', str(root / config.FILENAME), 'compare', '--base', 'no-setup', '--head',
+                              'current', '--pilot', '--dry-run')
+        self.assertEqual(code, cli.EXIT['usage'])
+        self.assertIn('--pilot needs --sequential', err)
+        expensive = {'claude': {'trials': 2, 'planned': 20, 'cost_usd': 0.5, 'per_trial_usd': 0.25,
+                                'projected_usd': 5.0, 'tokens_per_trial': None}}
+        with mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'}), \
+                mock.patch.object(cli, 'pilot_projection', return_value=expensive):
+            code, out, err = call(*argv, '--max-cost-usd', '1')
+        self.assertEqual(code, 0, out + err)
+        result = json.loads(out)
+        records = (Path(result['run_dir']) / 'records.jsonl').read_text().splitlines()
+        self.assertEqual(len(records), 2)
+        self.assertIn('above --max-cost-usd 1; stopping after the pilot', err)
+        code, out, _ = call('--config', str(root / config.FILENAME), 'trend', '--json')
+        self.assertEqual(json.loads(out), [])  # A pilot judges nothing, so the trend history stays empty.
+        with mock.patch.dict(os.environ, {'PATH': f'{FAKE_HOST}{os.pathsep}{os.environ["PATH"]}'}):
+            code, out, err = call(*argv, '--max-cost-usd', '1')  # The fake host reports a cost of 0: under the cap.
+        self.assertEqual(code, 0, out + err)
+        records = [json.loads(line) for line in (Path(json.loads(out)['run_dir']) / 'records.jsonl').read_text().splitlines()]
+        self.assertEqual(len(records), 6, [(r['arm'], r['trial_index'], r['status']) for r in records])
 
 
 if __name__ == '__main__':

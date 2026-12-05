@@ -34,6 +34,11 @@ jobs:
       - name: Run unit tests
         run: make test
 
+      # Locked eval cases must not change silently; see docs/cases.md#pre-register-the-cases.
+      - name: Verify the pre-registered cases
+        if: hashFiles('evals/preregistration.json') != ''
+        run: PYTHONPATH=src python -m seatrial preregister --verify
+
   package:
     name: Install and run the package
     runs-on: ubuntu-latest
@@ -138,6 +143,8 @@ jobs:
           changed: false
           n: 2
           sequential: false
+          # Only the fake claude is on PATH; cases that also list codex would stop the run.
+          hosts: claude
 
       - name: Check the outputs
         env:

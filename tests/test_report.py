@@ -465,6 +465,60 @@ def headed(revisions=None, **hosts):
     return data
 
 
+class NextCommandTests(unittest.TestCase):
+    """headline.next_command: the exact seatrial command behind the third line, or None."""
+
+    def command(self, data, **invocation):
+        from seatrial import headline
+        data.setdefault('n', 10)
+        data.setdefault('setups', {'base': {'name': None, 'revision': 'main'}, 'head': {'name': None, 'revision': 'WORKTREE'}})
+        if invocation:
+            data['invocation'] = invocation
+        return headline.as_dict(data)['next_command']
+
+    def test_a_regression_reruns_the_same_comparison(self):
+        found = self.command(headed(worse=comparison(arm(behavior=9), arm(behavior=2))))
+        self.assertEqual(found, 'seatrial compare --base main --head WORKTREE --case worse --host fake --n 10')
+
+    def test_a_clear_improvement_needs_no_command(self):
+        self.assertIsNone(self.command(headed(better=comparison(arm(behavior=2), arm(behavior=9)))))
+
+    def test_an_unsettled_drop_reruns_that_case_with_the_trials_it_needs(self):
+        data = headed(unclear=comparison(arm(), arm(behavior=7)), fine=comparison(arm(), arm()))
+        with mock.patch('seatrial.runner.limits', return_value={'max_n': 50}):
+            found = self.command(data)
+        self.assertEqual(found, 'seatrial compare --base main --head WORKTREE --case unclear --host fake --n 22')
+
+    def test_no_command_when_the_trials_needed_exceed_max_n(self):
+        with mock.patch('seatrial.runner.limits', return_value={'max_n': 10}):
+            self.assertIsNone(self.command(headed(unclear=comparison(arm(), arm(behavior=7)))))
+
+    def test_a_check_run_reruns_check_with_its_base_and_n(self):
+        data = headed(unclear=comparison(arm(), arm(behavior=7)))
+        with mock.patch('seatrial.runner.limits', return_value={'max_n': 30}):
+            found = self.command(data, command='check', base_ref='origin/main', hosts=[])
+        self.assertEqual(found, 'seatrial check --base origin/main --n 22')
+
+    def test_named_arms_and_kept_flags_carry_over(self):
+        data = headed(worse=comparison(arm(behavior=9), arm(behavior=2)))
+        found = self.command(data, command='compare', flags=['--model', 'fake=small'], sequential=True)
+        self.assertEqual(found, 'seatrial compare --base main --head WORKTREE --case worse --host fake '
+                                '--model fake=small --sequential --n 10')
+        data['setups']['head']['name'] = 'candidate'
+        self.assertIn('--head candidate', self.command(data))
+
+    def test_every_next_command_parses(self):
+        import shlex
+        from seatrial import cli
+        parser = cli.build_parser()
+        for data in (headed(worse=comparison(arm(behavior=9), arm(behavior=2))),
+                     headed(similar=comparison(arm(behavior=6), arm(behavior=8)))):
+            with mock.patch('seatrial.runner.limits', return_value={'max_n': 200}):
+                found = self.command(data)
+            self.assertIsNotNone(found)
+            parser.parse_args(shlex.split(found)[1:])
+
+
 class HeadlineTests(unittest.TestCase):
     """The three plain-language lines: what happened, how sure it is, what to do next."""
 
@@ -575,7 +629,15 @@ class HeadlineTests(unittest.TestCase):
                                               other={'arms': {'head': arm()}}))
         self.assertEqual(what, '2 cases ran: the main check passed 17 of 20 trials. Weakest: solo (7/10).')
         self.assertIn('not a before-and-after verdict', sure)
-        self.assertIn('seatrial compare', step)
+        self.assertIn('`seatrial check --dry-run`', step)
+
+    def test_a_one_arm_run_of_a_revision_offers_a_runnable_compare(self):
+        from seatrial import headline
+        data = summary(solo={'arms': {'run': arm(behavior=7)}})
+        data.update(arms=['run'], n=10, setups={'run': {'name': None, 'role': 'run', 'revision': 'main'}})
+        found = headline.as_dict(data)
+        self.assertEqual(found['next_command'], 'seatrial compare --base main --case solo --host fake --dry-run')
+        self.assertIn(f"`{found['next_command']}`", found['next'])
 
     def test_a_run_across_models_names_the_weakest_setup_and_pools_no_interval(self):
         data = summary(x={'arms': {'small': arm(behavior=2), 'large': arm()}})
@@ -593,3 +655,138 @@ class HeadlineTests(unittest.TestCase):
         self.assertTrue(report.markdown(data).startswith(f'**{first}**'))
         self.assertNotIn(first, report.markdown(data, notes=False))
         self.assertTrue(report.terminal(data).splitlines()[0].endswith(first))
+
+
+class BadgeTests(unittest.TestCase):
+    """The shields.io endpoint badge: one word per outcome, the same order as the headline."""
+
+    def badge(self, data):
+        from seatrial import share
+        found = share.badge(data)
+        self.assertEqual((found['schemaVersion'], found['label'], found['labelColor']), (1, 'seatrial', '0C1B2E'))
+        # Only keys shields.io reads; colors are hex without #, and the logo is the seatrial sonar mark.
+        self.assertEqual(set(found), {'schemaVersion', 'label', 'message', 'color', 'labelColor', 'logoSvg'})
+        self.assertTrue(found['logoSvg'].startswith('<svg') and 'metadata' not in found['logoSvg'])
+        return found['message'], found['color']
+
+    def test_each_verdict_has_its_message_and_color(self):
+        self.assertEqual(self.badge(headed(x=comparison(arm(behavior=2), arm(behavior=9)))), ('improved', '4FD1FF'))
+        self.assertEqual(self.badge(headed(x=comparison(arm(), arm(behavior=7)))), ('inconclusive', 'FFD166'))
+        self.assertEqual(self.badge(headed(x=comparison(arm(), arm()))), ('no regression', '7CF5C8'))
+
+    def test_a_regression_wins_over_an_improvement(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)),
+                      worse=comparison(arm(behavior=9), arm(behavior=2)))
+        self.assertEqual(self.badge(data), ('regressed', 'FF7A59'))
+
+    def test_one_arm_shows_the_pass_rate(self):
+        data = {'arms': ['head'], 'cases': {'x': {'primary': 'behavior', 'hosts': {'fake': {'arms': {'head': arm(behavior=7)}}}}}}
+        self.assertEqual(self.badge(data), ('70% pass (7/10)', 'FFD166'))
+        data['stopped_early'] = True
+        self.assertEqual(self.badge(data)[0], '70% pass (7/10) (partial)')
+
+    def test_an_aa_run_shows_whether_it_is_stable(self):
+        data = headed({'base': {'name': 'main', 'tree': 'a'}, 'head': {'name': 'main', 'tree': 'a'}},
+                      x=comparison(arm(), arm()))
+        self.assertEqual(self.badge(data), ('A/A stable', '7CF5C8'))
+        data['cases']['x']['hosts']['fake']['noise'] = {'noisy': True}
+        self.assertEqual(self.badge(data), ('A/A noisy', 'FFD166'))
+
+    def test_no_results_and_no_comparison_are_grey(self):
+        self.assertEqual(self.badge(headed()), ('no results', '8BA3C1'))
+        data = headed(x=comparison(arm(), arm()))
+        data['cases']['x']['hosts']['fake']['decision'] = {'verdict': 'inconclusive', 'reason': 'too few valid trials'}
+        self.assertEqual(self.badge(data), ('no verdict', '8BA3C1'))
+        # An A/A run with no valid comparison measured no noise, so it is not stable.
+        data['revisions'] = {'base': {'name': 'main', 'tree': 'a'}, 'head': {'name': 'main', 'tree': 'a'}}
+        self.assertEqual(self.badge(data), ('no verdict', '8BA3C1'))
+        # The page's verdict tally agrees: a decision with a reason is no verdict.
+        from seatrial import share
+        self.assertNotIn('<div class="sr-tally">', share.fragment(data))
+
+    def test_the_pass_rate_color_follows_the_shown_rate(self):
+        data = {'arms': ['head'], 'cases': {'x': {'primary': 'behavior', 'hosts': {'fake': {'arms': {
+            'head': arm(valid=200, behavior=179)}}}}}}
+        self.assertEqual(self.badge(data), ('90% pass (179/200)', '4FD1FF'))
+
+    def test_render_prints_json(self):
+        data = headed(x=comparison(arm(behavior=2), arm(behavior=9)))
+        self.assertEqual(json.loads(report.render(data, 'badge'))['message'], 'improved')
+
+
+class HtmlTests(unittest.TestCase):
+    """The standalone page: the headline, the table, and the reading, with nothing loaded from elsewhere."""
+
+    def page(self, data):
+        return report.render(data, 'html')
+
+    def test_the_page_opens_with_the_headline_and_shows_every_arm(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)))
+        text = self.page(data)
+        self.assertTrue(text.startswith('<!doctype html>'))
+        self.assertIn('<p class="sr-result">Your change to skills helped: case better passed 9/10, up from 2/10.</p>',
+                      text)
+        self.assertIn('<p class="sr-next">Next: Keep the change.</p>', text)
+        self.assertIn('<span class="sr-verdict" data-verdict="improved">improved</span>', text)
+        self.assertIn('data-case="better" data-host="fake" data-arm="head" data-verdict="improved"', text)
+        self.assertIn('<article class="seatrial-report" data-status="improved" data-badge="improved" '
+                      'style="--sr-s:var(--sr-good)">', text)
+        self.assertIn('<span class="sr-status">IMPROVED</span>', text)
+        # Before and after bars: the Wilson band and a tick at the pass rate, on a 0-100% track.
+        self.assertIn('<span class="sr-bar sr-base" title="2/10: 20%, 95% range 6–51%">', text)
+        self.assertIn('<span class="sr-track" style="--lo:59.6%;--w:38.6%;--pt:90.0%">', text)
+        self.assertIn('How to read this report', text)
+
+    def test_the_sonar_places_each_case_by_its_effect_and_regressed_rows_start_open(self):
+        data = headed(better=comparison(arm(behavior=2), arm(behavior=9)),
+                      worse=comparison(arm(behavior=9), arm(behavior=2)),
+                      same=comparison(arm(), arm(behavior=7)))
+        text = self.page(data)
+        self.assertEqual(text.count('<g class="sr-blip'), 3)
+        # +70 pp sits at r = 60 + 0.9 * 70 = 123 straight up; -70 pp at r = 60 - 0.6 * 70 = 18.
+        self.assertIn('<circle cx="160.0" cy="37.0" r="7"/>', text)
+        self.assertIn('<g class="sr-blip sr-hollow"', text)  # The inconclusive case is not settled.
+        self.assertEqual(text.count(' open>'), 1)
+        self.assertIn('data-case="worse" data-host="fake" data-arm="head" data-verdict="regressed" '
+                      'style="--sr-c:var(--sr-bad)" open>', text)
+
+    def test_a_run_without_a_comparison_has_no_sonar(self):
+        data = {'arms': ['head'], 'cases': {'x': {'primary': 'behavior', 'hosts': {'fake': {'arms': {'head': arm(behavior=7)}}}}}}
+        text = self.page(data)
+        self.assertNotIn('sr-sonar', text)
+        self.assertIn('<section class="sr-hero sr-solo">', text)
+        self.assertIn('<span class="sr-status">PASS RATE</span>', text)
+        self.assertIn('<span class="sr-bar sr-rate"', text)
+
+    def test_the_page_is_self_contained_and_leaves_out_local_paths(self):
+        data = headed(x=comparison(arm(), arm()))
+        data.update(root='/home/someone/secret-project', project='demo', created_at='20261203-120000')
+        text = self.page(data)
+        self.assertNotIn('<script', text)
+        self.assertNotIn('<link', text)
+        self.assertNotIn(' src=', text)
+        self.assertNotIn('secret-project', text)
+        self.assertIn('<title>seatrial: demo 20261203-120000</title>', text)
+
+    def test_text_from_the_summary_is_escaped(self):
+        data = headed(**{'<b>x</b>': comparison(arm(behavior=2), arm(behavior=9))})
+        text = self.page(data)
+        self.assertNotIn('<b>x</b>', text)
+        self.assertIn('&lt;b&gt;x&lt;/b&gt;', text)
+
+    def test_the_fragment_embeds_without_page_wrappers_or_global_styles(self):
+        from seatrial import share
+        text = share.fragment(headed(x=comparison(arm(), arm())))
+        self.assertTrue(text.startswith('<style>'))
+        self.assertNotIn('<html', text)
+        self.assertNotIn('<body', text)
+        style = text[len('<style>'):text.index('</style>')]
+        # Every selector is scoped to the report, so it cannot restyle the page around it.
+        rules = [r.split('{')[0].strip() for r in style.replace('}}', '}').split('}') if '{' in r]
+        for selector in (s.strip() for rule in rules if not rule.startswith('@') for s in rule.split(',')):
+            self.assertTrue(selector.startswith('.seatrial-report'), selector)
+
+    def test_an_empty_run_still_renders(self):
+        text = self.page(headed())
+        self.assertIn('No results: no case ran.', text)
+        self.assertNotIn('<table', text)

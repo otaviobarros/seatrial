@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Our in-house agent, offline small edition. It handles one kind of request: noting a new flag in
+CHANGELOG.md, placing the entry as the model did when it was recorded with the same skills."""
+import argparse
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+parser = argparse.ArgumentParser(prog='house-agent')
+parser.add_argument('--skills', default='')
+parser.add_argument('--log', required=True)
+parser.add_argument('prompt')
+args = parser.parse_args()
+
+guide = ''
+if args.skills:
+    for path in sorted(Path(args.skills).rglob('SKILL.md')):
+        guide += path.read_text()
+
+log = Path(args.log)
+log.mkdir(parents=True, exist_ok=True)
+flag = re.search(r'--[a-z][a-z-]*', args.prompt)
+changelog = Path('CHANGELOG.md')
+if not flag or not changelog.is_file():
+    sys.exit('house-agent: this edition only notes new flags in CHANGELOG.md')
+
+# Offline edition: replays the small model's recorded placements, in order, for the guide it gets.
+if 'Unreleased' in guide:
+    replay = '1'
+elif 'top of the file' in guide:
+    replay = '11011010000000000000'
+else:
+    replay = '1001001000'
+counter = log.parent / ('.house-' + hashlib.sha256(guide.encode()).hexdigest()[:12])
+with open(log.parent / '.house-lock', 'a') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    turn = int(counter.read_text()) if counter.exists() else 0
+    counter.write_text(str(turn + 1))
+
+entry = f'- Add `{flag.group(0)}`.\n'
+text = changelog.read_text()
+if replay[turn % len(replay)] == '1':
+    text = text.replace('# Changelog\n', '# Changelog\n\n## Unreleased\n\n' + entry, 1)
+else:
+    text = text.rstrip('\n') + '\n' + entry
+changelog.write_text(text)
+message = f'Noted {flag.group(0)} in CHANGELOG.md.'
+(log / 'result.json').write_text(json.dumps({
+    'commands': [], 'file_changes': ['CHANGELOG.md'], 'skills': ['changelog'] if guide else [],
+    'final_message': message, 'terminal': True}))
+print(message)

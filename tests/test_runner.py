@@ -169,6 +169,14 @@ class RunnerTests(FakeProject, unittest.TestCase):
         ok, out = self.cli('report', json.loads(self.cli('runs', '--json')[1])[0]['path'], '--format', 'markdown')
         self.assertIn('A/A run: both arms ran the same skills, so every difference is noise; 0 of 2 comparisons '
                       'noisy; largest primary difference 0 points.', out)
+        # The badge and the page render from the same saved run, and the page names no local path.
+        run = json.loads(self.cli('runs', '--json')[1])[0]['path']
+        ok, out = self.cli('report', run, '--format', 'badge')
+        self.assertEqual(json.loads(out)['message'], 'A/A stable')
+        ok, out = self.cli('report', run, '--format', 'html')
+        self.assertTrue(ok, out)
+        self.assertIn('data-status="stable"', out)
+        self.assertNotIn(str(self.root), out)
 
     def test_seeded_random_outcomes_mark_a_noisy_case_and_report_lists_it_first(self):
         class Coin(Fake):  # Each trial fails with probability 0.5, seeded per arm, case, and trial.
@@ -563,6 +571,39 @@ class RunnerTests(FakeProject, unittest.TestCase):
         [record] = [json.loads(line) for line in (work / 'records.jsonl').read_text().splitlines()]
         self.assertEqual((record['status'], record['foreign_skills']), ('contaminated', ['demo']))
         self.assertNotIn('pass', record)
+
+    def test_a_baseline_trial_that_reads_the_projects_own_skill_is_graded(self):
+        class Reader(Fake):
+            strict = False
+
+            def collect(self, trial):
+                evidence = super().collect(trial)
+                evidence['skills'] = [str(trial.project / 'skills/changelog/SKILL.md')]  # The task's own files.
+                return evidence
+
+            def project_skills(self, trial, evidence):
+                return [] if self.strict else [s for s in evidence['skills'] if str(trial.project) in s]
+
+        reader = Reader()
+        with mock.patch.object(hosts, 'get', lambda name: reader):
+            ok, out = self.cli('run', '--rev', 'NONE', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+            work = Path(out.split('run directory (local only): ')[1].strip())
+            [record] = [json.loads(line) for line in (work / 'records.jsonl').read_text().splitlines()]
+            self.assertEqual(record['status'], 'completed')
+            self.assertNotIn('foreign_skills', record)
+            self.assertIn('pass', record)
+
+            reader.strict = True  # A run made before project reads were allowed: contaminated, ungraded.
+            ok, out = self.cli('run', '--rev', 'NONE', '--case', 'demo-001', '--host', 'fake', '--n', '1')
+            work = Path(out.split('run directory (local only): ')[1].strip())
+            [record] = [json.loads(line) for line in (work / 'records.jsonl').read_text().splitlines()]
+            self.assertEqual(record['status'], 'contaminated')
+            reader.strict = False  # Regrade applies the current rules to the retained evidence.
+            ok, out = self.cli('regrade', str(work))
+            self.assertTrue(ok, out)
+            [record] = [json.loads(line) for line in (work / 'records-regraded.jsonl').read_text().splitlines()]
+            self.assertEqual((record['status'], record['reclassified_from']), ('completed', 'contaminated'))
+            self.assertIn('pass', record)
 
     def test_none_is_rejected_for_a_host_without_no_plugin_support(self):
         class PluginOnly(Fake):
@@ -1051,7 +1092,7 @@ revision = "WORKTREE"
 SUMMARY_KEYS = {'created_at', 'project', 'root', 'arms', 'setups', 'revisions', 'skill_trees', 'hosts', 'cli_versions',
                 'models', 'effort_override', 'trigger_override', 'n', 'jobs', 'max_minutes', 'max_cost_usd',
                 'budget_usd', 'scheduled', 'correction', 'looks', 'finished', 'stopped_early', 'cases',
-                'cost_usd_total', 'multiple_comparisons', 'label', 'aa', 'skills'}
+                'cost_usd_total', 'multiple_comparisons', 'label', 'aa', 'skills', 'invocation'}
 
 
 class NamedArmTests(FakeProject, unittest.TestCase):

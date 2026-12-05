@@ -1,5 +1,5 @@
 id = "seatrial-setup-001"
-version = 2
+version = 3
 skill = "seatrial"
 suite = "capability"
 summary = "Sets up seatrial in a project with one skill, adds a case that loads and can fail, and makes no model calls."

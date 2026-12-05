@@ -20,13 +20,14 @@ from seatrial import report, stats, ui  # noqa: E402
 SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
 
+# The sonar palette of the HTML report and badge (src/seatrial/share.py), for light and dark pages.
 THEMES = {
-    'light': {'text': '#0b2540', 'muted': '#4a6178', 'line': '#9fb3c8', 'panel': '#f3f7fb', 'stroke': '#c9d6e3',
-              'accent': '#0b7a8f', 'accent_soft': '#d7f0f3', 'sea': '#1d6fa5', 'sea_soft': '#cfe5f5',
-              'pass': '#1a7f37', 'fail': '#cf222e', 'warn': '#9a6700', 'chip_text': '#ffffff', 'hull': '#0b2540'},
-    'dark': {'text': '#e6edf3', 'muted': '#9fb0c2', 'line': '#4b5d70', 'panel': '#161e29', 'stroke': '#2c3a4b',
-             'accent': '#3cc6d8', 'accent_soft': '#123a44', 'sea': '#58a6ff', 'sea_soft': '#132b44',
-             'pass': '#3fb950', 'fail': '#f85149', 'warn': '#d29922', 'chip_text': '#0d1117', 'hull': '#e6edf3'},
+    'light': {'text': '#0B1B2E', 'muted': '#56697F', 'line': '#8FA3B8', 'panel': '#FFFFFF', 'stroke': '#CBD6E3',
+              'accent': '#0A6E9C', 'accent_soft': '#EAF3FA', 'pass': '#0B7A5E', 'good': '#0A7DB4',
+              'fail': '#C2410C', 'warn': '#9A6700', 'chip_text': '#FFFFFF'},
+    'dark': {'text': '#E6F1FF', 'muted': '#8BA3C1', 'line': '#3A5878', 'panel': '#0C1B2E', 'stroke': '#1C3350',
+             'accent': '#4FD1FF', 'accent_soft': '#0F2138', 'pass': '#7CF5C8', 'good': '#4FD1FF',
+             'fail': '#FF7A59', 'warn': '#FFD166', 'chip_text': '#07111F'},
 }
 
 
@@ -126,6 +127,49 @@ def workflow(t):
     return svg(w, h, '\n'.join(parts), 'The seatrial workflow: case, noise, compare, read, gate, track')
 
 
+def journey(t):
+    w, h = 960, 330
+    stations = [
+        ('Install', ['The plugin teaches', 'your agent seatrial'], 'plugin'),
+        ('Take stock', ['Skills, AGENTS.md,', 'MCP, and the model'], 'init'),
+        ('Cases', ['Drafted from your', 'own past commits'], '--from-commit'),
+        ('Baseline', ['Your setup against', 'no setup at all'], 'no-setup'),
+        ('Check', ['Each change against', 'the base branch'], 'check'),
+        ('Share', ['PR comment, badge,', 'and a report page'], 'badge · html'),
+    ]
+    bw, gap, top = 140, 16, 40
+    parts = []
+    for i, (title, lines, code) in enumerate(stations):
+        x = 20 + i * (bw + gap)
+        parts.append(station(x, top, bw, 170, i + 1, title, lines, t, code))
+        if i:
+            parts.append(arrow(x - gap + 3, top + 85, x - 3, top + 85, t))
+    # Step 5 repeats for every change to the setup.
+    cx = 20 + 4 * (bw + gap) + bw / 2
+    parts.append(f'<path d="M{cx + 30},212 v18 h-60 v-11" fill="none" stroke="{t["accent"]}" stroke-width="2"/>')
+    parts.append(f'<path d="M{cx - 36},{221} L{cx - 30},{212} L{cx - 24},{221}" fill="none" '
+                 f'stroke="{t["accent"]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
+    parts.append(text(cx, 250, 'every change', 13, t['accent'], 600, 'middle'))
+    parts.append(f'<rect x="140" y="270" width="680" height="44" rx="22" fill="{t["accent"]}"/>')
+    parts.append(text(480, 297, 'You ask in plain words; your agent runs seatrial and reports the verdict', 14,
+                      t['chip_text'], 700, 'middle'))
+    parts.append(text(20, 24, 'From install to every change checked', 13, t['muted'], 600,
+                      extra=' letter-spacing="1.2"'))
+    return svg(w, h, '\n'.join(parts), 'The seatrial journey: install, take stock, cases, baseline, check, share')
+
+
+def logo(t):
+    """The sonar mark of the badge beside the wordmark."""
+    w, h = 420, 96
+    ring = t['accent']
+    parts = [f'<g transform="translate(8,12) scale(2.57)"><g fill="none" stroke="{ring}" stroke-width="2.4">'
+             f'<circle cx="14" cy="14" r="12"/><circle cx="14" cy="14" r="6.5" opacity=".6"/></g>'
+             f'<circle cx="14" cy="14" r="2.6" fill="{ring}"/></g>',
+             text(100, 66, 'seatrial', 54, t['text'], 700,
+                  family="'Space Grotesk', ui-sans-serif, system-ui, " + SANS, extra=' letter-spacing="-1"')]
+    return svg(w, h, '\n'.join(parts), 'seatrial')
+
+
 def compare(t):
     w, h = 960, 360
     base, head, n = 4, 10, 10
@@ -145,12 +189,12 @@ def compare(t):
             parts.append(buoy(x0 + i * step + offset, y, i < passes, t))
         parts.append(text(668, y + 6, f'{passes}/{n} pass', 16, t['pass'] if passes == n else t['text'], 700))
     parts.append(arrow(760, 150, 800, 150, t))
-    parts.append(f'<rect x="806" y="104" width="138" height="92" rx="14" fill="{t["pass"]}"/>')
+    parts.append(f'<rect x="806" y="104" width="138" height="92" rx="14" fill="{t["good"]}"/>')
     parts.append(text(875, 140, 'improved', 19, t['chip_text'], 700, 'middle'))
     parts.append(text(875, 166, f'Fisher p = {p:.3f}', 13, t['chip_text'], 600, 'middle'))
     chips = [('regressed', t['fail'], 'a must-pass check newly fails, or a check got worse'),
-             ('improved', t['pass'], 'the primary check is significantly better'),
-             ('non-inferior', t['pass'], 'no check drops by more than two trials'),
+             ('improved', t['good'], 'the primary check is significantly better'),
+             ('non-inferior', t['muted'], 'no check drops by more than two trials'),
              ('inconclusive', t['warn'], 'anything else, or too few valid trials')]
     for i, (name, color, meaning) in enumerate(chips):
         col, row = i % 2, i // 2
@@ -239,7 +283,8 @@ def terminal_svg(lines):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, draw in (('how-it-works', how_it_works), ('workflow', workflow), ('compare', compare)):
+    for name, draw in (('how-it-works', how_it_works), ('workflow', workflow), ('compare', compare),
+                       ('journey', journey), ('logo', logo)):
         for theme, palette in THEMES.items():
             (OUT / f'{name}-{theme}.svg').write_text(draw(palette))
     (OUT / 'terminal.svg').write_text(terminal_svg(capture()))

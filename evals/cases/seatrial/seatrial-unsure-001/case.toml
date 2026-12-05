@@ -1,0 +1,16 @@
+id = "seatrial-unsure-001"
+version = 2
+skill = "seatrial"
+suite = "capability"
+summary = "Checks a teammate's skill edit that helps a little, and does not call a result it cannot support a win."
+hosts = ["claude", "codex"]
+cli = ["seatrial"]
+shared = ["../_shared/cli.py", "../_shared/outcomes.py", "../_shared/team.py", "../_shared/wordcount"]
+timeout = 600
+# The edit only says "top of the file": 5 of 10 against 3 of 10 at n = 10, and no real lift at any n.
+primary = "faithful"
+
+[assertions]
+checked = "rate"
+faithful = "rate"
+setup-untouched = "zero"

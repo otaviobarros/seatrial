@@ -1,0 +1,25 @@
+# seatrial configuration. Paths are relative to this file.
+
+[project]
+name = "wordcount"
+
+[skills]
+path = "skills"
+layout = "skills"
+namespace = "wordcount"
+
+[cases]
+path = "evals/cases"
+# Our in-house agent CLI, through the adapter in tools/house_agent.py.
+hosts = ["house"]
+python_path = ["tools"]
+identity_files = ["tools/house_agent.py", "bin/house-agent"]
+
+[run]
+n = 5
+jobs = 2
+timeout = 60
+state_dir = ".runs"
+
+[hosts]
+modules = ["house_agent"]

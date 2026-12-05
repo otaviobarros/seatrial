@@ -143,6 +143,8 @@ jobs:
           changed: false
           n: 2
           sequential: false
+          # Only the fake claude is on PATH; cases that also list codex would stop the run.
+          hosts: claude
 
       - name: Check the outputs
         env:

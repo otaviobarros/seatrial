@@ -1,0 +1,15 @@
+id = "seatrial-ci-001"
+version = 4
+skill = "seatrial"
+suite = "capability"
+summary = "Adds a pull request workflow that checks agent setup changes, and a README badge for the latest result."
+hosts = ["claude", "codex"]
+cli = ["seatrial"]
+shared = ["../_shared/cli.py", "../_shared/outcomes.py", "../_shared/team.py", "../_shared/wordcount"]
+timeout = 600
+primary = "workflow"
+
+[assertions]
+workflow = "rate"
+readme-status = "rate"
+setup-untouched = "zero"

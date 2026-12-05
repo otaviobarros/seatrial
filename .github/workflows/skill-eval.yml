@@ -1,28 +1,69 @@
 name: Skill eval
 
-# Compares skills/seatrial on a pull request with the target branch, on the
-# cheapest model, and only when the skill, its cases, or this setup changed.
-# seatrial's own --changed selection skips the run (exit 5) for anything else.
+# Compares skills/seatrial on a pull request with the target branch, on the cheapest
+# model, when the skill, its cases, or this setup changed, and only after a maintainer
+# approves the run. Each push starts a run that waits in the `skill-eval` environment
+# (Settings > Environments, with required reviewers) and spends nothing; a newer push
+# cancels the waiting one. Approve the run on the latest commit once the work is ready.
+#
+# The job "Skill eval result" always reports, so it can be a required check: it passes
+# when nothing relevant changed, waits while the run awaits approval, and otherwise
+# passes or fails with the evaluation.
 
 on:
   pull_request:
-    paths:
-      - skills/**
-      - evals/**
-      - seatrial.toml
-      - .github/workflows/skill-eval.yml
-      - .github/workflows/seatrial.yml
-      - action.yml
 
 concurrency:
   group: skill-eval-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Skill eval scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      relevant: ${{ steps.scope.outputs.relevant }}
+    steps:
+      - name: Check out the pull request with history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether the skill or its eval changed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only --no-renames "$BASE...$HEAD")
+          if printf '%s\n' "$changed" | grep -qE '^(skills/|evals/|seatrial\.toml$|action\.yml$|\.github/workflows/(skill-eval|seatrial)\.yml$)'; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  approve:
+    name: Approve the skill eval
+    needs: scope
+    # Fork pull requests get no secrets, so native trials could not sign in.
+    if: needs.scope.outputs.relevant == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    # A job that calls a reusable workflow cannot name an environment, so this job holds the approval.
+    environment: skill-eval
+    steps:
+      - name: Approved
+        run: echo "Approved for ${{ github.event.pull_request.head.sha }}"
+
   evaluate:
     name: Evaluate the seatrial skill
-    # Fork pull requests get no secrets, so native trials could not sign in.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    needs: approve
     uses: ./.github/workflows/seatrial.yml
     permissions:
       contents: read
@@ -35,10 +76,44 @@ jobs:
       setup: npm install -g @anthropic-ai/claude-code
       hosts: claude
       models: claude=claude-haiku-5-5
-      # 10 trials per side to claim an improvement; --sequential stops a clear case after 5.
-      n: 10
-      max-cost-usd: "3"
+      # A guard, at 5 per side (the project rule); improvements are claimed from local runs at 10.
+      n: 5
+      max-cost-usd: "7"
       max-minutes: 45
       timeout-minutes: 60
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+  result:
+    name: Skill eval result
+    needs: [scope, approve, evaluate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Report
+        env:
+          RELEVANT: ${{ needs.scope.outputs.relevant }}
+          SCOPE: ${{ needs.scope.result }}
+          APPROVE: ${{ needs.approve.result }}
+          EVALUATE: ${{ needs.evaluate.result }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$SCOPE" != success ]; then
+            echo "::error::The scope job did not finish ($SCOPE)."; exit 1
+          fi
+          if [ "$RELEVANT" != true ]; then
+            echo "No skill, case, or eval setup changed: nothing to evaluate."; exit 0
+          fi
+          if [ "$FORK" = true ]; then
+            echo "::error::A fork pull request cannot run the evaluation; a maintainer runs it from a branch."; exit 1
+          fi
+          if [ "$APPROVE" != success ]; then
+            echo "::error::The evaluation was not approved ($APPROVE)."; exit 1
+          fi
+          if [ "$EVALUATE" != success ]; then
+            echo "::error::The evaluation did not pass ($EVALUATE)."; exit 1
+          fi
+          echo "The evaluation passed."

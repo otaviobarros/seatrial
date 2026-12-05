@@ -50,7 +50,7 @@ trial:
   `trial.plugin = None`: load no plugin. Set `supports_no_plugin = True` once
   `prepare` and `command` handle that; otherwise `NONE` is rejected for the host.
   The runner reports every skill a `NONE` trial loads as foreign and marks the
-  trial `contaminated`.
+  trial `contaminated`, except reads of the trial project's own `SKILL.md` files.
 - Load only the case's stub MCP servers (`trial.mcp`) and the arm's servers
   (`trial.servers`, from [`mcp` under an arm](configuration.md#mcp-servers-per-arm)).
   `ports.mcp_servers(trial)` returns `{name: (command, args, forward)}` for all of
@@ -69,6 +69,15 @@ trial:
   the plugin, and `unknown_skills(trial, evidence)` to return skills whose source the
   trace cannot establish. The runner records them, and every command that names the
   project path, on the trial as `foreign_skills`, `unknown_skills`, and `outside_access`.
+  Override `project_skills(trial, evidence)` to return the `SKILL.md` reads of the
+  trial project's own files, such as a fixture's `skills/` folder or
+  `git show REV:skills/x/SKILL.md`. Every arm has the same project, so those reads are
+  part of the task: they are neither foreign nor a reason to mark a `NONE` trial
+  `contaminated`. The plugin's install folder (`.agents` for Codex) never counts.
+  Override `missing_skills(trial, evidence)` to return reads of files that did not
+  exist, such as a guessed path in the trial's private HOME or a search pattern that
+  ends in `SKILL.md`: nothing loaded, so they count neither. Codex checks absolute
+  paths when it collects the trial, before the private HOME is removed.
 - Claude Code: trials run with no setting sources, so skills in the user's config
   (`~/.claude/skills`) cannot load, with an API key or a subscription login. Skills
   bundled with the Claude CLI stay visible, and so may managed (enterprise) skills,

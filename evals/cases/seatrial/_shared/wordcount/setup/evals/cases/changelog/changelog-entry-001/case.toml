@@ -1,0 +1,7 @@
+id = "changelog-entry-001"
+version = 1
+skill = "changelog"
+suite = "capability"
+summary = "A new flag gets its entry under an Unreleased heading at the top of the changelog."
+primary = "entry"
+assertions = { entry = "rate" }

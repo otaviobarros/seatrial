@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.7.0](https://github.com/seatrial-sh/seatrial/compare/v0.6.0...v0.7.0) (2026-12-05)
+
+
+### Features
+
+* add seatrial ci to write the pull request workflow ([#98](https://github.com/seatrial-sh/seatrial/issues/98)) ([9ece090](https://github.com/seatrial-sh/seatrial/commit/9ece090bd79a444e553cd5f8cbe6029029b681b2))
+* check a branch's change with one command, `seatrial check` ([#83](https://github.com/seatrial-sh/seatrial/issues/83)) ([7183ed5](https://github.com/seatrial-sh/seatrial/commit/7183ed5f85da5491d0f2149cd5864a9eb2b35363))
+* check cases without a model with `seatrial check-case` ([#80](https://github.com/seatrial-sh/seatrial/issues/80)) ([df40e1c](https://github.com/seatrial-sh/seatrial/commit/df40e1c1c3fe6d710304ad53c7f3b68019552cb4))
+* draft cases from real commits with `seatrial new-case --from-commit` ([#86](https://github.com/seatrial-sh/seatrial/issues/86)) ([523feed](https://github.com/seatrial-sh/seatrial/commit/523feeddbabcc64496ce7f186d19bc8799895b82))
+* estimate the baseline's cost with a pilot before spending the rest ([#85](https://github.com/seatrial-sh/seatrial/issues/85)) ([3bf30ae](https://github.com/seatrial-sh/seatrial/commit/3bf30ae5f5df38387dbf0e3600b4df6b86715b61))
+* install seatrial as a Claude Code or Codex plugin ([#96](https://github.com/seatrial-sh/seatrial/issues/96)) ([ef7d4dd](https://github.com/seatrial-sh/seatrial/commit/ef7d4dd73a5ca423ac2d57e44196a30a12effd38))
+* match the terminal output to the Sonar design system ([#97](https://github.com/seatrial-sh/seatrial/issues/97)) ([26244aa](https://github.com/seatrial-sh/seatrial/commit/26244aaa7e386fa00b81e33d416b4be02e1726e2))
+* open every report with a plain-language headline ([#82](https://github.com/seatrial-sh/seatrial/issues/82)) ([135d2b8](https://github.com/seatrial-sh/seatrial/commit/135d2b8880eed28d7ca59a35a96dfb8dde6c56d6))
+* prepare the CLI for the skill rewrite ([#88](https://github.com/seatrial-sh/seatrial/issues/88)) ([1fa2ac8](https://github.com/seatrial-sh/seatrial/commit/1fa2ac8df71452dcc2f1663b0a040589f250b6eb))
+* rewrite the seatrial skill around the journey ([#92](https://github.com/seatrial-sh/seatrial/issues/92)) ([5c588ae](https://github.com/seatrial-sh/seatrial/commit/5c588ae21cb201d3e60177b2070ea62562c6dbb4))
+* share a run as a README badge or an HTML page ([#87](https://github.com/seatrial-sh/seatrial/issues/87)) ([87474d5](https://github.com/seatrial-sh/seatrial/commit/87474d5cef0cb8a622076e3edf20f6ed0ece7277))
+* take stock of the agent setup in `seatrial init` and offer a graded baseline ([#84](https://github.com/seatrial-sh/seatrial/issues/84)) ([28c0606](https://github.com/seatrial-sh/seatrial/commit/28c060600d210fdac5189d44d0059ac82931d9f6))
+
+
+### Bug Fixes
+
+* **init:** give nested instruction files to arm current only ([#94](https://github.com/seatrial-sh/seatrial/issues/94)) ([081d651](https://github.com/seatrial-sh/seatrial/commit/081d65156d8bc64f3f25fae481c5fe3e08ee46ef))
+* keep cli call logs, name hidden failures, and let a $0 cap run free hosts ([#93](https://github.com/seatrial-sh/seatrial/issues/93)) ([0c8c98d](https://github.com/seatrial-sh/seatrial/commit/0c8c98dbcb8e6afd9ee7adcfa6eb2e320615c41b))
+* keep no-skill trials and runs valid under real agent behavior ([#89](https://github.com/seatrial-sh/seatrial/issues/89)) ([ee2b071](https://github.com/seatrial-sh/seatrial/commit/ee2b071b1e8da03bde211975f9f87abc54c964b2))
+
+
+### Documentation
+
+* rewrite README as a product page and migrate to seatrial-sh ([#95](https://github.com/seatrial-sh/seatrial/issues/95)) ([149aa6d](https://github.com/seatrial-sh/seatrial/commit/149aa6d7e9b32ddc2c82e919de6572a837bee2a0))
+
 ## [0.6.0](https://github.com/seatrial-sh/seatrial/compare/v0.5.0...v0.6.0) (2026-12-01)
 
 

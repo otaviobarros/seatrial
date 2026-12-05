@@ -1,7 +1,7 @@
 {
   "name": "seatrial",
   "displayName": "seatrial",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Prove your coding agent setup helps. Test AGENTS.md, skills, MCP tools, and models on real agent CLIs, graded by Python code and gated in CI.",
   "author": {
     "name": "seatrial",

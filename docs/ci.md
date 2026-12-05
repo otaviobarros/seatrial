@@ -440,12 +440,12 @@ on:
 jobs:
   pull-request:
     if: github.event_name == 'pull_request'
-    uses: seatrial-sh/seatrial/.github/workflows/seatrial.yml@v0.6.0
+    uses: seatrial-sh/seatrial/.github/workflows/seatrial.yml@v0.7.0
     permissions:
       contents: read
       pull-requests: write
     with:
-      seatrial-version: 0.6.0
+      seatrial-version: 0.7.0
       setup: npm install -g @anthropic-ai/claude-code
       hosts: claude
       models: claude=claude-haiku-5-5
@@ -456,11 +456,11 @@ jobs:
 
   nightly:
     if: github.event_name == 'schedule'
-    uses: seatrial-sh/seatrial/.github/workflows/seatrial.yml@v0.6.0
+    uses: seatrial-sh/seatrial/.github/workflows/seatrial.yml@v0.7.0
     permissions:
       contents: read
     with:
-      seatrial-version: 0.6.0
+      seatrial-version: 0.7.0
       setup: npm install -g @anthropic-ai/claude-code
       hosts: claude
       models: claude=claude-opus-5-5

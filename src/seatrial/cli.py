@@ -120,6 +120,9 @@ def add_format(parser):
                         help='Summary text: an aligned table, a Markdown table, comment Markdown for a pull '
                              'request or job summary, badge JSON for a shields.io endpoint badge, or a '
                              'self-contained HTML page to share')
+    parser.add_argument('--details', action='store_true',
+                        help='With the table format: every arm of every case, with valid trials, pass^k, wall '
+                             'time, turns, and tool errors')
     parser.add_argument('--summary-file', metavar='PATH',
                         help='Also append the comment Markdown to PATH, such as a CI job summary file; works with '
                              'any --format and with --json')
@@ -899,7 +902,7 @@ def publish(args, meta, records, chosen, work, name='summary.json', command=None
                           'regressed': regressed, 'underpowered': underpowered, 'summary': summary} | extra(args),
                          indent=2, default=str))
     else:
-        print(report.render(summary, fmt))
+        print(report.render(summary, fmt, getattr(args, 'details', False)))
         # Keep Markdown on stdout free of the local path, so it can be posted as is.
         print(f'\nrun directory (local only): {work}', file=chatter(args))
     append_summary(args, summary)
@@ -976,7 +979,7 @@ def command_report(parser, args):
         summary = report.correct(summary, args.correction or (summary.get('multiple_comparisons') or {}).get('method')
                                  or 'none')
     emit(args, {'run_dir': str(work), 'headline': headline.as_dict(summary), 'summary': summary},
-         report.render(summary, args.format))
+         report.render(summary, args.format, getattr(args, 'details', False)))
     append_summary(args, summary)
     return EXIT['ok']
 

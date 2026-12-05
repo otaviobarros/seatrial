@@ -240,11 +240,36 @@ def panel(lines, token=None, size=None):
         return '\n'.join(lines)
     size = size or term_width()
     inner = size - 4
-    body = [part for line in lines for part in (wrap(line, inner) if line else [''])]
+    body = [''] + [part for line in lines for part in (wrap(line, inner) if line else [''])] + ['']
     edge = style('│', 'line')
     top = (style('┍' + '━' * (size - 2) + '┑', token) if token else style('┌' + '─' * (size - 2) + '┐', 'line'))
     out = [top] + [f'{edge} {line}{" " * (inner - width(line))} {edge}' for line in body]
     return '\n'.join(out + [style('└' + '─' * (size - 2) + '┘', 'line')])
+
+
+def section(title, size=None):
+    """A section heading: the small uppercase label, then a rule to the edge."""
+    size = size or term_width()
+    label = str(title).upper()
+    return style(label, 'bold', 'muted') + ' ' + style('─' * max(size - len(label) - 1, 3), 'line')
+
+
+def rate_bar(rate, token, size=20):
+    """A pass-rate track: the rate filled in a token's color, the rest in the line color."""
+    filled = round(size * rate)
+    return style('━' * filled, token) + style('─' * (size - filled), 'line')
+
+
+def rows(pairs, indent=2, size=None):
+    """Label and value lines with a hanging indent, wrapped to the width; values may span lines."""
+    size = size or term_width()
+    pad = max(width(label) for label, _ in pairs) + 2
+    lines = []
+    for label, value in pairs:
+        parts = wrap(value, size - indent - pad, ' ' * 0)
+        lines.append(' ' * indent + style(label, 'dim') + ' ' * (pad - width(label)) + parts[0])
+        lines += [' ' * (indent + pad) + part for part in parts[1:]]
+    return lines
 
 
 def facts(pairs, size=None):

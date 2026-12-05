@@ -798,22 +798,75 @@ def comment(summary):
     return '\n'.join(lines)
 
 
-def render(summary, fmt):
+def render(summary, fmt, details=False):
     """The summary in one text format: table, markdown, comment, badge (shields.io endpoint JSON), or html."""
     from seatrial import share
     return {'markdown': markdown, 'comment': comment, 'badge': share.badge_json,
-            'html': share.html}.get(fmt, terminal)(summary)
+            'html': share.html}.get(fmt, lambda found: terminal(found, details))(summary)
+
+
+BLOCKS_SHOWN = 6  # Above this many comparisons, blocks only for those that need a look.
+
+
+def _p_text(p):
+    return '< 0.001' if p < 0.001 else f'{p:.3f}'
+
+
+def _case_block(summary, case_id, host, entry, result):
+    """One case and host as a titled block: the primary assertion as two bars, then evidence and cost."""
+    from seatrial import ui
+    decision = result.get('decision') or {}
+    meaning = result.get('interpretation') or {}
+    verdict = decision.get('verdict')
+    token = ui.VERDICT_STYLE.get(verdict, 'accent')
+    title = f"{ui.style(case_id, 'bold')} {ui.style('·', 'line')} {ui.style(host, 'accent')}"
+    chip = ui.verdict(verdict_text(result)) if decision else ui.style(decision.get('reason') or '-', 'dim')
+    size = ui.term_width()
+    gap = max(size - ui.width(title) - ui.width(chip), 2)
+    lines = [title + ' ' * gap + chip]
+    primary = meaning.get('primary') or {}
+    sides = [(name, primary.get(key)) for name, key in (('before', 'base'), ('after', 'head')) if primary.get(key)]
+    pairs = []
+    for index, (name, found) in enumerate(sides):
+        low, high = (round(x * 100) for x in found['ci'])
+        count = f"{found['passes']}/{found['valid']}"
+        bar = ui.rate_bar(found['rate'], token if name == 'after' else 'muted')
+        label = f"{primary['assertion']}" if index == 0 else ''
+        shown = ' ' * (5 - len(count)) + (ui.style(count, 'bold') if name == 'after' else count)
+        pairs.append((label, f"{name:<6} {bar} {shown}  " + ui.style(f'{low}–{high}%', 'dim')))
+    if decision.get('effect_primary'):
+        evidence = EVIDENCE_TEXT.get(meaning.get('evidence'), '').split(',')[0]
+        p = meaning.get('deciding_p_value')
+        extra = [f'Fisher p {_p_text(p)}' if isinstance(p, (int, float)) else None, evidence or None]
+        pairs.append(('effect', effect_text(result) + ui.style(''.join(f' · {e}' for e in extra if e), 'dim')))
+    cost = ((result.get('efficiency') or {}).get('cost_usd') or {})
+    if cost.get('base_median') is not None and cost.get('head_median') is not None:
+        note = decision.get('cost')
+        text = f"{cost['base_median']:.4f} → {cost['head_median']:.4f} USD a trial"
+        text = ui.style(text, 'warn' if note == 'costlier' else 'safe' if note == 'cheaper' else '')
+        if cost.get('p_value') is not None:
+            text += ui.style(f" · Mann-Whitney p {_p_text(cost['p_value'])}", 'dim')
+        pairs.append(('cost', text))
+    if verdict in ('non-inferior', 'inconclusive') and meaning.get('detectable_change'):
+        pairs.append(('can detect', f"changes of {round(meaning['detectable_change'] * 100)} points or more"))
+    if meaning.get('recommendation'):
+        pairs.append(('next', ui.style(meaning['recommendation'], 'warn')))
+    if not pairs:
+        pairs.append(('', reading(result, gate_alpha(summary)) or decision.get('reason') or '-'))
+    return lines + ui.rows(pairs)
 
 
 def terminal(summary, details=False):
     """The summary for a terminal: the headline card, one row per case and host, then the readings.
 
-    With details, the full per-arm table instead of the compact one."""
+    With details, the full per-arm table instead of the compact one. With color, the readings become
+    one block per case and host; without it they stay one sentence each, for logs and agents."""
     if details:
         return terminal_details(summary)
     from seatrial import headline, share, ui
+    color = ui.color_enabled()
     pair = arms_pair(summary)
-    rows, notes = [], []
+    rows, notes, blocks, warnings = [], [], [], []
     for case_id, entry in case_order(summary):
         for host, result in entry['hosts'].items():
             decision = result.get('decision') or {}
@@ -836,34 +889,60 @@ def terminal(summary, details=False):
                 label = arm_label(summary, arm)
                 invalid = {k: v for k, v in s['statuses'].items() if k not in GRADED}
                 if invalid:
-                    notes.append(ui.warn(f'{case_id} {host} {label}: invalid trials {invalid}'))
+                    warnings.append(ui.warn(f'{case_id} {host} {label}: invalid trials {invalid}'))
                 if s.get('isolation_warnings'):
-                    notes.append(ui.warn(f"{case_id} {host} {label}: {s['isolation_warnings']} trials used skills "
-                                         'from outside the plugin or of unknown source, or named the project path'))
+                    warnings.append(ui.warn(f"{case_id} {host} {label}: {s['isolation_warnings']} trials used "
+                                            'skills from outside the plugin or of unknown source, or named the '
+                                            'project path'))
             text = reading(result, gate_alpha(summary)) or decision.get('reason')  # Older summaries lack a reading.
             if text:
-                notes.append(ui.info(f"{ui.style(f'{case_id} {host}:', 'bold')} {ui.style(text, 'soft')}"))
-    for note in (model_note(summary), noise_note(summary), correction_note(summary), sequential_note(summary)):
-        if note:
-            notes.append(ui.info(note))
-    notes += [ui.info(f'pooled by skill (reported, not gated): {line}') for line in pooled_lines(summary, code=False)]
+                notes.append(ui.info(f'{case_id} {host}: {text}'))
+            if color and (side or decision):
+                worth = decision.get('verdict') in ('regressed', 'inconclusive') or bool(decision.get('cost'))
+                blocks.append((_case_block(summary, case_id, host, entry, result), worth))
+    method = [note for note in (model_note(summary), noise_note(summary), correction_note(summary),
+                                sequential_note(summary)) if note]
+    pooled = pooled_lines(summary, code=False)
     before = 'before → after' if pair else 'pass rate'
-    text = ui.table(['Case', 'Host', before, 'Effect (95% CI)', 'USD med', 'Verdict'], rows)
+    table = ui.table(['Case', 'Host', before, 'Effect (95% CI)', 'USD med', 'Verdict'], rows)
     total = summary.get('cost_usd_total')
-    footer = [ui.style(f'total cost USD {total:.2f}', 'dim')] if total is not None else []
     what, sure, step = headline.lines(summary)
+    if not color:  # Plain text for logs and agents: the headline, the table, one reading per line.
+        notes += [ui.info(note) for note in method]
+        notes += [ui.info(f'pooled by skill (reported, not gated): {line}') for line in pooled]
+        footer = [f'total cost USD {total:.2f}'] if total is not None else []
+        return '\n'.join([what, sure, f'Next: {step}', '', table] + warnings + notes + footer)
     found = headline.status(summary)
     label, token = share.STATUSES[found][2:]
-    tally = [ui.verdict_chip(v) + f' {n}' for v in share.TALLY
+    tally = [ui.style(f'{n} {v}', ui.VERDICT_STYLE[v]) for v in share.TALLY
              for n in [sum(1 for _, e in case_order(summary) for r in e['hosts'].values()
                            if (r.get('decision') or {}).get('verdict') == v)] if n]
-    card = ui.panel([ui.chip(label.lower(), token), ui.style(what, 'bold'), ui.style(sure, 'soft'),
-                     ui.style(f'Next: {step}', 'warn'), *(['  '.join(tally)] if tally else [])], token)
-    if not ui.color_enabled():  # Plain text keeps the three headline lines and nothing more.
-        card = '\n'.join([what, sure, f'Next: {step}'])
-    width = ui.term_width(140)
-    notes = [part for note in notes for part in ui.wrap(note, width, '  ')]
-    return '\n'.join([card, '', text, ''] + notes + footer)
+    top = ui.chip(label.lower(), token) + ('   ' + ui.style(' · ', 'line').join(tally) if tally else '')
+    card = ui.panel([top, '', ui.style(what, 'bold'), ui.style(sure, 'soft'), '',
+                     ui.style('Next  ', 'bold', 'warn') + ui.style(step, 'warn')], token)
+    out = [card, '', ui.section('Results'), '', table]
+    if warnings:
+        out += [''] + warnings
+    if len(blocks) > BLOCKS_SHOWN:
+        shown = [b for b, worth in blocks if worth]
+        hidden = len(blocks) - len(shown)
+        blocks = shown
+    else:
+        blocks, hidden = [b for b, _ in blocks], 0
+    if blocks or hidden:
+        out += ['', ui.section('By case')]
+        if hidden:
+            out += ['', ui.style(f'{hidden} more improved or non-inferior with no cost change; '
+                                 '`seatrial report --details` lists every one.', 'dim')]
+        for block in blocks:
+            out += [''] + block
+    facts = [('pooled', line) for line in pooled] + [('', note[0].upper() + note[1:] + '.') for note in method]
+    if total is not None:
+        facts.append(('total cost', f'{total:.2f} USD'))
+    if facts:
+        out += ['', ui.section('Method'), ''] + [ui.style(line, 'dim') if not ui.ANSI.search(line) else line
+                                                  for line in ui.rows(facts)]
+    return '\n'.join(out)
 
 
 def terminal_details(summary):

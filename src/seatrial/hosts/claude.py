@@ -103,6 +103,8 @@ class Claude(HostAdapter):
     instruction_files = ('CLAUDE.md', 'AGENTS.md', '.claude/rules/*.md')
     pass_env = ('ANTHROPIC_*', 'CLAUDE_CODE_*', 'CLAUDE_CONFIG_DIR', 'AWS_*', 'CLOUD_ML_REGION',
                 'GOOGLE_APPLICATION_CREDENTIALS', 'VERTEX_REGION_*')
+    ci_install = ('npm install --global @anthropic-ai/claude-code',)
+    ci_secret = 'ANTHROPIC_API_KEY'  # Each trial gets a private CLAUDE_CONFIG_DIR: no sign-in step.
 
     # Aliases whose model depends on the account or the plan mode, so no reported name contradicts them.
     UNPINNED_ALIASES = ('default', 'opusplan')

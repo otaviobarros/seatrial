@@ -7,64 +7,28 @@ pull request that changes the setup runs it.
 
 1. Confirm that `seatrial.toml` exists and that `seatrial status --json` lists
    `cases`. With no cases, the workflow has nothing to run: [cases](cases.md).
-2. Read `[cases] hosts` in `seatrial.toml` for the host to install.
-3. Write `.github/workflows/seatrial.yml`:
+2. Run `seatrial ci --json`. It writes `.github/workflows/seatrial.yml` for the
+   hosts in `[cases] hosts` and runs no trials. The job installs seatrial and
+   each host's CLI, runs `check` with a $5 cost cap, and posts the report as a
+   pull request comment.
+   - To use other hosts, add `--host HOST` for each one. To change the cap,
+     add `--max-cost-usd N`.
+   - When the file already exists and differs, the command exits 2 and writes
+     nothing. Show the user the new version with `seatrial ci --dry-run`, and
+     add `--force` only when they agree to replace their file.
+3. Tell the user, from the JSON:
+   - which secrets to add, by name (`secrets`), and where (`secrets_page`).
+     Never ask for a key, and never write one into a file;
+   - to commit `path`;
+   - what the job does: on each pull request, `check` runs only the cases the
+     change reaches, passes when nothing needs trials, fails the job when a
+     case regresses, and comments the report. Name the cap (`max_cost_usd`)
+     and offer to change it.
 
-   ```yaml
-   name: Agent setup
-
-   on:
-     pull_request:
-
-   permissions:
-     contents: read
-     pull-requests: write
-
-   jobs:
-     check:
-       runs-on: ubuntu-latest
-       steps:
-         - uses: actions/checkout@v6
-           with:
-             fetch-depth: 0  # check reads the merge base
-         - name: Install seatrial and the host CLI
-           run: |
-             pipx install seatrial
-             npm install -g @anthropic-ai/claude-code
-         - name: Check the setup change
-           env:
-             ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-           run: seatrial check --max-cost-usd 5 --format comment --summary-file seatrial.md
-         - name: Comment on the pull request
-           if: always() && hashFiles('seatrial.md') != ''
-           env:
-             GH_TOKEN: ${{ github.token }}
-             PR: ${{ github.event.pull_request.number }}
-           run: gh pr comment "$PR" --body-file seatrial.md
-   ```
-
-   For Codex, install `@openai/codex` instead, and sign in before the check
-   step with the `OPENAI_API_KEY` secret. Keep `CODEX_HOME` set for the check:
-
-   ```yaml
-         - name: Sign in to Codex
-           env:
-             OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-           run: |
-             echo "CODEX_HOME=$RUNNER_TEMP/codex-home" >> "$GITHUB_ENV"
-             mkdir -p "$RUNNER_TEMP/codex-home"
-             printenv OPENAI_API_KEY | CODEX_HOME="$RUNNER_TEMP/codex-home" codex login -c 'cli_auth_credentials_store="file"' --with-api-key
-   ```
-
-4. Tell the user to add the API key as a repository secret, with its name.
-   Never write a key into a file.
-5. Say what the job does: on each pull request, `check` runs only the cases the
-   change reaches, passes when nothing needs trials, fails the job when a case
-   regresses (exit 4), and posts the report as a comment. Name the cost cap and
-   offer to change it.
-
-On GitHub, `check` reads the pull request's base branch by itself. On other
-platforms, add `--base origin/main`.
+`seatrial ci` writes a GitHub Actions workflow. For another CI platform, write
+the job from
+<https://github.com/seatrial-sh/seatrial/blob/main/docs/ci.md#any-platform>,
+and add `--base origin/main` to `check`.
 
 ## README status badge
 

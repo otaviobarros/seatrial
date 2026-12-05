@@ -282,6 +282,27 @@ candidate, use `seatrial run --model claude=claude-sonnet-5-5,claude-haiku-5-5`.
 
 ## GitHub Actions
 
+The fastest start is `seatrial ci`. It writes `.github/workflows/seatrial.yml`
+for the hosts in `[cases] hosts` and runs no trials:
+
+```sh
+seatrial ci                       # write the workflow
+seatrial ci --dry-run             # print it; write nothing
+seatrial ci --host claude --max-cost-usd 3
+```
+
+The job runs on each pull request from the same repository (forks get no
+secrets). It installs the seatrial version that wrote it and each host's CLI,
+signs each host in from a repository secret (`ANTHROPIC_API_KEY` for `claude`,
+`OPENAI_API_KEY` for `codex`), runs `seatrial check` with a cost cap (default
+$5), and posts the report as a comment. The command prints which secrets to add.
+When `seatrial.toml` sits below the repository root, the job runs in its folder.
+An existing file that differs is kept unless you pass `--force`. With `--json`,
+the output holds the path, the secrets, and the workflow text.
+
+The workflow is plain steps you can edit. For more, such as keeping the run
+directory as an artifact or trend history, use one of the two below.
+
 Two ways run seatrial on GitHub: the **action**, one step you add to your own
 job, and the **reusable workflow**, a whole job that also posts the comment,
 uploads the run directory, and keeps trend history. Both run the same code: the

@@ -43,6 +43,13 @@ class Codex(HostAdapter):
     supports_mcp = True
     instruction_files = ('AGENTS.md', 'AGENTS.override.md')
     pass_env = ('OPENAI_*', 'AZURE_OPENAI_*')
+    ci_install = ('npm install --global @openai/codex',)
+    ci_secret = 'OPENAI_API_KEY'
+    # Codex reads its login from CODEX_HOME, and seatrial copies that login into each trial.
+    ci_sign_in = ('echo "CODEX_HOME=$RUNNER_TEMP/codex-home" >> "$GITHUB_ENV"',
+                  'mkdir -p "$RUNNER_TEMP/codex-home" && chmod 700 "$RUNNER_TEMP/codex-home"',
+                  'printenv OPENAI_API_KEY | CODEX_HOME="$RUNNER_TEMP/codex-home" '
+                  'codex login -c \'cli_auth_credentials_store="file"\' --with-api-key')
 
     def project_model(self, root):
         try:

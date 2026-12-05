@@ -467,55 +467,66 @@ def pr_comment(t, summary):
                'GitHub pull request comment posted by seatrial check showing improved and non-inferior verdicts')
 
 
-TERM = {'30': '#6e7681', '31': '#ff7b72', '32': '#3fb950', '33': '#d29922', '34': '#58a6ff', '35': '#d2a8ff',
-        '36': '#39c5cf', '90': '#6e7681'}
-
-
 def capture(summary, records):
-    """Compare output for the showcase summary, from seatrial's own terminal formatter."""
+    """Check output for the showcase summary, from seatrial's own terminal formatter in Sonar dark."""
+    import os
+    os.environ['COLUMNS'] = '100'
+    os.environ['COLORTERM'] = 'truecolor'
     ui.set_color(True)
+    ui.set_theme('dark')
     order = sorted(records, key=lambda r: (r['trial_index'], r['case_id'], r['host'], r['arm'] != 'base'))
-    lines = [ui.style('$ ', 'gray') + 'seatrial check --max-cost-usd 5',
-             ui.banner('seatrial', f'{len(records)} trials at most on claude, codex')]
-    lines += [ui.trial_line(order[k], k + 1, len(records)) for k in range(3)]
-    lines += [ui.style('  …', 'dim'), ui.trial_line(order[-1], len(records), len(records)), '']
-    table = report.terminal(summary).split('\n')
-    width = max(len(ui.ANSI.sub('', line)) for line in table[4:] if not ui.ANSI.sub('', line).startswith('›'))
-    for line in table:
-        plain = ui.ANSI.sub('', line)
-        lines += [line] if len(plain) <= width else textwrap.wrap(plain, width, subsequent_indent='  ')
-    return lines
+    lines = [ui.style('$ ', 'dim') + 'seatrial check --max-cost-usd 5',
+             ui.banner('seatrial', f'{len(records)} trials at most on claude, codex (interleaved)'),
+             ui.trial_line(order[-1], len(records), len(records)), '']
+    return lines + report.terminal(summary).split('\n')
 
 
 def terminal_svg(lines):
+    """A terminal window drawn from lines with 24-bit color codes: text colors, bold, and chip backgrounds."""
     size, char, lead = 13, 7.83, 19
+    colors = ui.tokens('dark')
     cols = max(len(ui.ANSI.sub('', line)) for line in lines)
-    w, top = int(cols * char) + 48, 52
-    h = top + lead * len(lines) + 20
-    body = [f'<rect width="{w}" height="{h}" rx="12" fill="#0d1117"/>',
-            f'<rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="12" fill="none" stroke="#30363d"/>',
+    w, top = int(cols * char) + 48, 56
+    h = top + lead * len(lines) + 12
+    body = [f'<rect width="{w}" height="{h}" rx="12" fill="{colors["bg"]}"/>',
+            f'<rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="12" fill="none" stroke="{colors["line"]}"/>',
             '<circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/>'
             '<circle cx="62" cy="20" r="6" fill="#28c840"/>',
-            text(w / 2, 25, 'seatrial check', 12, '#8b949e', 600, 'middle')]
+            text(w / 2, 25, 'seatrial check', 12, colors['muted'], 600, 'middle', MONO)]
     for row, line in enumerate(lines):
-        spans, state = [], {}
+        spans, state, column = [], {}, 0
+        y = top + row * lead
         for piece in re.split(r'(\x1b\[[0-9;]*m)', line):
             match = re.fullmatch(r'\x1b\[([0-9;]*)m', piece)
             if match:
-                codes = match.group(1).split(';')
-                state = {} if codes == ['0'] else {**state, **{('weight' if c == '1' else 'dim' if c == '2'
-                                                                else 'color'): c for c in codes}}
+                codes = [c for c in match.group(1).split(';') if c]
+                if codes in ([], ['0']):
+                    state = {}
+                index = 0
+                while index < len(codes):
+                    code = codes[index]
+                    if code in ('38', '48') and codes[index + 1:index + 2] == ['2']:
+                        rgb = '#%02X%02X%02X' % tuple(int(c) for c in codes[index + 2:index + 5])
+                        state['fill' if code == '38' else 'back'] = rgb
+                        index += 5
+                        continue
+                    if code == '1':
+                        state['bold'] = True
+                    index += 1
                 continue
             if not piece:
                 continue
-            fill = TERM.get(state.get('color'), '#c9d1d9')
-            if state.get('dim'):
-                fill = '#8b949e'
-            weight = ' font-weight="700"' if state.get('weight') else ''
-            spans.append(f'<tspan fill="{fill}"{weight}>{escape(piece)}</tspan>')
-        body.append(f'<text x="24" y="{top + row * lead}" font-family="{MONO}" font-size="{size}" '
-                    f'xml:space="preserve">{"".join(spans)}</text>')
-    return svg(w, h, '\n'.join(body), 'Terminal output of seatrial check with verdicts per case and host')
+            if state.get('back'):
+                body.append(f'<rect x="{24 + column * char:.1f}" y="{y - 13}" width="{len(piece) * char:.1f}" '
+                            f'height="17" fill="{state["back"]}"/>')
+            weight = ' font-weight="700"' if state.get('bold') else ''
+            spans.append(f'<tspan x="{24 + column * char:.1f}" fill="{state.get("fill", colors["fg"])}"{weight}>'
+                         f'{escape(piece)}</tspan>')
+            column += len(piece)
+        body.append(f'<text y="{y}" font-family="{MONO}" font-size="{size}" xml:space="preserve">'
+                    f'{"".join(spans)}</text>')
+    return svg(w, h, '\n'.join(body), 'Terminal output of seatrial check: a headline card, a results table, '
+               'one block per case with before and after bars, and the method notes')
 
 
 def render_pngs(summary):

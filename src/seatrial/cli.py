@@ -120,6 +120,9 @@ def add_format(parser):
                         help='Summary text: an aligned table, a Markdown table, comment Markdown for a pull '
                              'request or job summary, badge JSON for a shields.io endpoint badge, or a '
                              'self-contained HTML page to share')
+    parser.add_argument('--details', action='store_true',
+                        help='With the table format: every arm of every case, with valid trials, pass^k, wall '
+                             'time, turns, and tool errors')
     parser.add_argument('--summary-file', metavar='PATH',
                         help='Also append the comment Markdown to PATH, such as a CI job summary file; works with '
                              'any --format and with --json')
@@ -308,7 +311,9 @@ def progress(args):
             print(json.dumps({'event': 'trial', 'finished': finished, 'scheduled': scheduled,
                               **{k: record.get(k) for k in keys}}), file=sys.stderr, flush=True)
         else:
-            print(ui.trial_line(record, finished, scheduled), file=stream, flush=True)
+            # Trials that fail or do not complete stay on screen; the rest update one line.
+            keep = record.get('pass') is False or record.get('status') != 'completed' or finished == scheduled
+            ui.live(ui.trial_line(record, finished, scheduled), stream, keep)
     return show
 
 
@@ -443,7 +448,11 @@ def command_check(parser, args):
         return EXIT['ok']
     stream = sys.stderr if args.json else chatter(args)
     what = sorted({r for c in chosen for r in because[c.id]})
-    print(ui.info(f'Checking against {against}: ' + '; '.join(what)), file=stream)
+    if ui.color_enabled(stream):
+        print(ui.facts([('Checking against', against), ('Changed', '; '.join(what)),
+                        ('Affected', ', '.join(c.id for c in chosen))]), file=stream)
+    else:
+        print(ui.info(f'Checking against {against}: ' + '; '.join(what)), file=stream)
     if not args.dry_run:
         # A broken grader would waste every trial; check-case costs no model calls.
         with tempfile.TemporaryDirectory(prefix='seatrial-layouts-') as work:
@@ -782,7 +791,11 @@ def command_trials(parser, args, values, setups=None):
         print(ui.banner('seatrial', f'{len(jobs)} trials' + (' at most' if values['looks'] else '') +
                         f' on {", ".join(hosts)}'), file=chatter(args))
     try:
-        meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args), setups=setups)
+        try:
+            meta, records, work = runner.execute(chosen, hosts, revisions, options, on_record=progress(args),
+                                                 setups=setups)
+        finally:  # Also on Ctrl-C, so the message that follows starts on its own line.
+            ui.end_live(chatter(args))
     except SystemExit as error:
         return report_error(str(error), 'failed')
     if meta.get('pilot_only'):
@@ -895,7 +908,7 @@ def publish(args, meta, records, chosen, work, name='summary.json', command=None
                           'regressed': regressed, 'underpowered': underpowered, 'summary': summary} | extra(args),
                          indent=2, default=str))
     else:
-        print(report.render(summary, fmt))
+        print(report.render(summary, fmt, getattr(args, 'details', False)))
         # Keep Markdown on stdout free of the local path, so it can be posted as is.
         print(f'\nrun directory (local only): {work}', file=chatter(args))
     append_summary(args, summary)
@@ -972,7 +985,7 @@ def command_report(parser, args):
         summary = report.correct(summary, args.correction or (summary.get('multiple_comparisons') or {}).get('method')
                                  or 'none')
     emit(args, {'run_dir': str(work), 'headline': headline.as_dict(summary), 'summary': summary},
-         report.render(summary, args.format))
+         report.render(summary, args.format, getattr(args, 'details', False)))
     append_summary(args, summary)
     return EXIT['ok']
 

@@ -9,6 +9,10 @@
   },
   "homepage": "https://github.com/seatrial-sh/seatrial",
   "repository": "https://github.com/seatrial-sh/seatrial",
+  "documentationUrl": "https://github.com/seatrial-sh/seatrial#documentation",
+  "supportUrl": "https://github.com/seatrial-sh/seatrial/issues",
+  "privacyPolicyUrl": "https://github.com/seatrial-sh/seatrial/blob/main/PRIVACY.md",
+  "termsOfServiceUrl": "https://github.com/seatrial-sh/seatrial/blob/main/LICENSE",
   "license": "MIT",
   "keywords": [
     "agents",
